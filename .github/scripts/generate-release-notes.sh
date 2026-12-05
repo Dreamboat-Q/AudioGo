@@ -52,7 +52,7 @@ fi
 
 # Create the download matrix
 {
-  echo "## Gemacast ${VERSION} Downloads"
+  echo "## Audio-Go ${VERSION} Downloads"
   echo ""
   echo "### Desktop Installers"
   echo "* **Windows**: [MSI Installer (x64)](${BASE_URL}/gemacast-pc-x86_64-pc-windows-msvc.msi)"
@@ -62,7 +62,7 @@ fi
   echo "* **Android (Universal)**: [APK Installer](${BASE_URL}/gemacast-mobile-universal.apk)"
   echo ""
   echo "### Security"
-  echo "All binaries are signed with the Gemacast release key, fingerprint \`${FPR}\`."
+  echo "All binaries are signed with the Audio-Go release key, fingerprint \`${FPR}\`."
   echo ""
   echo '```sh'
   echo "gpg --keyserver keys.openpgp.org --recv-keys ${FPR}"
