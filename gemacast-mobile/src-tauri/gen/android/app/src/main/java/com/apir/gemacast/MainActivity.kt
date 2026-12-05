@@ -51,7 +51,6 @@ class MainActivity : TauriActivity() {
 
     /** Guards the battery-optimization prompt so it shows at most once per launch. */
     private var batteryOptimizationPrompted = false
-    @Volatile private var microphonePermissionResult = "UNKNOWN"
 
     private val serviceConnection =
             object : ServiceConnection {
@@ -95,82 +94,6 @@ class MainActivity : TauriActivity() {
 
     private fun isStreamingActive(): Boolean {
         return File(cacheDir, ".streaming_active").exists()
-    }
-
-    @Keep
-    fun requestMicrophonePermission(): String {
-        val permission = android.Manifest.permission.RECORD_AUDIO
-        if (androidx.core.content.ContextCompat.checkSelfPermission(this, permission) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) return "GRANTED"
-        microphonePermissionResult = "PENDING"
-        requestPermissions(arrayOf(permission), 4102)
-        return "PENDING"
-    }
-
-    @Keep
-    fun getMicrophonePermissionState(): String {
-        return if (
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                this,
-                android.Manifest.permission.RECORD_AUDIO,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) "GRANTED" else microphonePermissionResult
-    }
-
-    @Keep
-    fun startMicrophoneCapture(payload: String): String {
-        if (getMicrophonePermissionState() != "GRANTED") {
-            return "ERROR:Microphone permission is not granted"
-        }
-        return try {
-            val request = JSONObject(payload)
-            val host = request.getString("host")
-            val port = request.optInt("port", 17878)
-            require(host.isNotBlank() && port in 1..65535) { "Invalid PC address or port" }
-            val intent = Intent(this, GemaCastService::class.java).apply {
-                action = "START_MICROPHONE"
-                putExtra("MIC_HOST", host)
-                putExtra("MIC_PORT", port)
-                putExtra("MIC_GAIN_DB", request.optDouble("gainDb", 0.0).toFloat())
-                putExtra("MIC_LIMITER", request.optBoolean("limiter", true))
-                putExtra("MIC_NOISE_SUPPRESSION", request.optBoolean("noiseSuppression", true))
-                putExtra("MIC_AGC", request.optBoolean("agc", false))
-                putExtra("MIC_AEC", request.optBoolean("aec", false))
-                putExtra("MIC_INPUT_SOURCE", request.optString("inputSource", "MIC"))
-            }
-            startForegroundService(intent)
-            "STARTED"
-        } catch (error: Exception) {
-            "ERROR:${error.message ?: "Could not start microphone capture"}"
-        }
-    }
-
-    @Keep
-    fun stopMicrophoneCapture(): String {
-        return try {
-            val intent = Intent(this, GemaCastService::class.java).apply {
-                action = "STOP_MICROPHONE"
-            }
-            startService(intent)
-            "STOPPING"
-        } catch (error: Exception) {
-            "ERROR:${error.message ?: "Could not stop microphone capture"}"
-        }
-    }
-
-    @Keep
-    fun getMicrophoneCaptureState(): String {
-        return JSONObject().apply {
-            put("permission", getMicrophonePermissionState())
-            put("active", GemaCastService.microphoneActive)
-            put("peakDb", GemaCastService.microphonePeakDb.toDouble())
-            put("rmsDb", GemaCastService.microphoneRmsDb.toDouble())
-            put("error", GemaCastService.microphoneError)
-            put("noiseSuppression", GemaCastService.microphoneNoiseSuppression)
-            put("agc", GemaCastService.microphoneAgc)
-            put("aec", GemaCastService.microphoneAec)
-        }.toString()
     }
 
     @Keep
@@ -649,22 +572,6 @@ class MainActivity : TauriActivity() {
                     .show()
         } catch (e: Exception) {
             e.printStackTrace()
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 4102) {
-            microphonePermissionResult =
-                if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    "GRANTED"
-                } else {
-                    "DENIED"
-                }
         }
     }
 
