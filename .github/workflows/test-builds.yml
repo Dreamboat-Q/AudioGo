@@ -43,15 +43,11 @@ jobs:
           New-Item -ItemType Directory -Force target/test-package | Out-Null
           Copy-Item target/release/gemacast-pc.exe target/test-package/
           @'
-          Audio-Go Windows x64 test build
+          Audio-Go Windows x64 playback test build
 
           Extract this entire folder, then run gemacast-pc.exe.
-          Phone-to-PC audio connects over Wi-Fi/LAN.
-
-          Android phone microphone input additionally requires VB-Audio Virtual Cable:
-          https://vb-audio.com/Cable/
-          Set CABLE Input to 48 kHz stereo; choose CABLE Output as the microphone
-          in the Windows application receiving the phone microphone.
+          PC-to-Android audio connects over Wi-Fi/LAN.
+          Microphone streaming is deferred and is not available in this build.
           '@ | Set-Content -Encoding UTF8 target/test-package/README.txt
       - name: Upload Windows desktop app
         uses: actions/upload-artifact@v7
