@@ -224,14 +224,25 @@ class GemaCastService : Service() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (lowLatencyWifiLock?.isHeld != true) {
-                lowLatencyWifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "GemaCast::StreamingLowLatencyWifiLock").also {
+                lowLatencyWifiLock = wifiManager.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+                    "GemaCast::StreamingLowLatencyWifiLock"
+                ).also {
                     it.acquire()
                 }
             }
-        } else {
+        }
+
+        // API 29–33 can use both locks: low-latency mode while foreground/screen-on,
+        // high-performance mode otherwise. Android 14+ aliases HIGH_PERF to LOW_LATENCY,
+        // which is screen-on/foreground-only, so don't acquire a redundant lock there.
+        if (Build.VERSION.SDK_INT < 34 && highPerfWifiLock?.isHeld != true) {
             @Suppress("DEPRECATION")
-            if (highPerfWifiLock?.isHeld != true) {
-                highPerfWifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "GemaCast::StreamingHighPerfWifiLock").also {
+            run {
+                highPerfWifiLock = wifiManager.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                    "GemaCast::StreamingHighPerfWifiLock"
+                ).also {
                     it.acquire()
                 }
             }
