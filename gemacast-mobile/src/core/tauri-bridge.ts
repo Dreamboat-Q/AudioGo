@@ -130,5 +130,4 @@ export const tauriBridge = {
   getNetworkLinkPair: () => invoke<NetworkLinkPairInfo | null>('get_network_link_pair'),
 
   checkExclusiveSupport: () => invoke<boolean>('check_exclusive_support'),
-
 };
