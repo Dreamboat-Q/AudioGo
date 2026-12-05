@@ -541,24 +541,41 @@ jobs:
           gh release download "$TAG" -p "gemacast-mobile-universal.apk" --dir .
           echo "APK_PATH=$(pwd)/gemacast-mobile-universal.apk" >> $GITHUB_ENV
 
-      - name: Verify APK metadata
+      - name: Verify APK metadata and first-release permissions
         run: |
           # Setup Android SDK for aapt2
           sudo apt-get update && sudo apt-get install -y android-sdk-build-tools
 
           AAPT2=$(find /usr -name "aapt2" 2>/dev/null | sort -V | tail -1 || true)
-          if [ -n "$AAPT2" ]; then
-            "$AAPT2" dump badging "$APK_PATH" | head -20
-            PKG=$("$AAPT2" dump badging "$APK_PATH" | grep "package:" | head -1)
-            if echo "$PKG" | grep -q "com.apir.gemacast"; then
-              echo "PASS: Package name is com.apir.gemacast"
-            else
-              echo "FAIL: Unexpected package name: $PKG"
-              exit 1
-            fi
-          else
-            echo "::notice::aapt2 not found, skipping APK metadata check"
+          if [ -z "$AAPT2" ]; then
+            echo "::error::aapt2 is required for release metadata verification"
+            exit 1
           fi
+
+          BADGING=$("$AAPT2" dump badging "$APK_PATH")
+          PKG=$(echo "$BADGING" | grep "^package:" | head -1)
+          echo "$PKG"
+
+          if ! echo "$PKG" | grep -q "name='com.apir.gemacast'"; then
+            echo "FAIL: Unexpected package name: $PKG"
+            exit 1
+          fi
+          if ! echo "$PKG" | grep -q "versionCode='10000'"; then
+            echo "FAIL: Expected Android versionCode 10000 (1.0.0): $PKG"
+            exit 1
+          fi
+          if ! echo "$PKG" | grep -q "versionName='1.0.0'"; then
+            echo "FAIL: Expected Android versionName 1.0.0: $PKG"
+            exit 1
+          fi
+
+          PERMISSIONS=$("$AAPT2" dump permissions "$APK_PATH")
+          if echo "$PERMISSIONS" | grep -E "RECORD_AUDIO|FOREGROUND_SERVICE_MICROPHONE"; then
+            echo "FAIL: Microphone permission leaked into first-release APK"
+            exit 1
+          fi
+          echo "PASS: Package and Android version are 1.0.0 (code 10000)"
+          echo "PASS: No Android microphone permissions in first-release APK"
 
       - name: Install and launch APK on emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
