@@ -454,3 +454,15 @@ Continue non-microphone work. Verify Wi-Fi/AP/hotspot/cellular transitions on a 
 2. Download and inspect only artifacts generated from that SHA.
 3. Complete project-memory reconciliation and retain PR #2 as Draft until physical acceptance is complete.
 4. Run one coordinated Windows + Android acceptance and record PASS / FAIL / NOT TESTED per group.
+
+
+## 2026-12-06 — final CI/build gate passed on current app source
+
+- PR #2 head: `1c8c0c0892d14bff2794907661365d14d379d157`; app-code SHA: `cd8da28debc7aacc36d8d2a61bd81fdcd435e205` (docs-only commit after source).
+- CI Validation `47545465366`: SUCCESS. Windows Rustfmt, Clippy PC, Cargo workspace tests, Windows Volume Reader tests; Android Rustfmt, Clippy Android and JVM tests; Frontend formatting/lint/typecheck/Bun tests; website tests/build; dependency audit; aggregate CI all passed.
+- Test Builds `47545459429`: SUCCESS. Artifacts: Windows `15943247497`, Android `15943815112`, Opus benchmark `15943477033`.
+- Current package inspection: Windows ZIP contains PE32+ x64 EXE and playback-only README. Android APK is arm64-v8a, package `com.apir.gemacast`, version 0.6.0/code 6000, min SDK 26/target 36; compiled manifest has mediaPlayback FGS only and no microphone recording permissions.
+- APK is a debug build with retained JNI symbols: 305,745,443 bytes; Rust .so 291,731,320 bytes. Functional test only; not production-size nor final latency benchmark. No release signing keystore available.
+- No physical device test performed. Xiaomi 13 Ultra / HyperOS 3 is compatible at ABI level only; screen-off/reconnect/OEM policy must be measured.
+- The repository requirement confirms latency UI only. Audio-reactive flashing/spectrum was not specified in project memory or implemented. No mute/status flash was introduced.
+- PR #2 remains Draft, no merge, no GitHub release. The only remaining product gate is physical acceptance and, later, a properly signed/optimized release package.

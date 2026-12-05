@@ -75,3 +75,12 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - **#26 Wi-Fi lock policy:** `cd8da28` acquires both WIFI_MODE_FULL_LOW_LATENCY and WIFI_MODE_FULL_HIGH_PERF on API 29–33; API 34+ uses LOW_LATENCY only because HIGH_PERF aliases to LOW_LATENCY. Android docs state LOW_LATENCY is only active with an AP, screen on and app foreground. HyperOS screen-off scheduling still requires device measurement.
 - **Validation:** CI `47545107928` was pending and Test Builds `47545102147` was in progress for exact SHA `cd8da28debc7aacc36d8d2a61bd81fdcd435e205` at this handoff. No artifact ID or success is claimed yet.
 - **Remaining:** finish exact-SHA CI/build, then one coordinated physical acceptance of all 15 non-microphone tasks. Xiaomi 13 Ultra / HyperOS 3 is a target but has not been tested.
+
+
+## 2026-12-06 — release candidate build and CI gate closed
+
+- **Closed (automated):** exact PR head `1c8c0c0892d14bff2794907661365d14d379d157`, source SHA `cd8da28debc7aacc36d8d2a61bd81fdcd435e205`.
+- CI `47545465366` SUCCESS; Test Builds `47545459429` SUCCESS. Windows and Android build jobs both passed. Artifact IDs: Windows `15943247497`, Android `15943815112`, Opus `15943477033`.
+- **Still open:** physical Windows/Android acceptance, especially Xiaomi 13 Ultra / HyperOS 3 screen-off behaviour, network transition/reconnect, volume/mute/keepalive, route switching, packet loss/jitter audible quality and latency calibration.
+- **Packaging limitation:** Android package is a 292 MiB debug APK due retained native debug symbols; no release signing keystore available. It is suitable for functional test, not optimized release/performance measurement. Windows build is a portable EXE folder, not MSI.
+- **Do not claim:** signed stable release, handset compatibility proven by install test, acoustic latency measured, or physical acceptance complete.

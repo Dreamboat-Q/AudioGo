@@ -76,3 +76,12 @@ When a reported defect is fixed, record the fix and matching regression test and
 - The first-release task denominator remains **15**; no microphone items were added to scope.
 - #26 Wi-Fi lock policy was refined in `cd8da28`: API 29–33 acquire both LOW_LATENCY and HIGH_PERF; API 34+ use LOW_LATENCY only because HIGH_PERF is aliased to LOW_LATENCY. Android official docs limit LOW_LATENCY to screen-on and foreground; OEM screen-off behaviour remains physical acceptance.
 - Exact SHA `cd8da28` has CI run `47545107928` pending and Test Builds run `47545102147` in progress at this note. Do not inherit older `b66ba18` green status as validation of this SHA.
+
+
+## 2026-12-06 — current source, test and device gate
+
+- First-release denominator remains 15. Latest application source SHA `cd8da28`; PR head `1c8c0c0` contains documentation-only changes after source.
+- Exact PR-head CI `47545465366` and Test Builds `47545459429` both SUCCESS. Windows + Android builds are available as artifact IDs `15943247497` and `15943815112`; Opus benchmark `15943477033`.
+- Automated checks are green, but physical acceptance has not occurred. All 15 first-release tasks require coordinated device pass; current source completion must not be equated to physical acceptance.
+- Debug APK retains symbols and is ~292 MiB; for production use, configure signing keystore and build optimized release variant.
+- Existing latency visualization is not an audio-reactive spectrum or sound-flashing meter; that requirement is not defined by current saved project requirements. Do not add prohibited status/mute flashing.
