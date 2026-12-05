@@ -117,18 +117,18 @@ if (-not (Test-Path "$installDir\gemacast-pc.exe")) {
 }
 
 # Check firewall rules
-$tcpRule = netsh advfirewall firewall show rule name="Gemacast (TCP)" 2>&1
+$tcpRule = netsh advfirewall firewall show rule name="Audio-Go (TCP)" 2>&1
 if ($tcpRule -match "Gemacast") {
     Write-Host "PASS: TCP firewall rule exists"
 } else {
-    $errors += "TCP firewall rule 'Gemacast (TCP)' not found"
+    $errors += "TCP firewall rule 'Audio-Go (TCP)' not found"
 }
 
-$udpRule = netsh advfirewall firewall show rule name="Gemacast (UDP)" 2>&1
+$udpRule = netsh advfirewall firewall show rule name="Audio-Go (UDP)" 2>&1
 if ($udpRule -match "Gemacast") {
     Write-Host "PASS: UDP firewall rule exists"
 } else {
-    $errors += "UDP firewall rule 'Gemacast (UDP)' not found"
+    $errors += "UDP firewall rule 'Audio-Go (UDP)' not found"
 }
 
 # Check port reservation
@@ -141,12 +141,12 @@ foreach ($proto in @("tcp", "udp")) {
 }
 
 # Check Start Menu shortcut
-$startMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Gemacast.lnk"
+$startMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Audio-Go\Audio-Go.lnk"
 if (Test-Path $startMenu) {
     Write-Host "PASS: Start Menu shortcut exists"
 } else {
     # Try alternative location
-    $altMenu = Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Filter "*Gemacast*" -Recurse -ErrorAction SilentlyContinue
+    $altMenu = Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Filter "*Audio-Go*" -Recurse -ErrorAction SilentlyContinue
     if ($altMenu) {
         Write-Host "PASS: Start Menu shortcut found at $($altMenu.FullName)"
     } else {
@@ -223,14 +223,14 @@ if (Test-Path $installDir) {
 }
 
 # Firewall rules should be cleaned up
-$tcpRule = netsh advfirewall firewall show rule name="Gemacast (TCP)" 2>&1
+$tcpRule = netsh advfirewall firewall show rule name="Audio-Go (TCP)" 2>&1
 if ($tcpRule -match "No rules match") {
     Write-Host "PASS: TCP firewall rule removed"
 } else {
     $errors += "TCP firewall rule still exists after uninstall"
 }
 
-$udpRule = netsh advfirewall firewall show rule name="Gemacast (UDP)" 2>&1
+$udpRule = netsh advfirewall firewall show rule name="Audio-Go (UDP)" 2>&1
 if ($udpRule -match "No rules match") {
     Write-Host "PASS: UDP firewall rule removed"
 } else {
