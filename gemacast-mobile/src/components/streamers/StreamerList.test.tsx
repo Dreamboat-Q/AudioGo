@@ -58,17 +58,6 @@ describe('StreamerList', () => {
     expect(screen.getByText('Disconnect')).toBeTruthy();
   });
 
-  it('shows ADB label for localhost streamers', () => {
-    useAppStore.getState().setStatus(Status.Listening);
-    useAppStore
-      .getState()
-      .setDiscoveredStreamers([
-        { deviceId: 'adb-1', deviceName: 'ADB PC', addr: '127.0.0.1:9000', isOffline: false },
-      ]);
-    render(<StreamerList />);
-    expect(screen.getByText('ADB (USB Debug)')).toBeTruthy();
-  });
-
   it('shows Pause button when status is Playing', () => {
     const streamer = {
       deviceId: 'pc-1',

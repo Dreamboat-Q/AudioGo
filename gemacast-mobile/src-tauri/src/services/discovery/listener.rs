@@ -7,7 +7,7 @@ use crate::HEARTBEAT_CHECK_INTERVAL_SECS;
 use crate::STREAMER_HEARTBEAT_TIMEOUT_SECS;
 use crate::traits::FrontendNotifier;
 
-use gemacast_core::domain::types::{ConnectionMode, DeviceId};
+use gemacast_core::domain::types::DeviceId;
 
 use super::dispatch::DispatchContext;
 
@@ -20,14 +20,28 @@ impl DiscoveryListener {
             gemacast_core::control::messages::ControlMessage,
             std::net::SocketAddr,
         )>,
+        mdns_message_tx: tokio::sync::mpsc::Sender<(
+            gemacast_core::control::messages::ControlMessage,
+            std::net::SocketAddr,
+        )>,
         notifier: Arc<dyn FrontendNotifier>,
         device_id: DeviceId,
-        mode: ConnectionMode,
         is_streaming: Arc<AtomicBool>,
     ) -> JoinHandle<()> {
         tokio::spawn(async move {
+            // Own every discovery child task in this JoinSet. Aborting/restarting
+            // the outer discovery task drops the set and aborts mDNS, UDP receive,
+            // heartbeat and subnet-probe workers together.
             let mut set = tokio::task::JoinSet::new();
             let ctx = DispatchContext::new(notifier.clone());
+
+            // Start mDNS only after the UDP listener has bound successfully, and
+            // supervise it with the rest of discovery so it cannot leak on stop/restart.
+            set.spawn(async move {
+                if let Err(e) = gemacast_core::discovery::MdnsListener::run(mdns_message_tx).await {
+                    tracing::warn!("mDNS listener failed or not available: {}", e);
+                }
+            });
 
             let socket = listener.socket.clone();
             set.spawn(async move {
@@ -41,9 +55,6 @@ impl DiscoveryListener {
             let streamer_heartbeat_tracker = ctx.streamer_last_seen.clone();
             let notifier_for_watchdog = notifier.clone();
             set.spawn(async move {
-                if mode == ConnectionMode::Adb {
-                    return;
-                }
                 let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(
                     HEARTBEAT_CHECK_INTERVAL_SECS,
                 ));
@@ -60,19 +71,11 @@ impl DiscoveryListener {
             set.spawn(super::probe::SubnetProbe::run(
                 socket,
                 device_id.clone(),
-                mode,
                 is_streaming,
             ));
 
-            set.spawn(super::adb_session::AdbSession::run(
-                ctx.clone(),
-                device_id,
-                mode,
-                notifier.clone(),
-            ));
-
             while let Some((message, addr)) = presence_message_rx.recv().await {
-                ctx.dispatch(message, addr, mode);
+                ctx.dispatch(message, addr);
             }
         })
     }

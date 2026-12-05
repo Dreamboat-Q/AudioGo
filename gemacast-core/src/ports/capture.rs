@@ -10,7 +10,7 @@
 //! # Strategy Pattern
 //!
 //! `CaptureFactory` is the Strategy interface. Variants:
-//! - [`crate::adapters::capture::DefaultCaptureFactory`] — WASAPI (Windows) / CPAL (other)
+//! - [`crate::adapters::capture::DefaultCaptureFactory`] — WASAPI (Windows), with CPAL desktop fallback
 //! - Mock factories in `#[cfg(test)]` blocks
 //!
 //! # The capture format contract
@@ -85,24 +85,11 @@ pub struct CaptureCounters {
     /// consumer is not keeping up, or a burst exceeded the ring's 640 ms.
     pub dropped_samples: AtomicU64,
 
-    /// Bytes skipped at the head of a platform buffer to reach `f32` alignment.
-    /// Tripwire: non-zero proves unaligned chunks occur in the field, which is the
-    /// case the `align_to` handling exists for.
-    pub unaligned_prefix_bytes: AtomicU64,
-
-    /// Samples held over because a platform buffer ended mid-stereo-pair. Non-zero
-    /// means obligation 1 above is load-bearing on this platform.
-    pub truncated_samples: AtomicU64,
-
     /// Reads from the ring buffer that returned an odd number of samples, i.e. a
     /// producer that broke obligation 1.
     ///
-    /// This is the consumer-side counterpart to `truncated_samples`, and the two say
-    /// different things: `truncated_samples` counts a producer *honouring* the
-    /// obligation by holding a sample back, while this counts one *breaking* it. A
-    /// non-zero reading here means left and right are swapped from that point on for
-    /// the rest of the stream, which is inaudible as a defect — it sounds like a
-    /// stereo image, just the wrong one — and is undetectable anywhere downstream.
+    /// A non-zero reading means the producer broke obligation 1 above, so left and
+    /// right may be swapped from that point onward without an obvious audible symptom.
     pub odd_ring_reads: AtomicU64,
 
     /// Platform buffers flagged corrupted by the driver and skipped.
@@ -143,14 +130,6 @@ impl CaptureCounters {
                 self.dropped_samples.load(Ordering::Relaxed),
             ),
             (
-                "unaligned_prefix_bytes",
-                self.unaligned_prefix_bytes.load(Ordering::Relaxed),
-            ),
-            (
-                "truncated_samples",
-                self.truncated_samples.load(Ordering::Relaxed),
-            ),
-            (
                 "odd_ring_reads",
                 self.odd_ring_reads.load(Ordering::Relaxed),
             ),
@@ -181,8 +160,8 @@ impl CaptureCounters {
 
 /// Controls an active audio capture stream (play/pause lifecycle).
 ///
-/// Implementations wrap platform-specific stream handles (WASAPI `IAudioClient`,
-/// CPAL `Stream`, Oboe `AudioStream`).
+/// Implementations wrap Windows capture stream handles (WASAPI `IAudioClient`
+/// or CPAL `Stream`).
 ///
 /// Implementors must honour the producer obligations documented at
 /// [module level](self#producer-obligations) — in particular that every push into the
@@ -238,7 +217,7 @@ pub struct CaptureHandle<B: CaptureBackend> {
 ///
 /// | Implementation | Backend | Platform |
 /// |---|---|---|
-/// | `DefaultCaptureFactory` | `PlatformCaptureBackend` (enum) | Windows / Desktop Linux |
+/// | `DefaultCaptureFactory` | `PlatformCaptureBackend` (enum) | Windows |
 /// | `MockCaptureFactory` | `MockCaptureBackend` | Tests |
 pub trait CaptureFactory: Send + Sync {
     /// The concrete capture backend type produced by this factory.
@@ -251,8 +230,7 @@ pub trait CaptureFactory: Send + Sync {
     ///
     /// # Platform support
     ///
-    /// Only available on Windows (WASAPI process loopback). Other platforms
-    /// should return [`AudioError::ProcessCaptureUnavailable`](crate::domain::error::AudioError::ProcessCaptureUnavailable).
+    /// Only available on Windows (WASAPI process loopback).
     fn create_process_capture(
         &self,
         pid: u32,

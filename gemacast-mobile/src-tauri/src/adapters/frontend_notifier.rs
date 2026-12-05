@@ -68,6 +68,10 @@ impl FrontendNotifier for TauriFrontendNotifier {
         );
     }
 
+    fn emit_output_buffer_ms(&self, output_buffer_ms: Option<f32>) {
+        let _ = self.app_handle.emit("output-buffer-ms", output_buffer_ms);
+    }
+
     fn emit_playback_error(&self, error: String) {
         let _ = self.app_handle.emit("playback-error", error);
     }

@@ -19,7 +19,7 @@ describe('HelpDialog Component', () => {
     const dialogRef = { current: null };
     render(<HelpDialog activeKey="connection-metrics" onClose={mock()} dialogRef={dialogRef} />);
     expect(screen.getByText('Connection Metrics')).toBeTruthy();
-    expect(screen.getByText(/Live numbers, all in milliseconds/)).toBeTruthy();
+    expect(screen.getByText(/The main value is a path estimate/)).toBeTruthy();
   });
 
   it('calls onClose when close button is clicked', () => {

@@ -14,23 +14,11 @@ BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 mkdir -p dl
 declare -A FILES=(
   ["windows-x86_64"]="gemacast-pc-x86_64-pc-windows-msvc.msi"
-  ["darwin-x86_64"]="gemacast-pc-x64-apple-darwin.dmg"
-  ["darwin-aarch64"]="gemacast-pc-aarch64-apple-darwin.dmg"
-  ["darwin-universal"]="gemacast-pc-universal-apple-darwin.dmg"
-  ["linux-x86_64"]="gemacast-pc-${VERSION}-x86_64.AppImage"
-  ["linux-aarch64"]="gemacast-pc-${VERSION}-aarch64.AppImage"
-  # The updater has no Android architecture key, so it must remain compatible
-  # with every installed ABI even though the default manual download is ARM64.
   ["android"]="gemacast-mobile-universal.apk"
 )
 
 declare -A SIGS=(
   ["windows-x86_64"]="gemacast-pc-x86_64-pc-windows-msvc.msi.sig"
-  ["darwin-x86_64"]="gemacast-pc-x64-apple-darwin.dmg.sig"
-  ["darwin-aarch64"]="gemacast-pc-aarch64-apple-darwin.dmg.sig"
-  ["darwin-universal"]="gemacast-pc-universal-apple-darwin.dmg.sig"
-  ["linux-x86_64"]="gemacast-pc-${VERSION}-x86_64.AppImage.sig"
-  ["linux-aarch64"]="gemacast-pc-${VERSION}-aarch64.AppImage.sig"
   ["android"]="gemacast-mobile-universal.apk.sig"
 )
 

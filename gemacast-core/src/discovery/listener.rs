@@ -1,10 +1,25 @@
+fn multicast_membership_delta(
+    joined: &HashSet<Ipv4Addr>,
+    desired: &HashSet<Ipv4Addr>,
+) -> (Vec<Ipv4Addr>, Vec<Ipv4Addr>) {
+    let added = desired.difference(joined).copied().collect();
+    let removed = joined.difference(desired).copied().collect();
+    (added, removed)
+}
+
 use crate::control::messages::ControlMessage;
 use crate::domain::error::{GemaCastError, NetworkError};
 use crate::network::Ports;
+use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
+use tokio::time::{MissedTickBehavior, interval};
+
+const MULTICAST_REFRESH_INTERVAL: Duration = Duration::from_secs(3);
+const DISCOVERY_MULTICAST: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 124);
 
 pub struct PresenceListener {
     pub socket: Arc<UdpSocket>,
@@ -45,16 +60,8 @@ impl PresenceListener {
                 source: e,
             })?;
 
-        let multicast_ip = Ipv4Addr::new(224, 0, 0, 124);
-
-        let local_bind_ip = match crate::network::NetworkInterfaces::primary_ip() {
-            Ok(std::net::IpAddr::V4(v4)) => v4,
-            _ => Ipv4Addr::UNSPECIFIED,
-        };
-
-        if !local_bind_ip.is_link_local()
-            && let Err(_e) = socket.join_multicast_v4(multicast_ip, local_bind_ip)
-        {}
+        // Membership is refreshed in the receive loop so Wi-Fi/USB route changes
+        // do not leave multicast bound only to the interface active at startup.
 
         Ok(Self {
             incoming_message_tx,
@@ -65,29 +72,117 @@ impl PresenceListener {
     pub async fn run_receive_loop(&self) -> Result<(), GemaCastError> {
         tracing::info!("Starting UDP presence receive loop");
         let mut buff = vec![0u8; 2048];
+        let mut joined_interfaces = HashSet::new();
+        let mut refresh = interval(MULTICAST_REFRESH_INTERVAL);
+        refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
         loop {
-            let (len, remote_addr) = match self.socket.recv_from(&mut buff).await {
-                Ok(result) => result,
-                Err(_e) => {
-                    continue;
+            tokio::select! {
+                _ = refresh.tick() => {
+                    self.refresh_multicast_memberships(&mut joined_interfaces);
                 }
-            };
-
-            let packet_data = &buff[..len];
-
-            match serde_json::from_slice::<ControlMessage>(packet_data) {
-                Ok(message) => {
-                    if let Err(_e) = self.incoming_message_tx.send((message, remote_addr)).await {
-                        break;
+                result = self.socket.recv_from(&mut buff) => {
+                    let (len, remote_addr) = match result {
+                        Ok(result) => result,
+                        Err(_error) => continue,
+                    };
+                    match serde_json::from_slice::<ControlMessage>(&buff[..len]) {
+                        Ok(message) => {
+                            if self.incoming_message_tx.send((message, remote_addr)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(_error) => continue,
                     }
-                }
-                Err(_e) => {
-                    continue;
                 }
             }
         }
 
         Ok(())
+    }
+
+    fn refresh_multicast_memberships(&self, joined: &mut HashSet<Ipv4Addr>) {
+        let desired: HashSet<_> = crate::network::NetworkInterfaces::multicast_ipv4_addresses()
+            .into_iter()
+            .collect();
+
+        let (added, stale) = multicast_membership_delta(joined, &desired);
+        for interface in stale {
+            if let Err(error) = self
+                .socket
+                .leave_multicast_v4(DISCOVERY_MULTICAST, interface)
+            {
+                tracing::debug!(%interface, %error, "Could not leave stale discovery multicast interface");
+            }
+            joined.remove(&interface);
+        }
+
+        for interface in added {
+            match self
+                .socket
+                .join_multicast_v4(DISCOVERY_MULTICAST, interface)
+            {
+                Ok(()) => {
+                    joined.insert(interface);
+                    tracing::debug!(%interface, "Joined discovery multicast on network interface");
+                }
+                Err(error) => {
+                    // Retry next refresh: a newly detected adapter may not be fully
+                    // configured yet, especially during Wi-Fi/USB tether transitions.
+                    tracing::debug!(%interface, %error, "Could not join discovery multicast interface; will retry");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn membership_delta_only_changes_interfaces_that_differ() {
+        let current: HashSet<_> = [
+            Ipv4Addr::new(192, 168, 1, 10),
+            Ipv4Addr::new(192, 168, 42, 1),
+        ]
+        .into_iter()
+        .collect();
+        let desired: HashSet<_> = [Ipv4Addr::new(192, 168, 1, 10), Ipv4Addr::new(10, 0, 0, 4)]
+            .into_iter()
+            .collect();
+
+        let (added, removed) = multicast_membership_delta(&current, &desired);
+        assert_eq!(added, vec![Ipv4Addr::new(10, 0, 0, 4)]);
+        assert_eq!(removed, vec![Ipv4Addr::new(192, 168, 42, 1)]);
+
+        let (added, removed) = multicast_membership_delta(&current, &current);
+        assert!(added.is_empty());
+        assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn discovery_multicast_group_is_link_local_scope() {
+        assert_eq!(DISCOVERY_MULTICAST, Ipv4Addr::new(224, 0, 0, 124));
+        assert_eq!(MULTICAST_REFRESH_INTERVAL, Duration::from_secs(3));
+    }
+
+    #[test]
+    fn membership_refresh_tracks_additions_and_removals() {
+        let initial = [
+            Ipv4Addr::new(192, 168, 1, 10),
+            Ipv4Addr::new(192, 168, 42, 1),
+        ];
+        let current: HashSet<_> = initial.into_iter().collect();
+        let desired: HashSet<_> = [Ipv4Addr::new(192, 168, 1, 10), Ipv4Addr::new(10, 0, 0, 4)]
+            .into_iter()
+            .collect();
+        let added: HashSet<_> = desired.difference(&current).copied().collect();
+        let removed: HashSet<_> = current.difference(&desired).copied().collect();
+        assert_eq!(added, [Ipv4Addr::new(10, 0, 0, 4)].into_iter().collect());
+        assert_eq!(
+            removed,
+            [Ipv4Addr::new(192, 168, 42, 1)].into_iter().collect()
+        );
     }
 }

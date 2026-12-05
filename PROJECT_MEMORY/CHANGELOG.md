@@ -1,0 +1,163 @@
+# Project memory changelog
+
+## 2026-12-04 — Initial persistent project-memory system
+
+- Commit: `227d64e51f48b6f1ca7b8e5d3567bdf5b3c61114` on `work/audio-go-integration` (PR #2 head).
+- Added `PROJECT_MEMORY/` entry point, current status, requirements, task tracker, decisions, blockers, test evidence, and session log.
+- Captured the known 26-item roadmap and deferred microphone work to the final phase.
+- Recorded verified GitHub branch/PR snapshot and separated implementation from CI/build/device acceptance.
+- Documentation-only change; no application source change, PR merge, or new feature completion is claimed.
+
+## Previous verified project changes (snapshot only)
+- Integration branch `ac8cc84d1fbd4d3d6e58ac27ee2beea4b8256919` contains the project work described in PR #2 snapshot.
+- PR #2 description was updated on 2026-12-04 to reflect current priorities and outstanding physical-device acceptance.
+- No application code commit was made in the session immediately before this memory-system setup.
+
+## 2026-12-04 — Adaptive playback quality port
+
+- Commit: `2a9bb5187084121677cda45bf03ae9bb5b45e50b` on `work/audio-go-integration`.
+- Ported the shared three-tier adaptive Opus policy and Windows process CPU sampler from `work/audio-go-adaptive` into the integration branch.
+- Wired pressure-driven bitrate/complexity changes into both Wi-Fi UDP and USB/ADB TCP encoder paths; added MIT attribution and updated roadmap/competitor audit.
+- Deliberately excluded microphone-only commits and unrelated platform/style changes.
+- CI run `47307422939` and Test Builds run `47307412742` were in progress at handoff; no pass or device acceptance is claimed.
+
+## 2026-12-04 — Windows/Android scope cleanup
+
+- Commit: `a524aea015784d9b4b36b26ed83918589e098eff` on `work/audio-go-integration`.
+- Removed unused macOS/Linux Wi-Fi channel-probe implementations and parser tests from `gemacast-core/src/network/link.rs`; retained Windows `netsh` detection and Android's `WifiUnknown` behavior.
+- Updated roadmap accuracy: adaptive Opus encoder-load control is implemented, but measured-jitter-driven Android buffer adaptation remains open.
+- The repository already had Windows-only cargo-dist release targets and Windows/Android CI/build jobs; this removes remaining app-authored macOS/Linux network detection code found in the audit.
+- Test Builds run `47309048714` was in progress at handoff.
+
+## 2026-12-04 — Platform cleanup formatting and validation
+
+- Formatting correction committed as `4e467733a950d2ea898caf148996f81735681fb4` after the first Windows rustfmt check identified only a formatting mismatch in the new `cfg` expression and trailing blank line.
+- Latest CI Validation run `47309776745` passed all jobs, including Windows Clippy/Cargo tests/volume-reader tests and Android Clippy/JVM tests.
+- Latest Test Builds run `47309769080` passed both Windows x64 and Android arm64 artifacts.
+
+## 2026-12-04 — Android active-network identity for reconnect
+
+- Commit `dadb12b8638ba58db348240e0c8c6eaa62a9b918`: Android `getTransportType()` now appends `Network.getNetworkHandle()`; the Rust network identifier includes it so a new active network is detected even when the IP and interface/MAC are reused.
+- Commit `5d33960c1b406a07575162ed670ea48ed7c6b220`: added Rust and frontend regression coverage for active-network changes with a reused local IP; fixed rustfmt output identified by CI.
+- CI Validation run `47311470794`: all required jobs passed (frontend, dependency audit, Android Clippy/JVM tests, Windows Clippy/Cargo tests/volume-reader tests); aggregate post-job cleanup was still running at handoff.
+- Test Builds run `47311461366`: Windows x64 and Android arm64 builds passed; artifact IDs `15827604682` and `15827639924`.
+- Physical Android network-switch acceptance remains outstanding.
+
+## 2026-12-04 — Corrected adaptive jitter-control status
+
+- Code review confirmed the integration branch already contains a complete adaptive jitter-buffer path: `JitterStats::observe` ingests packet arrivals and computes jitter/relative-delay/burst/gap statistics; `TargetController` derives and smooths buffer depth using hysteresis, ramping, and downward probing.
+- The adaptive encoder watchdog added in `2a9bb518...` complements that existing buffer controller by adapting Opus bitrate/complexity under CPU/queue/drop pressure.
+- Corrected roadmap/task status: #19 is implemented in source and CI/build validated; real congested-LAN and physical-device acceptance remain outstanding.
+
+## 2026-12-04 — Packet-loss path audit
+
+- Audited `ReceiveDiagnostics`, `JitterBuffer`, `JitterBufferManager`, and `FrameDecoder`.
+- Confirmed source implementation for sequence-gap/loss diagnostics, duplicate and reorder detection, stale rejection, link-specific reorder tolerance, Opus PLC, and audible concealment; unit tests cover the principal paths.
+- Updated task #23 to implemented in source; real congested-Wi-Fi and physical-device acceptance remain open.
+
+## 2026-12-04 — Route-change and background-playback audit
+
+- Confirmed Windows CPAL loopback polls the default output endpoint and restarts capture on endpoint changes/removal; Android playback routes CPAL `DeviceNotAvailable` through the link-loss recovery path. No proactive Android Bluetooth route callback was found.
+- Confirmed `GemaCastService` owns playback independently of the Activity task, holds wake/Wi-Fi locks and a media session, and deliberately keeps playback running after recents swipe. `START_NOT_STICKY` does not guarantee automatic recovery after process death.
+- Updated #24/#26 as implementation-present but physical-device acceptance pending.
+
+## 2026-12-04 — Volume synchronization and silent keepalive audit
+
+- Audited Windows endpoint dB + Audio-Go process-session gain capture, 250ms volume watcher/resync, Android `VolumeMix` application, mute/zero-volume distinction, and Match Volume With PC capability gating.
+- Confirmed keepalive emits digital silence only (F32/I16 zeros; U16 midpoint), not the legacy 20Hz pilot tone. Updated stale roadmap text that incorrectly described a tone.
+- Updated #1–#5 implementation status; Windows/Android physical acceptance remains outstanding, especially CPAL fallback gain behavior and actual Mixer session persistence.
+
+## 2026-12-04 — Latency UI and diagnostic audit
+
+- Confirmed the primary path estimate combines phone-buffer residence + RTT/2 + granted Android output queue and maintains a rolling 60-sample sparkline.
+- Confirmed the expandable breakdown separates phone buffer, estimated one-way network, RTT, jitter, and Android output queue, and explicitly disclaims calibrated ear-to-ear latency.
+- PC capture/encode, decoder, DAC, and Bluetooth latency are not measured. Marked #6/#7 implemented in source with field calibration/measurement gaps documented.
+
+## 2026-12-04 — Disconnect recovery audit
+
+- Confirmed Android `AudioService` probes the last streamer every 2 seconds with a 2-second timeout for up to 60 seconds, emits recovered/give-up events, and the frontend reconnects the retained target.
+- Tests cover device ID propagation, successful recovery, budget expiry, and cancellation. Marked #20 implemented in source; physical transient-loss acceptance remains pending.
+
+## 2026-12-04 — Confirmed WASAPI loopback volume semantics
+
+- Microsoft documents the default WASAPI loopback tap as pre-volume/pre-mute; post-volume loopback requires an explicit opt-in path and is not requested by this project. This supports applying the endpoint master gain once to captured PCM rather than assuming CPAL fallback has already applied it.
+- Reclassified task #1 as implemented in source with physical Windows acceptance pending; retain a driver-specific verification on the target PC.
+
+## 2026-12-04 — Wireless-only connection policy
+
+- User explicitly rejected daily cable insertion, USB/ADB, recurring pairing/authorization, and all wired phone-to-PC connection modes.
+- Wi-Fi/LAN wireless (including hotspot) is the only approved transport. Additional wireless transport requires one-time setup, automatic persistent reconnection, and explicit approval.
+- Started a full end-to-end removal gate for USB/ADB, USB tether/RNDIS and wired Ethernet paths, including UI, settings, backend, helper binaries, assets, docs and tests.
+
+
+## 2026-12-05 — Wireless-only source cleanup and validation
+
+- Removed mobile/frontend/Tauri connection-mode selection and persisted mode state. Network state now exposes Wi-Fi/LAN availability as a boolean.
+- Kept the shared connect wire field fixed to `Wifi` for compatibility with existing Windows desktop builds; no alternate connection can be selected.
+- Removed the stale network module export and unused connection-mode parameter from PC network-link detection.
+- Removed the phone UI's ADB-specific localhost icon/label and its associated component tests.
+- Recognized Android Wi-Fi tether P2P interfaces only when they own the local gateway address; added coverage to avoid classifying ordinary P2P clients as hotspots.
+- Removed orphaned ScreenCaptureKit capture helper/tests and SCK-only counters; pruned 17 unreachable PipeWire/ScreenCaptureKit dependency packages from Cargo.lock and removed their direct third-party notice rows.
+- Updated root README and generated Windows package instructions to describe Wi-Fi/LAN without obsolete transport references.
+- Validation on application SHA `04d00b4504fd732995b87979d82e388c24225494`: CI run `47379316452` passed Frontend Checks, Rust Dependency Audit, Android backend and Windows backend; Test Builds run `47379301269` passed Windows x64 and Android arm64.
+- Artifacts: Windows `Audio-Go-Windows-x64-test` ID `15863787758` (5,464,196 bytes); Android `Audio-Go-Android-arm64-debug-test` ID `15863996577` (72,034,566 bytes).
+- No physical-device acceptance was performed. Microphone work was not started.
+
+Historical note: earlier entries describing alternate wired/TCP encoder paths refer to superseded code; those paths are not part of the current supported application.
+
+
+## 2026-12-05 — Android output-device inventory change recovery (#24)
+
+- Added a Kotlin AudioDeviceCallback in GemaCastService for output sink additions/removals, with a 350 ms debounce and a sorted device snapshot tracker.
+- During active playback, the service sends the internal OUTPUT_ROUTE_CHANGED command; the frontend silently restarts the playback session using the existing exclusive-mode setting. While paused, it defers the rebuild until playback resumes. Stop/destroy paths clear pending work and unregister the callback.
+- Added four JVM unit tests for initial snapshot, ordering stability, add/remove and device identity changes.
+- No microphone code, user-visible playback state, mute indicator, tray prompt, toast or app-authored notification was added.
+- Code commit: c111242e86885597d9f32491323f0c7f11a5d90f; formatting-only follow-up: 3ff1e250feae25050f1931b184e953c287223a4b.
+- Final CI on SHA 3ff1e250feae25050f1931b184e953c287223a4b: run 47471358204 success. Final Test Builds on the same SHA: run 47471352440 success.
+- Artifacts: Windows 15912068352, Android 15912056602, Opus benchmark 15912485515.
+- Scope limitation: Android API-26–36 device inventory callbacks do not guarantee detection of a routed-device switch when the available output set remains unchanged. API-37 AAudio routing callback requires a future SDK/NDK + Oboe/Rust bridge update. Physical route acceptance remains open.
+
+## 2026-12-05 — Audio-Go product scope, website and branding cleanup
+
+- Rewrote the root README and clarified the architecture, contribution guide, development instructions and Cargo workspace metadata for Windows + Android and Wi-Fi/LAN-only phone-to-PC audio.
+- Explicitly documented excluded product scope: macOS/Linux/iOS delivery, USB/ADB/USB tether/RNDIS/wired Ethernet paths, and microphone-to-Windows features in the current phase. Microphone support remains a later iteration after playback acceptance.
+- Refreshed the website features, connection flow, downloads, FAQ, footer, page metadata and favicon. The page now links to this repository's CI test-build workflow and states that no public stable release is published from this repo.
+- Replaced website SVG brand marks with a GO/play/wireless mark; updated Android adaptive launcher artwork and Windows MSI/Tauri ICO artwork. Display name is Audio-Go while the Android application ID, legacy Windows install folder and internal crate names remain unchanged for upgrade compatibility.
+- Removed the unused website DemoShot component, retired ADB runtime staging and MSI test/verification steps, and removed unused iOS/Windows Store icon resources. Historic CHANGELOG and PROJECT_MEMORY session logs remain for provenance and recovery.
+- Added a Vue/Vite website build job to CI and changed same-ref CI concurrency to avoid cancelling an already-running validation. The newly-added website build check still needs a confirmed successful run before it is recorded as passed.
+- GitHub repository About metadata and branch protection could not be edited through the available repository file actions; the exact manual settings are noted in the session handoff.
+
+
+## 2026-12-05 — GO icon binary repair and local Android route recovery
+
+- Verified the user's saved `Protect main` ruleset is Active and correctly protects only `refs/heads/main`; no configuration changes were needed.
+- Replaced the malformed ICO upload by rebuilding a PNG-compressed multi-size ICO from the branch's transparent PNG frames. Applied the same valid blob to Tauri, website favicon and WiX installer icons. Updated Android launcher assets.
+- Windows x64 and Android arm64 Test Builds passed on `3304b6b696530ba3cdd92535f7a9a2c6750e5b51` (run `47484055887`). This confirms package generation accepts the current formats, not that the user has inspected icon appearance on real devices.
+- Android Oboe `DeviceNotAvailable` now triggers a local session rebuild through `OUTPUT_ROUTE_CHANGED` instead of emitting network link-loss. Added a coordinator that merges concurrent route events and applies a 750 ms cooldown.
+- Corrected Prettier formatting in `69d3dc1`; frontend checks, Android backend, dependency audit and website checks passed on that SHA, Windows backend was still running at checkpoint. Windows and Android package builds passed on `69d3dc1` (Test Builds `47492169240`).
+- Found and fixed a further route-restart lifecycle issue in `80eb760`: the session manager's `start_session()` aborts the previous WebSocket, so the AudioService now recreates the control WebSocket after audio restart. Added a Rust test requiring the new WS task to be started.
+- `80eb760` CI run `47492456531` and Test Builds run `47492452352` were pending/in progress at checkpoint. No validation is claimed until results are inspected.
+- #24 remains partial: API-26–36 active-route same-device-set switching, event delivery without the WebView listener, API-37 native route callback, and physical speaker/wired/Bluetooth tests remain open.
+
+
+## 2026-12-05 — validation checkpoint 26c8323
+
+- CI Validation `47505051800` and Test Builds `47505045658` both passed on exact application SHA `26c83239108c5ef8e407b29551ab7d8d32453b35`.
+- Windows/Android backend checks, frontend and website suites, dependency audit, Windows x64 and Android arm64 packages all passed.
+- Validated the three #25 WASAPI/resampler hardening fixes and #22 discovery mDNS lifecycle ownership.
+- Reconciled #20's 2 s / 2 s / 60 s link-loss recovery with the separate 5 s HTTPS fallback used when WebSocket control heartbeats stop.
+- Physical Windows/Android playback and device-transition acceptance remains outstanding.
+
+## 2026-12-05 — jitter audit and adaptive PR scope
+
+- First static pass of #19 adaptive jitter and #23 packet-loss/reorder/PLC found no evidence-backed source edit to make; review coverage and remaining physical tests are recorded in CURRENT_STATUS and SESSION_LOG.
+- Corrected the task tracker validation checkpoint to CI `47505051800` / Test Builds `47505045658` on app SHA `26c8323`.
+- Recorded PR #4's USB/ADB TCP scope conflict; selective Wi-Fi UDP reuse only, not wholesale merge.
+
+## 2026-12-06 — enforced microphone deferral and Android Wi-Fi lock policy
+
+- `99e38adc` made the microphone deferral real in app entry points: UI unmounted, Tauri commands stubbed, Windows listener disabled, Android recording/microphone FGS permissions removed.
+- `62296432` fixed two Rustfmt differences identified by CI.
+- `ad5b2e6` corrected Windows test-package README to say PC-to-Android playback only.
+- `cd8da28` adds HIGH_PERF alongside LOW_LATENCY on API 29–33; API 34+ avoids the deprecated alias and keeps LOW_LATENCY only.
+- Exact-SHA CI/build for `cd8da28` were still pending/in progress at this handoff; no new package or validation pass claimed.

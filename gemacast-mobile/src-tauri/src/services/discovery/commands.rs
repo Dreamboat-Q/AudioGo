@@ -3,7 +3,7 @@
 //! Each `#[tauri::command]` handler extracts dependencies from
 //! [`crate::state::AppState`] and delegates to [`super::service`].
 
-use gemacast_core::domain::types::{ConnectionMode, DeviceId};
+use gemacast_core::domain::types::DeviceId;
 use tauri::State;
 
 use crate::state::AppState;
@@ -23,7 +23,6 @@ pub fn get_network_identifier(state: State<'_, AppState>) -> Result<String, Stri
 #[tauri::command]
 pub async fn start_listening_for_streamers(
     device_id: DeviceId,
-    mode: ConnectionMode,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     if let Some(handle) = state.discovery_task.lock().await.take() {
@@ -32,15 +31,7 @@ pub async fn start_listening_for_streamers(
 
     let (presence_message_tx, presence_message_rx) = tokio::sync::mpsc::channel(8);
 
-    // Spawn mDNS listener
-    let mdns_tx = presence_message_tx.clone();
-    tokio::spawn(async move {
-        if let Err(e) = gemacast_core::discovery::MdnsListener::run(mdns_tx).await {
-            tracing::warn!("mDNS listener failed or not available: {}", e);
-        }
-    });
-
-    let listener = gemacast_core::network::PresenceListener::new(presence_message_tx)
+    let listener = gemacast_core::network::PresenceListener::new(presence_message_tx.clone())
         .await
         .map_err(|e| {
             let e_str = e.to_string();
@@ -59,9 +50,9 @@ pub async fn start_listening_for_streamers(
     let handle = DiscoveryListener::spawn(
         listener,
         presence_message_rx,
+        presence_message_tx,
         state.notifier.clone(),
         device_id,
-        mode,
         state.is_streaming.clone(),
     );
     *state.discovery_task.lock().await = Some(handle);
@@ -77,9 +68,7 @@ pub async fn stop_listening_for_streamers(state: State<'_, AppState>) -> Result<
 }
 
 #[tauri::command]
-pub fn get_connection_status(
-    state: State<'_, AppState>,
-) -> Result<gemacast_core::domain::types::ConnectionModes, String> {
+pub fn get_connection_status(state: State<'_, AppState>) -> Result<bool, String> {
     DiscoveryService::new(state.network.as_ref(), state.platform.as_ref()).connection_status()
 }
 

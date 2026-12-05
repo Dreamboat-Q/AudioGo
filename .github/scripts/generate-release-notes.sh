@@ -52,23 +52,17 @@ fi
 
 # Create the download matrix
 {
-  echo "## Gemacast ${VERSION} Downloads"
+  echo "## Audio-Go ${VERSION} Downloads"
   echo ""
   echo "### Desktop Installers"
   echo "* **Windows**: [MSI Installer (x64)](${BASE_URL}/gemacast-pc-x86_64-pc-windows-msvc.msi)"
-  echo "* **macOS (Universal)**: [DMG Installer](${BASE_URL}/gemacast-pc-universal-apple-darwin.dmg) | [App Bundle](${BASE_URL}/gemacast-pc-universal-apple-darwin.app.tar.gz)"
-  echo "* **macOS (Apple Silicon)**: [DMG Installer](${BASE_URL}/gemacast-pc-aarch64-apple-darwin.dmg) | [App Bundle](${BASE_URL}/gemacast-pc-aarch64-apple-darwin.app.tar.gz)"
-  echo "* **macOS (Intel)**: [DMG Installer](${BASE_URL}/gemacast-pc-x64-apple-darwin.dmg) | [App Bundle](${BASE_URL}/gemacast-pc-x64-apple-darwin.app.tar.gz)"
-  echo "* **Linux (Debian/Ubuntu)**: [amd64 .deb](${BASE_URL}/gemacast-pc_${VERSION}_amd64.deb) | [arm64 .deb](${BASE_URL}/gemacast-pc_${VERSION}_arm64.deb)"
-  echo "* **Linux (Fedora/RHEL)**: [x86_64 .rpm](${BASE_URL}/gemacast-pc-${VERSION}.x86_64.rpm) | [aarch64 .rpm](${BASE_URL}/gemacast-pc-${VERSION}.aarch64.rpm)"
-  echo "* **Linux (Portable)**: [x86_64 AppImage](${BASE_URL}/gemacast-pc-${VERSION}-x86_64.AppImage) | [aarch64 AppImage](${BASE_URL}/gemacast-pc-${VERSION}-aarch64.AppImage)"
   echo ""
   echo "### Mobile"
   echo "* **Android (ARM64)**: [APK Installer](${BASE_URL}/gemacast-mobile.apk)"
   echo "* **Android (Universal)**: [APK Installer](${BASE_URL}/gemacast-mobile-universal.apk)"
   echo ""
   echo "### Security"
-  echo "All binaries are signed with the Gemacast release key, fingerprint \`${FPR}\`."
+  echo "All binaries are signed with the Audio-Go release key, fingerprint \`${FPR}\`."
   echo ""
   echo '```sh'
   echo "gpg --keyserver keys.openpgp.org --recv-keys ${FPR}"

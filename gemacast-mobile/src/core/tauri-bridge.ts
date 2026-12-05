@@ -2,7 +2,6 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   AudioSource,
   BitratePreset,
-  ConnectionMode,
   JitterConfig,
   NetworkLinkPairInfo,
   ProcessInfo,
@@ -22,12 +21,10 @@ export type ConnectArgs = {
   ip: string;
   deviceId: string;
   deviceName: string;
-  mode: ConnectionMode | string;
   exclusiveMode: boolean;
   jitterConfig: JitterConfig;
   bitratePreset: BitratePreset;
   customBitrateKbps: number;
-  transport: string | null;
 };
 
 export type DisconnectArgs = {
@@ -57,11 +54,9 @@ export const tauriBridge = {
       ip: args.ip,
       deviceId: args.deviceId,
       deviceName: args.deviceName,
-      mode: args.mode,
       exclusiveMode: args.exclusiveMode,
       jitterConfig: args.jitterConfig,
       bitrate: resolveBitrate(args.bitratePreset, args.customBitrateKbps),
-      transport: args.transport,
     }),
 
   disconnectFromStreamer: (args: DisconnectArgs) => invoke('disconnect_from_streamer', args),
@@ -75,7 +70,7 @@ export const tauriBridge = {
 
   notifyStreamingStopped: () => invoke('notify_streaming_stopped'),
 
-  startListeningForStreamers: (args: { deviceId: string; mode: ConnectionMode }) =>
+  startListeningForStreamers: (args: { deviceId: string }) =>
     invoke('start_listening_for_streamers', args),
 
   stopListeningForStreamers: () => invoke('stop_listening_for_streamers'),
@@ -84,7 +79,7 @@ export const tauriBridge = {
     invoke<{
       localIp: string;
       networkId: string;
-      modes: { wifi: boolean; usb: boolean; adb: boolean };
+      wifiAvailable: boolean;
     }>('get_network_state'),
 
   forgetPcIdentity: (pcId: string) => invoke('forget_pc_identity', { pcId }),
@@ -95,8 +90,7 @@ export const tauriBridge = {
 
   getNetworkIdentifier: () => invoke<string>('get_network_identifier'),
 
-  getConnectionStatus: () =>
-    invoke<{ wifi: boolean; usb: boolean; adb: boolean }>('get_connection_status'),
+  getConnectionStatus: () => invoke<boolean>('get_connection_status'),
 
   getAudioSources: (args: { ip: string }) =>
     invoke<[AudioSource[], StreamerCapabilities]>('get_audio_sources', args),
@@ -125,6 +119,11 @@ export const tauriBridge = {
   setAudioGain: (args: { gainDb: number }) => invoke('set_audio_gain', args),
 
   setMatchPcVolume: (args: { enabled: boolean }) => invoke('set_match_pc_volume', args),
+  applyPlaybackSettings: (args: { gainDb: number; matchPcVolume: boolean }) =>
+    invoke('apply_playback_settings', {
+      gainDb: args.gainDb,
+      matchPcVolume: args.matchPcVolume,
+    }),
 
   restartSession: (args: { exclusiveMode: boolean }) => invoke('restart_session', args),
 

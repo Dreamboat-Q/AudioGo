@@ -42,7 +42,6 @@ pub mod mocks {
             addr: SocketAddr,
         },
         FatalError(String),
-        FirewallWarning(String),
         ShutdownComplete,
         UpdateReady(String, std::path::PathBuf),
         UpdateFailed(String),
@@ -124,13 +123,6 @@ pub mod mocks {
                 .push(TrayCall::FatalError(message));
         }
 
-        fn notify_firewall_warning(&self, message: String) {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(TrayCall::FirewallWarning(message));
-        }
-
         fn notify_shutdown_complete(&self) {
             self.calls.lock().unwrap().push(TrayCall::ShutdownComplete);
         }
@@ -166,7 +158,7 @@ pub mod mocks {
     pub enum AudioCall {
         Subscribe {
             device_id: DeviceId,
-            target_addr: Option<SocketAddr>,
+            target_addr: SocketAddr,
             source: Option<AudioSource>,
             bitrate: Option<i32>,
         },
@@ -208,7 +200,7 @@ pub mod mocks {
             &self,
             device_id: DeviceId,
             _generation: u64,
-            target_addr: Option<SocketAddr>,
+            target_addr: SocketAddr,
             source: Option<AudioSource>,
             bitrate: Option<i32>,
         ) -> Result<(), String> {
@@ -268,7 +260,6 @@ pub mod mocks {
             device_id: DeviceId,
             addr: Option<SocketAddr>,
         },
-        AdbShutdown,
     }
 
     /// Records every disconnect notification for later assertion.
@@ -296,10 +287,6 @@ pub mod mocks {
                 device_id: device_id.clone(),
                 addr,
             });
-        }
-
-        fn signal_adb_shutdown(&self) {
-            self.calls.lock().unwrap().push(NotifierCall::AdbShutdown);
         }
     }
 

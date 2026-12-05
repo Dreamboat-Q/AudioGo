@@ -3,13 +3,13 @@ resolver = "2"
 members = ["gemacast-core", "gemacast-pc", "gemacast-mobile/src-tauri"]
 
 [workspace.package]
-version = "0.6.0"
+version = "1.0.0"
 edition = "2024"
 authors = ["Echa Apriliyanto <echa.apriliyanto.dev@gmail.com>"]
 license = "GPL-3.0-or-later"
-homepage = "https://github.com/apirJS/gemacast"
-description = "Low-latency real-time audio streaming from PC to Android over a local network and ADB."
-repository = "https://github.com/apirJS/gemacast"
+homepage = "https://github.com/Dreamboat-Q/Audio-Go"
+description = "Low-latency PC-to-Android audio streaming over Wi-Fi/LAN. Windows and Android only."
+repository = "https://github.com/Dreamboat-Q/Audio-Go"
 keywords = ["audio", "streaming"]
 categories = ["multimedia"]
 

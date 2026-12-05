@@ -1,4 +1,4 @@
-use crate::domain::types::{AudioSource, DeviceId};
+use crate::domain::types::AudioSource;
 use std::net::SocketAddr;
 
 /// Identifies the failed task so the engine can evict only its current generation.
@@ -14,13 +14,6 @@ pub(crate) enum StreamTaskFailure {
         generation: u64,
         encoder_generation: u64,
         target: SocketAddr,
-        message: String,
-    },
-    TcpEncoder {
-        source: AudioSource,
-        generation: u64,
-        encoder_generation: u64,
-        device_id: DeviceId,
         message: String,
     },
 }

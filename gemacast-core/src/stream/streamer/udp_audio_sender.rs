@@ -1,3 +1,7 @@
+use super::adaptive::{
+    AdaptiveEncoderProfile, AdaptiveEncoderWatchdog, DegradationTier, PressureSignals,
+};
+use super::cpu_sampler::ProcessCpuSampler;
 use super::packet_pacer::PacketPacer;
 use super::{captured_frame::CapturedFrame, encode::AudioFrameEncoder};
 use crate::{
@@ -25,6 +29,7 @@ use tokio::{
 };
 
 static LAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+const ENCODE_QUEUE_CAPACITY: u32 = 16;
 
 #[derive(Default)]
 struct SendCounters {
@@ -129,13 +134,14 @@ impl UdpAudioSender {
         }
     }
 
-    fn report(&mut self) {
+    fn report(&mut self) -> SendCounters {
         let counters = std::mem::take(&mut self.counters);
         tracing::info!(target = %self.target, packets = counters.packets, bytes = counters.bytes,
             pcm_frames = counters.pcm_frames, incomplete_pcm_frames = counters.incomplete_pcm_frames,
             expired_frames = counters.expired_frames, lagged_frames = counters.lagged_frames,
             would_block = counters.would_block, send_errors = counters.send_errors,
             max_frame_age_us = counters.max_age_us, "[AudioSend] Window");
+        counters
     }
 
     pub async fn run(
@@ -159,6 +165,11 @@ impl UdpAudioSender {
     ) -> Result<(), GemaCastError> {
         let sender = &mut self;
         let target = sender.target;
+        let requested_bitrate = bitrate;
+        let mut active_bitrate = bitrate;
+        let mut active_profile = AdaptiveEncoderProfile::for_tier(DegradationTier::Green, bitrate);
+        let mut watchdog = AdaptiveEncoderWatchdog::default();
+        let cpu_sampler = ProcessCpuSampler::new();
         tracing::info!(%target, ?bitrate, pcm_datagram_bytes = PcmDatagram::SIZE, "[AudioSend] Session started");
         let mut opus_output = vec![0; MAX_OPUS_PACKET_SIZE];
         let mut packet = Vec::with_capacity(9 + MAX_OPUS_PACKET_SIZE);
@@ -174,9 +185,65 @@ impl UdpAudioSender {
         report.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
+            // Snapshot before select! constructs the mutable broadcast recv future.
+            let queue_depth = frames.len().min(u32::MAX as usize) as u32;
             tokio::select! {
                 _ = &mut shutdown => break,
-                _ = report.tick() => sender.report(),
+                _ = report.tick() => {
+                    let counters = sender.report();
+                    let dropped_frames = counters
+                        .lagged_frames
+                        .saturating_add(counters.expired_frames)
+                        .saturating_add(counters.incomplete_pcm_frames)
+                        .saturating_add(counters.would_block)
+                        .saturating_add(counters.send_errors)
+                        .min(u64::from(u32::MAX)) as u32;
+                    let cpu_percent = cpu_sampler.sample();
+                    let transition = watchdog.tick(
+                        PressureSignals {
+                            current_cpu_percent: cpu_percent,
+                            dropped_frames_in_window: dropped_frames,
+                            encode_queue_depth: queue_depth,
+                            encode_queue_capacity: ENCODE_QUEUE_CAPACITY,
+                        },
+                        Duration::from_secs(1),
+                    );
+                    let desired_profile = AdaptiveEncoderProfile::for_tier(
+                        watchdog.tier(),
+                        requested_bitrate,
+                    );
+                    if desired_profile != active_profile {
+                        match (encoder.as_mut(), desired_profile.bitrate) {
+                            (Some(opus_encoder), AudioBitrate::Opus(bps)) => {
+                                let result = opus_encoder
+                                    .set_bitrate(opus::Bitrate::Bits(bps))
+                                    .and_then(|_| {
+                                        opus_encoder.set_complexity(desired_profile.complexity)
+                                    });
+                                match result {
+                                    Ok(()) => {
+                                        active_profile = desired_profile;
+                                        active_bitrate = desired_profile.bitrate;
+                                    }
+                                    Err(error) => tracing::warn!(%target, %error,
+                                        "[AudioSend] Failed to apply adaptive Opus profile; will retry"),
+                                }
+                            }
+                            (None, AudioBitrate::Uncompressed) => {
+                                active_profile = desired_profile;
+                                active_bitrate = desired_profile.bitrate;
+                            }
+                            _ => tracing::warn!(%target,
+                                "[AudioSend] Adaptive profile does not match the active encoder"),
+                        }
+                    }
+                    if let Some((previous_tier, tier)) = transition {
+                        tracing::warn!(%target, previous_tier = previous_tier.label(),
+                            tier = tier.label(), cpu_percent, queue_depth, dropped_frames,
+                            ?active_bitrate, ?requested_bitrate,
+                            "[AudioSend] Adaptive quality tier changed");
+                    }
+                },
                 result = sender.socket.recv_from(&mut inbound) => {
                     match result {
                         Ok((len, source)) => {
@@ -201,7 +268,7 @@ impl UdpAudioSender {
                         continue;
                     }
                     // Capture positions survive queue drops; the receiver observes the discontinuity.
-                    AudioFrameEncoder::encode(&frame.samples, encoder.as_mut(), bitrate,
+                    AudioFrameEncoder::encode(&frame.samples, encoder.as_mut(), active_bitrate,
                         sender.sequence_base.wrapping_add(frame.position), &mut opus_output, &mut packet)?;
                     chunked = packet[8] == FORMAT_UNCOMPRESSED;
                     pending = Some(frame);
@@ -236,7 +303,7 @@ impl UdpAudioSender {
                 }
             }
         }
-        sender.report();
+        let _ = sender.report();
         Ok(())
     }
 }

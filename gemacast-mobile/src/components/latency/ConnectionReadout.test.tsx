@@ -32,10 +32,15 @@ describe('ConnectionReadout', () => {
 
   it('renders the card with status and metrics when Connected', () => {
     useAppStore.getState().setStatus(Status.Connected);
-    useAppStore.getState().updateMetrics({ bufferMs: 20, networkRttMs: 9, jitterMs: 4 });
+    useAppStore.getState().updateMetrics({
+      bufferMs: 20,
+      networkRttMs: 9,
+      jitterMs: 4,
+      outputBufferMs: 8,
+    });
     render(<ConnectionReadout />);
     expect(screen.getByText('Connected')).toBeTruthy();
-    expect(screen.getByText('20')).toBeTruthy();
+    expect(screen.getByText('~33')).toBeTruthy();
   });
 
   it('keeps the card up while Reconnecting so the stall is explained', () => {
@@ -120,7 +125,7 @@ describe('ConnectionReadout', () => {
     expect(screen.getByText('Connection Metrics')).toBeTruthy();
     // Asserting on a phrase from the body proves the right entry was opened,
     // not merely that some dialog rendered.
-    expect(screen.getByText(/Shows n\/a on ADB/)).toBeTruthy();
+    expect(screen.getByText(/not a calibrated ear-to-ear measurement/)).toBeTruthy();
   });
 
   it('withdraws the help button along with the metrics it explains', () => {

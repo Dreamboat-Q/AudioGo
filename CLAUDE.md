@@ -1,6 +1,6 @@
 # Development constraints
 
-Repository instructions for changes to Gemacast. Architecture is documented in
+Repository instructions for changes to Audio-Go. Architecture is documented in
 [ARCHITECTURE.md](ARCHITECTURE.md); setup and checks are in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -47,8 +47,12 @@ Repository instructions for changes to Gemacast. Architecture is documented in
   the request's `device_id`. `/sources` and `/processes` use `authenticate_token`.
 - Session tokens remain memory-only and rotate on connection. Preserve
   `SessionGeneration` checks during request, socket, and WebSocket cleanup.
-- ADB forwards control, discovery, and audio. Its audio handshake validates
-  device ID, token, and generation; loopback alone does not authorize control.
+- Phone-to-PC audio is Wi-Fi/LAN UDP only. Do not add USB, ADB-over-USB,
+  USB tether/RNDIS, wired Ethernet tethering or recurring cable setup. Manual IP
+  entry is discovery on the same wireless LAN, not another transport.
+- Windows and Android are the only delivery targets. Defer all microphone work
+  until playback implementation, automated checks and the coordinated device
+  acceptance pass are complete.
 - Persist trust only after approval. A changed PC certificate requires the user
   to forget that identity; a changed phone key requires re-pair approval.
 - Changes to dispatcher error text must update `connect_error_code` mappings
@@ -100,14 +104,13 @@ Repository instructions for changes to Gemacast. Architecture is documented in
 
 - Run focused regression tests, the owning suite, and affected native-target
   checks from [CONTRIBUTING.md](CONTRIBUTING.md#validate).
-- Pairing/session changes require LAN and ADB coverage. JNI changes require a
+- Pairing/session changes require Wi-Fi/LAN regression coverage, including manual-IP discovery. JNI changes require a
   release APK; JVM tests do not exercise R8.
-- Inject time in timing tests. Tests sharing PipeWire use `#[serial(pipewire)]`.
+- Inject time in timing tests. Tests that share a real Windows audio device must be serialized.
   Shared mocks belong in each crate's `testing.rs` under `#[cfg(test)]`.
 - Check regressions against the prior behavior. Rate-limit tests must also
   establish that the operation ran.
-- Run `git diff --check`. Report untested platforms and distinguish automated
-  checks from device measurements.
+- Run `git diff --check`. Report untested Windows/Android device scenarios and distinguish automated checks from physical-device measurements.
 
 ## Dependencies and configuration
 
@@ -115,7 +118,6 @@ Repository instructions for changes to Gemacast. Architecture is documented in
   exceptions require documented dependency reachability.
 - Preserve Tauri IPC endpoints in `connect-src` and the Vite HMR WebSocket in
   development CSP. Validate CSP changes in the native app.
-- The PC macOS bundle uses `macos/Info.plist`; Screen Recording and Microphone
-  permissions are separate. Preserve the Swift runtime linker configuration.
+- The Windows PC installer uses WiX resources. Preserve the Windows icon and application manifest when changing installer packaging.
 - Versions are managed by release-please from the root `Cargo.toml`; release
   automation synchronizes frontend and Tauri versions.

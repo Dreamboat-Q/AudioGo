@@ -57,13 +57,8 @@ export type Metrics = {
   bufferMs: number | null;
   networkRttMs: number | null;
   jitterMs: number | null;
+  outputBufferMs: number | null;
 };
-
-export enum ConnectionMode {
-  Wifi = 'wifi',
-  Usb = 'usb',
-  Adb = 'adb',
-}
 
 export type JitterConfig = {
   minDepthMs: number;
@@ -73,8 +68,7 @@ export type JitterConfig = {
   staticTargetMs?: number | null;
 };
 
-export type NetworkLink =
-  'adb' | 'usbTether' | 'wifi5Ghz' | 'wifi2_4Ghz' | 'ethernet' | 'wifiUnknown' | 'unknown';
+export type NetworkLink = 'wifi5Ghz' | 'wifi2_4Ghz' | 'ethernet' | 'wifiUnknown' | 'unknown';
 
 export type NetworkLinkPairInfo = {
   phone: NetworkLink;
@@ -96,7 +90,6 @@ export type BitratePreset =
 
 export type AppSettings = {
   theme: 'light' | 'dark';
-  mode: ConnectionMode;
   exclusiveMode: boolean;
   keepScreenOn: boolean;
   autoReconnect: boolean;
@@ -130,7 +123,6 @@ export type AppState = {
   connectedStreamer: DiscoveredStreamer | null;
   connectingStreamerId: string | null;
   lastConnectedStreamer: DiscoveredStreamer | null;
-  lastConnectedMode: ConnectionMode | null;
   error: GemaCastError | null;
   connectionHealth: ConnectionHealth;
   isNetworkAvailable: boolean;
@@ -139,7 +131,7 @@ export type AppState = {
   reconnectAttempts: number;
   metrics: Metrics;
   settings: AppSettings;
-  availableModes: { wifi: boolean; usb: boolean; adb: boolean };
+  wifiAvailable: boolean;
   audioSources: AudioSource[];
   currentAudioSource: AudioSource;
   streamerCapabilities: StreamerCapabilities | null;

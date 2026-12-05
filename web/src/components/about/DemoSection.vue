@@ -1,102 +1,36 @@
 <script setup lang="ts">
-import mobileSettingView from '@/assets/images/mobile-setting-view.jpeg'
-import mobileStreamDemo from '@/assets/images/mobile-stream-adb-demo.gif'
-import pcSystemTray from '@/assets/images/pc-system-tray.png'
+import { computed } from 'vue'
 import SectionHeading from '@/components/shared/SectionHeading.vue'
-import DemoShot from './DemoShot.vue'
+import { useLanguage } from '@/composables/useLanguage'
 
-interface Step {
-  title: string
-  body: string
-}
+const { text } = useLanguage()
 
-const steps: Step[] = [
-  {
-    title: 'Install both apps',
-    body: 'The tray app on the PC, the APK on the phone.',
-  },
-  {
-    title: 'Connect them on the same network',
-    body: 'Over Wi-Fi, USB tethering, or ADB.',
-  },
-  {
-    title: 'Connect & approve the pairing req',
-    body: 'Both screens should show the same 6 digits.',
-  },
-  {
-    title: 'Pick a source',
-    body: 'The whole desktop or one app.',
-  },
-]
+const steps = computed(() => [
+  { title: text('demo.step1.title'), body: text('demo.step1.body') },
+  { title: text('demo.step2.title'), body: text('demo.step2.body') },
+  { title: text('demo.step3.title'), body: text('demo.step3.body') },
+  { title: text('demo.step4.title'), body: text('demo.step4.body') },
+])
 </script>
 
 <template>
-  <section
-    id="demo"
-    class="flex flex-col items-center justify-center gap-y-10 px-4 py-20 sm:px-6 sm:py-24 lg:px-10"
-  >
+  <section id="demo" class="flex flex-col items-center justify-center gap-y-10 px-4 py-20 sm:px-6 sm:py-24 lg:px-10">
     <SectionHeading
-      eyebrow="Demo"
-      title="~20 ms of buffer over ADB"
-      subtitle="The phone shows its buffer, RTT, and jitter live."
+      :eyebrow="text('demo.eyebrow')"
+      :title="text('demo.title')"
+      :subtitle="text('demo.subtitle')"
     />
-
-    <div
-      class="grid w-full max-w-6xl grid-cols-1 items-stretch gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3"
-    >
-      <DemoShot
-        :src="mobileStreamDemo"
-        :width="576"
-        :height="1296"
-        tall
-        label="Phone / playing"
-        alt="The Gemacast player on an Android phone showing buffer and jitter while streaming desktop audio over ADB"
-        caption="Buffer and jitter, the PC, and the audio source."
-      />
-
-      <DemoShot
-        :src="mobileSettingView"
-        :width="575"
-        :height="1280"
-        tall
-        label="Phone / settings"
-        alt="The Gemacast settings screen on Android with buffer preset, bitrate, gain and transport mode controls"
-        caption="Buffer preset, bitrate, gain, and the Wi-Fi / USB / ADB switch."
-      />
-
-      <div class="flex flex-col gap-4 sm:gap-5 md:col-span-2 md:flex-row lg:col-span-1 lg:flex-col">
-        <DemoShot
-          class="md:flex-1 lg:flex-none"
-          :src="pcSystemTray"
-          :width="861"
-          :height="421"
-          label="PC / system tray"
-          alt="The Gemacast tray menu on Windows listing a connected phone, stream controls and update options"
-          caption="Connected phones, start and stop stream, updates, launch on startup."
-        />
-
-        <ol
-          class="offset-shadow flex grow flex-col divide-y divide-border border border-primary bg-card md:flex-1 lg:flex-none"
-        >
-          <li
-            v-for="(step, index) in steps"
-            :key="step.title"
-            class="flex grow items-start gap-x-3 p-4"
-          >
-            <span
-              class="font-mono flex size-6 shrink-0 items-center justify-center border border-primary bg-secondary text-xs font-bold text-primary"
-            >
-              {{ index + 1 }}
-            </span>
-            <div class="flex flex-col gap-y-1">
-              <h3 class="font-mono text-sm font-bold text-primary">{{ step.title }}</h3>
-              <p class="font-mono text-xs leading-relaxed text-secondary-foreground">
-                {{ step.body }}
-              </p>
-            </div>
-          </li>
-        </ol>
-      </div>
-    </div>
+    <ol class="grid w-full max-w-5xl grid-cols-1 gap-3 sm:grid-cols-2">
+      <li v-for="(step, index) in steps" :key="step.title" class="offset-shadow flex gap-4 border border-primary bg-card p-5">
+        <span class="font-mono flex size-8 shrink-0 items-center justify-center border border-primary bg-secondary text-sm font-bold text-primary">{{ index + 1 }}</span>
+        <div class="flex flex-col gap-y-2">
+          <h3 class="font-mono text-sm font-bold text-primary">{{ step.title }}</h3>
+          <p class="font-mono text-xs leading-relaxed text-secondary-foreground">{{ step.body }}</p>
+        </div>
+      </li>
+    </ol>
+    <p class="max-w-3xl text-center font-mono text-xs leading-relaxed text-muted-foreground">
+      {{ text('demo.note') }}
+    </p>
   </section>
 </template>

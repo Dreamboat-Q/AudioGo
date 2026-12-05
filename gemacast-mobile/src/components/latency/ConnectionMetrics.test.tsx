@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { useAppStore } from '../../stores/app-store';
 import { Status } from '../../core/types';
-import { ConnectionMetrics } from './ConnectionMetrics';
+import { ConnectionMetrics, ConnectionMetricsView } from './ConnectionMetrics';
+import { latencyPolylinePoints } from './latency-utils';
 
 beforeEach(() => {
   cleanup();
@@ -14,6 +15,48 @@ beforeEach(() => {
 });
 
 describe('ConnectionMetrics', () => {
+  it('builds a normalized sparkline across the supplied readings', () => {
+    expect(latencyPolylinePoints([])).toBe('');
+    expect(latencyPolylinePoints([15])).toBe('');
+    expect(latencyPolylinePoints([10, 20, 15])).toBe('0.0,26.0 60.0,4.0 120.0,15.0');
+  });
+
+  it('ignores invalid metric values and history samples instead of displaying NaN or Infinity', () => {
+    render(
+      <ConnectionMetricsView
+        metrics={{
+          bufferMs: Number.NaN,
+          networkRttMs: -10,
+          jitterMs: Number.POSITIVE_INFINITY,
+          outputBufferMs: 5,
+        }}
+        visible
+        history={[30, Number.NaN, -1, 35]}
+      />,
+    );
+
+    expect(screen.getAllByText('--').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('n/a')).toBeTruthy();
+    expect(screen.getByText('5 ms')).toBeTruthy();
+    expect(screen.getByText('30–35 ms')).toBeTruthy();
+    expect(screen.queryByText(/NaN|Infinity/)).toBeNull();
+    expect(screen.getByRole('img', { name: 'Recent latency readings' })).toBeTruthy();
+  });
+
+  it('renders recent latency history separately from the primary reading', () => {
+    render(
+      <ConnectionMetricsView
+        metrics={{ bufferMs: 20, networkRttMs: 10, jitterMs: 2, outputBufferMs: 5 }}
+        visible
+        history={[30, 35, 32]}
+      />,
+    );
+
+    expect(screen.getByRole('img', { name: 'Recent latency readings' })).toBeTruthy();
+    expect(screen.getByText('30–35 ms')).toBeTruthy();
+    expect(screen.getByText('~30')).toBeTruthy();
+  });
+
   it('renders nothing when Idle', () => {
     useAppStore.getState().setStatus(Status.Idle);
     const { container } = render(<ConnectionMetrics />);
@@ -26,86 +69,95 @@ describe('ConnectionMetrics', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('renders the three metrics when Connected', () => {
+  it('shows a single path estimate as the primary metric', () => {
     useAppStore.getState().setStatus(Status.Connected);
-    useAppStore.getState().updateMetrics({ bufferMs: 42, networkRttMs: 18, jitterMs: 3 });
-    render(<ConnectionMetrics />);
-    // The value and its unit are separate spans (18px digits / 10px "ms"), so
-    // each number is asserted on its own node rather than as "42 ms".
-    expect(screen.getByText('42')).toBeTruthy();
-    expect(screen.getByText('18')).toBeTruthy();
-    expect(screen.getByText('3')).toBeTruthy();
-    expect(screen.getAllByText('ms')).toHaveLength(3);
-  });
-
-  it('renders buffer metric when Playing', () => {
-    useAppStore.getState().setStatus(Status.Playing);
-    useAppStore.getState().updateMetrics({ bufferMs: 55 });
-    render(<ConnectionMetrics />);
-    expect(screen.getByText('55')).toBeTruthy();
-  });
-
-  it('renders placeholders when metrics are null', () => {
-    useAppStore.getState().setStatus(Status.Connected);
-    render(<ConnectionMetrics />);
-    expect(screen.getAllByText('--')).toHaveLength(3);
-  });
-
-  it('tints each metric by its own health band', () => {
-    useAppStore.getState().setStatus(Status.Connected);
-    // Buffer ok (<=30), RTT degraded (>30, <=80), jitter lost (>25).
-    useAppStore.getState().updateMetrics({ bufferMs: 12, networkRttMs: 45, jitterMs: 40 });
-    render(<ConnectionMetrics />);
-    expect(screen.getByText('12').className).toContain('text-status-ok');
-    expect(screen.getByText('45').className).toContain('text-status-warn');
-    expect(screen.getByText('40').className).toContain('text-status-lost');
-  });
-
-  it('marks RTT as not applicable on an ADB link instead of showing a pending value', () => {
-    useAppStore.getState().setStatus(Status.Connected);
-    useAppStore.getState().setNetworkLinkPair({
-      phone: 'adb',
-      pc: 'adb',
-      effective: 'adb',
-      effectiveLabel: 'ADB',
+    useAppStore.getState().updateMetrics({
+      bufferMs: 42,
+      networkRttMs: 18,
+      jitterMs: 3,
+      outputBufferMs: 8,
     });
-    // The control-channel probe loop does not run over loopback, so RTT is
-    // permanently null there — "n/a" rather than a "--" that implies pending.
-    useAppStore.getState().updateMetrics({ bufferMs: 8, jitterMs: 1 });
     render(<ConnectionMetrics />);
-    expect(screen.getByText('n/a')).toBeTruthy();
-    expect(screen.queryByText('--')).toBeNull();
+
+    // 42 ms phone buffer + 9 ms estimated one-way network + 8 ms output queue.
+    expect(screen.getByText('~59')).toBeTruthy();
+    expect(screen.getByText('Path estimate')).toBeTruthy();
+    expect(screen.getAllByText('ms')).toHaveLength(1);
+    expect(screen.queryByText('Buffer')).toBeNull();
+    expect(screen.queryByText('RTT')).toBeNull();
   });
 
-  // The help button is passed in rather than built here, so the row keeps
-  // rendering standalone and the dialog stays owned by one component.
+  it('shows a known lower bound when the network one-way component is unavailable', () => {
+    useAppStore.getState().setStatus(Status.Connected);
+    useAppStore.getState().updateMetrics({
+      bufferMs: 8,
+      networkRttMs: null,
+      outputBufferMs: 4,
+      jitterMs: 1,
+    });
+    render(<ConnectionMetrics />);
+
+    expect(screen.getByText('≥12')).toBeTruthy();
+    expect(screen.getByText('Known minimum')).toBeTruthy();
+  });
+
+  it('expands the detailed component breakdown', () => {
+    useAppStore.getState().setStatus(Status.Playing);
+    useAppStore.getState().updateMetrics({
+      bufferMs: 20,
+      networkRttMs: 16,
+      jitterMs: 2,
+      outputBufferMs: 6,
+    });
+    render(<ConnectionMetrics />);
+
+    fireEvent.click(screen.getByText('Latency breakdown'));
+    expect(screen.getByText('Phone buffer')).toBeTruthy();
+    expect(screen.getByText('Network one-way')).toBeTruthy();
+    expect(screen.getByText('Android output queue')).toBeTruthy();
+    expect(screen.getByText('Network RTT')).toBeTruthy();
+    expect(screen.getByText('Jitter')).toBeTruthy();
+    expect(screen.getByText(/not a calibrated ear-to-ear measurement/)).toBeTruthy();
+  });
+
+  it('shows a lower bound from the available phone buffer when the output queue is unavailable', () => {
+    useAppStore.getState().setStatus(Status.Connected);
+    useAppStore.getState().updateMetrics({
+      bufferMs: 12,
+      networkRttMs: 10,
+      jitterMs: 1,
+    });
+    render(<ConnectionMetrics />);
+
+    expect(screen.getByText('≥12')).toBeTruthy();
+    expect(screen.getByText('Known minimum')).toBeTruthy();
+  });
+
+  it('tints the primary estimate by its health band', () => {
+    useAppStore.getState().setStatus(Status.Connected);
+    useAppStore.getState().updateMetrics({
+      bufferMs: 70,
+      networkRttMs: 40,
+      jitterMs: 10,
+      outputBufferMs: 20,
+    });
+    render(<ConnectionMetrics />);
+
+    // 70 + 20 + 20 = 110 ms, beyond the lost threshold.
+    expect(screen.getByText('~110').className).toContain('text-status-lost');
+  });
+
   it('renders no help affordance unless the caller supplies one', () => {
     useAppStore.getState().setStatus(Status.Connected);
     render(<ConnectionMetrics />);
     expect(screen.queryByLabelText('Help')).toBeNull();
   });
 
-  it('asks for help on the metrics key, not some other entry', () => {
+  it('asks for help on the metrics key', () => {
     useAppStore.getState().setStatus(Status.Connected);
-    // Echoing the requested key back as the label is what makes a wrong key
-    // fail here: it would otherwise open an empty dialog and assert nothing.
     render(
       <ConnectionMetrics renderHelpButton={(key) => <button aria-label="Help">{key}</button>} />,
     );
     expect(screen.getByLabelText('Help').textContent).toBe('connection-metrics');
-  });
-
-  // The help button occupies a column of its own, so without a counterweight it
-  // drags the three metrics off the card's centre line.
-  it('counterweights the help button so the metrics stay centred', () => {
-    useAppStore.getState().setStatus(Status.Connected);
-
-    const { container: bare } = render(<ConnectionMetrics />);
-    // No button, no spacer — the row must lay out exactly as it always did.
-    expect(bare.querySelector('[aria-hidden="true"]')?.className).toBe('');
-
-    cleanup();
-    render(<ConnectionMetrics renderHelpButton={() => <button aria-label="Help">?</button>} />);
-    expect(screen.getByLabelText('Connection metrics').firstElementChild?.className).toBe('w-6');
   });
 });

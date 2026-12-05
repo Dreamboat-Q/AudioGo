@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 
 use super::capture_instance::AudioCaptureInstance;
 use super::failure::StreamTaskFailure;
@@ -41,18 +40,7 @@ impl<F: CaptureFactory> CapturePool<F> {
         source: AudioSource,
         target: TargetId,
         bitrate: Option<i32>,
-    ) -> Result<Option<broadcast::Sender<Arc<Vec<u8>>>>, GemaCastError> {
-        self.subscribe_with_channel(source, target, bitrate, None)
-            .await
-    }
-
-    async fn subscribe_with_channel(
-        &mut self,
-        source: AudioSource,
-        target: TargetId,
-        bitrate: Option<i32>,
-        reusable_tcp_channel: Option<broadcast::Sender<Arc<Vec<u8>>>>,
-    ) -> Result<Option<broadcast::Sender<Arc<Vec<u8>>>>, GemaCastError> {
+    ) -> Result<(), GemaCastError> {
         if !self.instances.contains_key(&source) {
             if self.instances.len() >= self.max_instances {
                 return Err(AudioError::CapturePoolExhausted {
@@ -60,7 +48,6 @@ impl<F: CaptureFactory> CapturePool<F> {
                 }
                 .into());
             }
-
             let handle = match &source {
                 AudioSource::Desktop => self.factory.create_desktop_capture()?,
                 AudioSource::Process { pid, .. } => {
@@ -70,7 +57,6 @@ impl<F: CaptureFactory> CapturePool<F> {
                     self.factory.create_process_capture(*pid)?
                 }
             };
-
             self.next_generation = self.next_generation.wrapping_add(1).max(1);
             let instance = AudioCaptureInstance::new(
                 handle,
@@ -80,21 +66,12 @@ impl<F: CaptureFactory> CapturePool<F> {
             )?;
             self.instances.insert(source.clone(), instance);
         }
-
-        let instance = self.instances.get_mut(&source).unwrap();
-        let ret = match target {
-            TargetId::Udp(addr) => {
-                instance.spawn_target_encoder(addr, bitrate).await?;
-                None
-            }
-            TargetId::Tcp(device_id) => Some(
-                instance
-                    .spawn_tcp_encoder_with_channel(device_id, bitrate, reusable_tcp_channel)
-                    .await?,
-            ),
-        };
-
-        Ok(ret)
+        let TargetId::Udp(addr) = target;
+        self.instances
+            .get_mut(&source)
+            .unwrap()
+            .spawn_target_encoder(addr, bitrate)
+            .await
     }
 
     pub async fn unsubscribe(
@@ -103,17 +80,9 @@ impl<F: CaptureFactory> CapturePool<F> {
         target: TargetId,
     ) -> Result<(), GemaCastError> {
         if let Some(instance) = self.instances.get_mut(source) {
-            match target {
-                TargetId::Udp(addr) => {
-                    instance.remove_target_encoder(&addr).await;
-                }
-                TargetId::Tcp(device_id) => {
-                    instance.remove_tcp_encoder(&device_id).await;
-                }
-            }
-
+            let TargetId::Udp(addr) = target;
+            instance.remove_target_encoder(&addr).await;
             if instance.per_target_encoders.is_empty()
-                && instance.tcp_encoders.is_empty()
                 && let Some(mut removed) = self.instances.remove(source)
                 && let Some(stop_tx) = removed.capture_shutdown_tx.take()
             {
@@ -130,23 +99,12 @@ impl<F: CaptureFactory> CapturePool<F> {
         new_source: AudioSource,
         target: TargetId,
         bitrate: Option<i32>,
-    ) -> Result<Option<broadcast::Sender<Arc<Vec<u8>>>>, GemaCastError> {
+    ) -> Result<(), GemaCastError> {
         if old_source == &new_source {
             return self.subscribe(new_source, target, bitrate).await;
         }
-
-        let reusable_tcp_channel = match &target {
-            TargetId::Tcp(device_id) => self
-                .instances
-                .get(old_source)
-                .and_then(|instance| instance.tcp_broadcaster(device_id)),
-            TargetId::Udp(_) => None,
-        };
-        let tx = self
-            .subscribe_with_channel(new_source, target.clone(), bitrate, reusable_tcp_channel)
-            .await?;
-        let _ = self.unsubscribe(old_source, target).await;
-        Ok(tx)
+        self.subscribe(new_source, target.clone(), bitrate).await?;
+        self.unsubscribe(old_source, target).await
     }
 
     pub async fn change_bitrate(
@@ -154,37 +112,13 @@ impl<F: CaptureFactory> CapturePool<F> {
         source: &AudioSource,
         target: TargetId,
         bitrate: Option<i32>,
-    ) -> Result<Option<broadcast::Sender<Arc<Vec<u8>>>>, GemaCastError> {
+    ) -> Result<(), GemaCastError> {
         if let Some(instance) = self.instances.get_mut(source) {
-            match target {
-                TargetId::Udp(addr) => {
-                    instance.spawn_target_encoder(addr, bitrate).await?;
-                    Ok(None)
-                }
-                TargetId::Tcp(device_id) => {
-                    // `spawn_tcp_encoder_with_channel` creates and validates the
-                    // replacement encoder before removing the old task, while
-                    // reusing its broadcast channel. A failed bitrate change
-                    // therefore leaves the old stream intact.
-                    let tx = instance
-                        .spawn_tcp_encoder_with_channel(device_id, bitrate, None)
-                        .await?;
-                    Ok(Some(tx))
-                }
-            }
+            let TargetId::Udp(addr) = target;
+            instance.spawn_target_encoder(addr, bitrate).await
         } else {
             Err(AudioError::SourceNotSubscribed.into())
         }
-    }
-
-    pub fn tcp_broadcaster(
-        &self,
-        source: &AudioSource,
-        device_id: &crate::domain::types::DeviceId,
-    ) -> Option<broadcast::Sender<Arc<Vec<u8>>>> {
-        self.instances
-            .get(source)
-            .and_then(|instance| instance.tcp_broadcaster(device_id))
     }
 
     pub async fn shutdown_all(&mut self) {
@@ -192,10 +126,6 @@ impl<F: CaptureFactory> CapturePool<F> {
         for source in sources {
             if let Some(mut instance) = self.instances.remove(&source) {
                 for (_, encoder) in instance.per_target_encoders.drain() {
-                    let _ = encoder.shutdown_tx.send(());
-                    let _ = encoder.join_handle.await;
-                }
-                for (_, encoder) in instance.tcp_encoders.drain() {
                     let _ = encoder.shutdown_tx.send(());
                     let _ = encoder.join_handle.await;
                 }
@@ -215,13 +145,8 @@ impl<F: CaptureFactory> CapturePool<F> {
         {
             return false;
         }
-
         if let Some(mut instance) = self.instances.remove(source) {
             for (_, encoder) in instance.per_target_encoders.drain() {
-                let _ = encoder.shutdown_tx.send(());
-                let _ = encoder.join_handle.await;
-            }
-            for (_, encoder) in instance.tcp_encoders.drain() {
                 let _ = encoder.shutdown_tx.send(());
                 let _ = encoder.join_handle.await;
             }
@@ -245,40 +170,15 @@ impl<F: CaptureFactory> CapturePool<F> {
                 let Some(instance) = self.instances.get_mut(source) else {
                     return false;
                 };
-                if instance.generation != *generation {
-                    return false;
-                }
-                if instance
-                    .per_target_encoders
-                    .get(target)
-                    .is_none_or(|encoder| encoder.generation != *encoder_generation)
+                if instance.generation != *generation
+                    || instance
+                        .per_target_encoders
+                        .get(target)
+                        .is_none_or(|encoder| encoder.generation != *encoder_generation)
                 {
                     return false;
                 }
                 instance.remove_target_encoder(target).await;
-                true
-            }
-            StreamTaskFailure::TcpEncoder {
-                source,
-                generation,
-                encoder_generation,
-                device_id,
-                ..
-            } => {
-                let Some(instance) = self.instances.get_mut(source) else {
-                    return false;
-                };
-                if instance.generation != *generation {
-                    return false;
-                }
-                if instance
-                    .tcp_encoders
-                    .get(device_id)
-                    .is_none_or(|encoder| encoder.generation != *encoder_generation)
-                {
-                    return false;
-                }
-                instance.remove_tcp_encoder(device_id).await;
                 true
             }
             StreamTaskFailure::Capture { .. } => false,

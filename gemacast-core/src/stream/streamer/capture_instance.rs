@@ -7,7 +7,7 @@ use super::captured_frame::CapturedFrame;
 use super::encode::AudioFrameEncoder;
 use super::failure::StreamTaskFailure;
 use super::udp_audio_sender::UdpAudioSender;
-use crate::audio::{MAX_OPUS_PACKET_SIZE, OPUS_FRAME_SAMPLES, SEQ_NUM_SIZE};
+use crate::audio::OPUS_FRAME_SAMPLES;
 use crate::domain::error::{AudioError, GemaCastError};
 use crate::domain::types::{AudioBitrate, AudioSource};
 use crate::ports::capture::{CaptureBackend, CaptureCounters, CaptureHandle};
@@ -21,16 +21,6 @@ pub(crate) struct PerTargetEncoder {
     pub(crate) join_handle: tokio::task::JoinHandle<()>,
 }
 
-/// Tracks a TCP/ADB encoder that publishes to the broadcast channel
-/// instead of sending UDP packets.
-pub(crate) struct TcpEncoder {
-    pub(crate) bitrate: AudioBitrate,
-    pub(crate) generation: u64,
-    pub(crate) shutdown_tx: oneshot::Sender<()>,
-    pub(crate) join_handle: tokio::task::JoinHandle<()>,
-    pub(crate) audio_broadcast_tx: broadcast::Sender<Arc<Vec<u8>>>,
-}
-
 pub(crate) struct AudioCaptureInstance {
     source: AudioSource,
     pub(crate) generation: u64,
@@ -38,8 +28,6 @@ pub(crate) struct AudioCaptureInstance {
     next_encoder_generation: u64,
     /// Per-target encoders keyed by socket address (for UDP/WiFi targets).
     pub(crate) per_target_encoders: HashMap<SocketAddr, PerTargetEncoder>,
-    /// TCP/ADB encoders keyed by DeviceId.
-    pub(crate) tcp_encoders: HashMap<crate::domain::types::DeviceId, TcpEncoder>,
     /// Broadcast channel for raw PCM frames from the capture thread.
     pcm_broadcast_tx: broadcast::Sender<Arc<CapturedFrame>>,
     pub capture_shutdown_tx: Option<oneshot::Sender<()>>,
@@ -80,7 +68,6 @@ impl AudioCaptureInstance {
             failure_tx,
             next_encoder_generation: 0,
             per_target_encoders: HashMap::new(),
-            tcp_encoders: HashMap::new(),
             pcm_broadcast_tx,
             capture_shutdown_tx: Some(capture_shutdown_tx),
             capture_join_handle: join_handle,
@@ -142,90 +129,12 @@ impl AudioCaptureInstance {
         Ok(())
     }
 
-    pub(crate) async fn spawn_tcp_encoder_with_channel(
-        &mut self,
-        device_id: crate::domain::types::DeviceId,
-        bitrate: Option<i32>,
-        reusable_channel: Option<broadcast::Sender<Arc<Vec<u8>>>>,
-    ) -> Result<broadcast::Sender<Arc<Vec<u8>>>, GemaCastError> {
-        let bitrate = AudioBitrate::from_wire(bitrate)?;
-        if let Some(existing) = self.tcp_encoders.get(&device_id)
-            && existing.bitrate == bitrate
-        {
-            return Ok(existing.audio_broadcast_tx.clone());
-        }
-
-        let encoder = AudioFrameEncoder::create_codec(bitrate)?;
-        let reusable_channel = reusable_channel.or_else(|| {
-            self.tcp_encoders
-                .get(&device_id)
-                .map(|existing| existing.audio_broadcast_tx.clone())
-        });
-        self.remove_tcp_encoder(&device_id).await;
-
-        let pcm_rx = self.pcm_broadcast_tx.subscribe();
-        let audio_broadcast_tx = reusable_channel.unwrap_or_else(|| broadcast::channel(4000).0);
-        let tcp_broadcast_tx = audio_broadcast_tx.clone();
-        let (shutdown_tx, shutdown_rx) = oneshot::channel();
-        let failure_tx = self.failure_tx.clone();
-        let source = self.source.clone();
-        let generation = self.generation;
-        self.next_encoder_generation = self.next_encoder_generation.wrapping_add(1).max(1);
-        let encoder_generation = self.next_encoder_generation;
-        let failure_device_id = device_id.clone();
-
-        let join_handle = tokio::spawn(async move {
-            if let Err(error) =
-                TcpEncoder::run(pcm_rx, encoder, bitrate, tcp_broadcast_tx, shutdown_rx).await
-            {
-                tracing::error!("[TcpEncoder] failed: {}", error);
-                let _ = failure_tx.send(StreamTaskFailure::TcpEncoder {
-                    source,
-                    generation,
-                    encoder_generation,
-                    device_id: failure_device_id,
-                    message: error.to_string(),
-                });
-            }
-        });
-
-        self.tcp_encoders.insert(
-            device_id,
-            TcpEncoder {
-                bitrate,
-                generation: encoder_generation,
-                shutdown_tx,
-                join_handle,
-                audio_broadcast_tx: audio_broadcast_tx.clone(),
-            },
-        );
-
-        Ok(audio_broadcast_tx)
-    }
-
     /// Removes a per-target encoder, shutting down its task.
     pub(crate) async fn remove_target_encoder(&mut self, target_addr: &SocketAddr) {
         if let Some(encoder) = self.per_target_encoders.remove(target_addr) {
             let _ = encoder.shutdown_tx.send(());
             let _ = encoder.join_handle.await;
         }
-    }
-
-    /// Removes a TCP encoder for a specific device, shutting down its task.
-    pub(crate) async fn remove_tcp_encoder(&mut self, device_id: &crate::domain::types::DeviceId) {
-        if let Some(encoder) = self.tcp_encoders.remove(device_id) {
-            let _ = encoder.shutdown_tx.send(());
-            let _ = encoder.join_handle.await;
-        }
-    }
-
-    pub(crate) fn tcp_broadcaster(
-        &self,
-        device_id: &crate::domain::types::DeviceId,
-    ) -> Option<broadcast::Sender<Arc<Vec<u8>>>> {
-        self.tcp_encoders
-            .get(device_id)
-            .map(|encoder| encoder.audio_broadcast_tx.clone())
     }
 
     /// The capture loop: reads raw PCM from the audio backend and broadcasts
@@ -269,7 +178,7 @@ impl AudioCaptureInstance {
                     }
 
                     // Produce frames if any UDP targets exist OR any PCM subscribers
-                    // (per-target or TCP encoder tasks) are listening.
+                    // per-target UDP encoder tasks are listening.
                     let has_pcm_listeners = pcm_broadcast_tx.receiver_count() > 0;
                     if !has_pcm_listeners {
                         while capture.consumer.try_pop().is_some() {}
@@ -425,63 +334,11 @@ impl CaptureDiagnostics {
     }
 }
 
-impl TcpEncoder {
-    /// TCP encoder loop: receives raw PCM frames, encodes at the configured
-    /// bitrate, and publishes to the broadcast channel for TCP/ADB consumers.
-    async fn run(
-        mut pcm_rx: broadcast::Receiver<Arc<CapturedFrame>>,
-        mut encoder: Option<opus::Encoder>,
-        bitrate: AudioBitrate,
-        tcp_broadcast_tx: broadcast::Sender<Arc<Vec<u8>>>,
-        mut shutdown_rx: oneshot::Receiver<()>,
-    ) -> Result<(), GemaCastError> {
-        let sequence_base: u64 = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64;
-        let mut opus_output = vec![0u8; MAX_OPUS_PACKET_SIZE];
-        let mut packet_buf: Vec<u8> = Vec::with_capacity(
-            SEQ_NUM_SIZE + crate::audio::FORMAT_FLAG_SIZE + MAX_OPUS_PACKET_SIZE,
-        );
-
-        loop {
-            tokio::select! {
-                result = pcm_rx.recv() => {
-                    let frame = match result {
-                        Ok(f) => f,
-                        Err(broadcast::error::RecvError::Lagged(n)) => {
-                            tracing::warn!("[TcpEncoder] Lagged by {} frames", n);
-                            continue;
-                        }
-                        Err(broadcast::error::RecvError::Closed) => break,
-                    };
-
-                    AudioFrameEncoder::encode(
-                        &frame.samples,
-                        encoder.as_mut(),
-                        bitrate,
-                        sequence_base.wrapping_add(frame.position),
-                        &mut opus_output,
-                        &mut packet_buf,
-                    )?;
-
-                    let shared = Arc::new(packet_buf.clone());
-                    let _ = tcp_broadcast_tx.send(shared);
-
-                }
-                _ = &mut shutdown_rx => break,
-            }
-        }
-
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::capture_pool::CapturePool;
     use super::*;
-    use crate::domain::types::{DeviceId, TargetId};
+    use crate::domain::types::TargetId;
     use crate::ports::capture::{CaptureBackend, CaptureCounters, CaptureFactory};
     use ringbuf::HeapRb;
     use ringbuf::traits::*;
@@ -495,94 +352,6 @@ mod tests {
         }
         fn pause(&mut self) -> Result<(), GemaCastError> {
             Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn capture_instance_should_broadcast_pcm_and_encode_tcp() {
-        // 1. Setup ringbuffer and mock handle
-        let ring_buffer = HeapRb::<f32>::new(48000 * 2);
-        let (mut producer, consumer) = ring_buffer.split();
-        let notify = Arc::new(Notify::new());
-        let (_err_tx, err_rx) = mpsc::channel(1);
-
-        let capture_handle = CaptureHandle {
-            backend: MockBackend,
-            consumer,
-            notify: notify.clone(),
-            stream_error_rx: err_rx,
-            counters: Arc::new(CaptureCounters::default()),
-        };
-
-        // 2. Create the AudioCaptureInstance
-        let (failure_tx, _failure_rx) = mpsc::unbounded_channel();
-        let mut instance =
-            AudioCaptureInstance::new(capture_handle, AudioSource::Desktop, 1, failure_tx)
-                .expect("Failed to create AudioCaptureInstance");
-
-        // We can manually subscribe to the internal PCM broadcast channel to verify the capture loop
-        let mut pcm_rx = instance.pcm_broadcast_tx.subscribe();
-
-        // 3. Push fake PCM data
-        // Opus stereo encoding expects exactly OPUS_FRAME_SAMPLES
-        let frame_size = crate::audio::OPUS_FRAME_SAMPLES;
-        let fake_audio = vec![0.5f32; frame_size];
-
-        producer.push_slice(&fake_audio);
-        notify.notify_one();
-
-        // 4. Verify capture loop reads and broadcasts PCM (ignoring any silence watchdog frames)
-        let mut received_pcm;
-        loop {
-            received_pcm = pcm_rx.recv().await.unwrap_or_else(|_| {
-                tracing::error!("Fatal error: Failed to receive PCM");
-                panic!("Failed to receive PCM");
-            });
-            if received_pcm.samples[0] != 0.0 {
-                break;
-            }
-        }
-        assert_eq!(received_pcm.samples.len(), frame_size);
-        assert_eq!(received_pcm.samples[0], 0.5f32);
-
-        // 5. Test Encoder spawning
-        let device_id = DeviceId("test_dev".into());
-        let audio_broadcast_tx = instance
-            .spawn_tcp_encoder_with_channel(device_id.clone(), Some(128000), None)
-            .await
-            .unwrap_or_else(|e| {
-                tracing::error!("Fatal error: Failed to spawn TCP encoder: {}", e);
-                panic!("Failed to spawn TCP encoder: {}", e);
-            });
-
-        let mut encoded_rx = audio_broadcast_tx.subscribe();
-
-        // Push another frame so the encoder has something to encode
-        producer.push_slice(&fake_audio);
-        notify.notify_one();
-
-        // The encoder should eventually emit an opus packet (ignore silence watchdog packets)
-        let mut encoded_packet;
-        loop {
-            encoded_packet = encoded_rx.recv().await.unwrap_or_else(|_| {
-                tracing::error!("Fatal error: Failed to receive Opus packet");
-                panic!("Failed to receive Opus packet");
-            });
-            // Verify packet contains sequence number (8 bytes) + format flag (1 byte) + some opus payload
-            if encoded_packet.len() > 9 {
-                break;
-            }
-        }
-
-        // 6. Test clean asynchronous teardown (simulating unsubscribe)
-        instance.remove_tcp_encoder(&device_id).await;
-        if let Some(stop_tx) = instance.capture_shutdown_tx.take() {
-            stop_tx.send(()).unwrap();
-            // Await the join handle like unsubscribe does, verifying no deadlocks!
-            instance.capture_join_handle.await.unwrap_or_else(|e| {
-                tracing::error!("Fatal error: Capture loop panicked: {}", e);
-                panic!("Capture loop panicked");
-            });
         }
     }
 
@@ -778,18 +547,16 @@ mod tests {
     async fn pool_should_create_and_teardown_instances_on_subscribe_unsubscribe() {
         let factory = MockCaptureFactory;
         let mut pool = CapturePool::new(factory, true);
-        let target = TargetId::Tcp(DeviceId("dev1".into()));
+        let target = TargetId::Udp("127.0.0.1:1234".parse().unwrap());
 
         // 1. Subscribe to desktop
-        let _tx = pool
-            .subscribe(AudioSource::Desktop, target.clone(), Some(128000))
+        pool.subscribe(AudioSource::Desktop, target.clone(), Some(128000))
             .await
             .expect("Subscribe failed");
         assert_eq!(pool.instances.len(), 1);
 
         // 2. Subscribe again (should reuse the instance)
-        let _tx2 = pool
-            .subscribe(AudioSource::Desktop, target.clone(), Some(128000))
+        pool.subscribe(AudioSource::Desktop, target.clone(), Some(128000))
             .await
             .expect("Subscribe failed");
         assert_eq!(pool.instances.len(), 1);
@@ -805,7 +572,7 @@ mod tests {
     async fn pool_should_migrate_target_when_changing_source() {
         let factory = MockCaptureFactory;
         let mut pool = CapturePool::new(factory, true);
-        let target = TargetId::Tcp(DeviceId("dev1".into()));
+        let target = TargetId::Udp("127.0.0.1:1234".parse().unwrap());
 
         // Subscribe to desktop
         pool.subscribe(AudioSource::Desktop, target.clone(), Some(128000))
@@ -833,74 +600,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pool_should_support_multiple_tcp_encoders_per_source() {
-        let factory = MockCaptureFactory;
-        let mut pool = CapturePool::new(factory, true);
-        let target1 = TargetId::Tcp(DeviceId("dev1".into()));
-        let target2 = TargetId::Tcp(DeviceId("dev2".into()));
-
-        pool.subscribe(AudioSource::Desktop, target1.clone(), Some(128000))
-            .await
-            .expect("Subscribe 1 failed");
-        pool.subscribe(AudioSource::Desktop, target2.clone(), Some(256000))
-            .await
-            .expect("Subscribe 2 failed");
-
-        let instance = pool.instances.get(&AudioSource::Desktop).unwrap();
-        assert_eq!(instance.tcp_encoders.len(), 2);
-
-        pool.unsubscribe(&AudioSource::Desktop, target1)
-            .await
-            .expect("Unsubscribe 1 failed");
-
-        // Teardown should not happen yet
-        assert_eq!(pool.instances.len(), 1);
-        let instance = pool.instances.get(&AudioSource::Desktop).unwrap();
-        assert_eq!(instance.tcp_encoders.len(), 1);
-
-        pool.unsubscribe(&AudioSource::Desktop, target2)
-            .await
-            .expect("Unsubscribe 2 failed");
-
-        // Now it should teardown
-        assert_eq!(pool.instances.len(), 0);
-    }
-
-    #[tokio::test]
-    async fn tcp_broadcast_channel_should_survive_bitrate_changes() {
-        let mut pool = CapturePool::new(MockCaptureFactory, true);
-        let device_id = DeviceId("dev1".into());
-        let target = TargetId::Tcp(device_id.clone());
-
-        let original = pool
-            .subscribe(AudioSource::Desktop, target.clone(), Some(128000))
-            .await
-            .unwrap()
-            .unwrap();
-        let replacement = pool
-            .change_bitrate(&AudioSource::Desktop, target.clone(), Some(256000))
-            .await
-            .unwrap()
-            .unwrap();
-
-        assert!(original.same_channel(&replacement));
-        assert!(
-            original.same_channel(
-                &pool
-                    .tcp_broadcaster(&AudioSource::Desktop, &device_id)
-                    .unwrap()
-            )
-        );
-
-        pool.unsubscribe(&AudioSource::Desktop, target)
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
     async fn stale_capture_failure_should_not_evict_a_recreated_source() {
         let mut pool = CapturePool::new(MockCaptureFactory, true);
-        let first_target = TargetId::Tcp(DeviceId("dev1".into()));
+        let first_target = TargetId::Udp("127.0.0.1:1111".parse().unwrap());
         pool.subscribe(AudioSource::Desktop, first_target.clone(), Some(128000))
             .await
             .unwrap();
@@ -913,7 +615,7 @@ mod tests {
             .await
             .unwrap();
 
-        let second_target = TargetId::Tcp(DeviceId("dev2".into()));
+        let second_target = TargetId::Udp("127.0.0.1:2222".parse().unwrap());
         pool.subscribe(AudioSource::Desktop, second_target.clone(), Some(128000))
             .await
             .unwrap();
@@ -984,8 +686,6 @@ mod tests {
             // present even at zero; an absent key reads as "not instrumented".
             for name in [
                 "dropped_samples",
-                "unaligned_prefix_bytes",
-                "truncated_samples",
                 "odd_ring_reads",
                 "corrupted_chunks",
                 "silent_buffers",
@@ -1107,23 +807,6 @@ mod tests {
             }
 
             assert_eq!(counters.odd_ring_reads.load(Ordering::Relaxed), 3);
-        }
-
-        #[test]
-        fn should_not_confuse_an_odd_read_with_a_producer_holding_a_sample_back() {
-            // `truncated_samples` means a producer honoured the parity obligation;
-            // `odd_ring_reads` means one broke it. They are opposite readings and a
-            // field capture is graded on which of the two moved.
-            let counters = CaptureCounters::default();
-
-            CaptureDiagnostics::note_ring_read_parity(1, &AudioSource::Desktop, &counters);
-
-            assert_eq!(counters.odd_ring_reads.load(Ordering::Relaxed), 1);
-            assert_eq!(
-                counters.truncated_samples.load(Ordering::Relaxed),
-                0,
-                "the consumer-side observation must not be filed as a producer holdover"
-            );
         }
 
         #[test]

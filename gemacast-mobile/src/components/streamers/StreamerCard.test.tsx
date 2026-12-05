@@ -63,12 +63,6 @@ describe('StreamerCard', () => {
     expect(btn.querySelector('span:first-child')?.className).toContain('opacity-0');
   });
 
-  it('shows ADB icon for localhost streamers', () => {
-    const streamer = makeStreamer({ addr: '127.0.0.1:9000' });
-    render(<StreamerCard {...defaultProps()} streamer={streamer} />);
-    expect(screen.getByText('ADB (USB Debug)')).toBeTruthy();
-  });
-
   it('disables button when isDisabled', () => {
     render(<StreamerCard {...defaultProps()} isDisabled />);
     const btn = screen.getByRole('button', { name: /Connect to/i });

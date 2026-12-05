@@ -17,6 +17,8 @@ pub trait FrontendNotifier: Send + Sync {
 
     fn emit_audio_telemetry(&self, latency: f32, is_active: bool, jitter_ms: f32);
 
+    fn emit_output_buffer_ms(&self, output_buffer_ms: Option<f32>);
+
     fn emit_playback_error(&self, error: String);
 
     fn emit_network_rtt(&self, rtt_ms: f32);

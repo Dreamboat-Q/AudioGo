@@ -58,8 +58,43 @@ describe('settings persistence', () => {
     localStorage.setItem('gemacast_settings', JSON.stringify({ theme: 'light' }));
     const loaded = loadSettings();
     expect(loaded.theme).toBe('light');
-    expect(loaded.mode).toBe(DEFAULT_SETTINGS.mode);
     expect(loaded.exclusiveMode).toBe(DEFAULT_SETTINGS.exclusiveMode);
+  });
+
+  it('clamps persisted gain to the supported range', () => {
+    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: 24 }));
+    expect(loadSettings().gainDb).toBe(12);
+
+    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: -30 }));
+    expect(loadSettings().gainDb).toBe(-24);
+  });
+
+  it('replaces invalid persisted gain and PC-volume matching values with defaults', () => {
+    localStorage.setItem(
+      'gemacast_settings',
+      JSON.stringify({ gainDb: null, matchPcVolume: 'enabled' }),
+    );
+    const loaded = loadSettings();
+    expect(loaded.gainDb).toBe(DEFAULT_SETTINGS.gainDb);
+    expect(loaded.matchPcVolume).toBe(DEFAULT_SETTINGS.matchPcVolume);
+  });
+
+  it('preserves valid persisted PC-volume matching preference', () => {
+    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: -6, matchPcVolume: true }));
+    const loaded = loadSettings();
+    expect(loaded.gainDb).toBe(-6);
+    expect(loaded.matchPcVolume).toBe(true);
+  });
+
+  it('drops legacy connection mode preferences and storage keys', () => {
+    localStorage.setItem('gemacast_settings', JSON.stringify({ theme: 'light', mode: 'usb' }));
+    localStorage.setItem('gemacast_last_mode', 'adb');
+
+    const loaded = loadSettings();
+
+    expect(loaded.theme).toBe('light');
+    expect('mode' in loaded).toBe(false);
+    expect(localStorage.getItem('gemacast_last_mode')).toBeNull();
   });
 
   it('loadSettings returns defaults when empty', () => {

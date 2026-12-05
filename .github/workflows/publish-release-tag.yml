@@ -1,0 +1,102 @@
+name: Create Audio-Go release tag
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - version.txt
+      - Cargo.toml
+      - Cargo.lock
+      - gemacast-mobile/package.json
+      - gemacast-mobile/src-tauri/tauri.conf.json
+      - .release-please-manifest.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audio-go-release-tag-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag-release:
+    if: ${{ github.repository == 'Dreamboat-Q/AudioGo' }}
+    runs-on: ubuntu-24.04
+    environment: Production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate the 1.0.0 version contract
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < version.txt)"
+          if [[ "$version" != "1.0.0" ]]; then
+            echo "::notice::version.txt is $version; this workflow only publishes the requested 1.0.0 tag."
+            exit 0
+          fi
+          python3 - "$version" <<'PY'
+          import json
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          expected = sys.argv[1]
+          cargo = tomllib.loads(Path("Cargo.toml").read_text())
+          cargo_lock = tomllib.loads(Path("Cargo.lock").read_text())
+          package = json.loads(Path("gemacast-mobile/package.json").read_text())
+          tauri = json.loads(Path("gemacast-mobile/src-tauri/tauri.conf.json").read_text())
+          manifest = json.loads(Path(".release-please-manifest.json").read_text())
+          values = {
+              "Cargo.toml": cargo["workspace"]["package"]["version"],
+              "package.json": package["version"],
+              "tauri.conf.json": tauri["version"],
+              ".release-please-manifest.json": manifest["."],
+          }
+          workspace = {
+              item["name"]: item["version"]
+              for item in cargo_lock["package"]
+              if item["name"] in {"gemacast-core", "gemacast-mobile", "gemacast-pc"}
+          }
+          expected_names = {"gemacast-core", "gemacast-mobile", "gemacast-pc"}
+          if set(workspace) != expected_names:
+              raise SystemExit(f"Cargo.lock workspace packages missing: {workspace}")
+          bad = {name: value for name, value in values.items() if value != expected}
+          bad.update({f"Cargo.lock:{name}": value for name, value in workspace.items() if value != expected})
+          if bad:
+              raise SystemExit(f"Version mismatch; expected {expected}: {bad}")
+          print(f"All release version files agree on {expected}")
+          PY
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release bot token
+        if: ${{ steps.version.outputs.version == '1.0.0' }}
+        id: release-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Push annotated release tag
+        if: ${{ steps.version.outputs.version == '1.0.0' }}
+        env:
+          RELEASE_TOKEN: ${{ steps.release-token.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            echo "Tag ${tag} already exists; refusing to create or overwrite it."
+            exit 0
+          fi
+          git config user.name "Audio-Go Release Bot"
+          git config user.email "audio-go-release-bot@users.noreply.github.com"
+          git tag -a "${tag}" "${GITHUB_SHA}" -m "Audio-Go ${VERSION}"
+          git push "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${tag}"
+          echo "Pushed ${tag}; the tag-triggered Release workflow will build, sign and test the installers."

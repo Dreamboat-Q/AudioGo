@@ -30,6 +30,5 @@ fn to_interface_info(iface: &netdev::Interface) -> InterfaceInfo {
         ipv4: iface.ipv4.iter().map(|net| net.addr()).collect(),
         ipv6: iface.ipv6.iter().map(|net| net.addr()).collect(),
         is_wifi: capabilities.supports_wifi(),
-        is_usb: capabilities.supports_usb_tethering(),
     }
 }

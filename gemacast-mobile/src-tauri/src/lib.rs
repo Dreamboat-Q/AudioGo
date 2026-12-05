@@ -42,9 +42,14 @@ pub fn run() {
             let client_factory: Arc<dyn traits::StreamerControlClientFactory> =
                 Arc::new(adapters::HttpStreamerControlClientFactory::new(auth_signer));
 
-            let session_mgr: Arc<dyn traits::SessionManager> = Arc::new(
-                adapters::TokioSessionManager::new(notifier.clone(), client_factory.clone()),
-            );
+            let (route_restart_tx, route_restart_rx) = tokio::sync::mpsc::unbounded_channel();
+
+            let session_mgr: Arc<dyn traits::SessionManager> =
+                Arc::new(adapters::TokioSessionManager::new(
+                    notifier.clone(),
+                    client_factory.clone(),
+                    route_restart_tx.clone(),
+                ));
 
             let network: Arc<dyn traits::NetworkInfoProvider> =
                 Arc::new(adapters::NativeNetworkInfoProvider);
@@ -57,6 +62,13 @@ pub fn run() {
                 is_streaming.clone(),
             ));
 
+            let route_restart_service = audio_service.clone();
+            tauri::async_runtime::spawn(async move {
+                route_restart_service
+                    .run_output_route_restart_loop(route_restart_rx)
+                    .await;
+            });
+
             app.manage(state::AppState {
                 audio: audio_service,
                 notifier: notifier.clone(),
@@ -68,7 +80,8 @@ pub fn run() {
 
             let cache_dir = handle.path().app_cache_dir().ok();
             tauri::async_runtime::spawn(
-                services::ipc::ServiceCommandListener::new(notifier, cache_dir).run(),
+                services::ipc::ServiceCommandListener::new(notifier, cache_dir, route_restart_tx)
+                    .run(),
             );
 
             Ok(())
@@ -105,6 +118,7 @@ pub fn run() {
             services::audio::commands::stop_link_recovery,
             services::audio::commands::set_audio_gain,
             services::audio::commands::set_match_pc_volume,
+            services::audio::commands::apply_playback_settings,
             services::audio::commands::get_network_link_pair,
             services::audio::commands::restart_session,
             services::audio::commands::check_exclusive_support,

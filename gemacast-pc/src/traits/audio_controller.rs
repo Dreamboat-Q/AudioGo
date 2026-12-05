@@ -10,12 +10,11 @@ use std::net::SocketAddr;
 pub trait AudioController: Send + Sync {
     /// Start streaming audio to a device.
     ///
-    /// `target_addr` is `None` for ADB/TCP devices (loopback), `Some` for UDP/WiFi.
     async fn subscribe(
         &self,
         device_id: DeviceId,
         generation: u64,
-        target_addr: Option<SocketAddr>,
+        target_addr: SocketAddr,
         source: Option<AudioSource>,
         bitrate: Option<i32>,
     ) -> Result<(), String>;

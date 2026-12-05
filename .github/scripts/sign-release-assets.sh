@@ -8,7 +8,7 @@ GPG_PASSPHRASE="${GPG_PASSPHRASE:?GPG_PASSPHRASE is required}"
 
 cd assets
 SIGNED=0
-for file in *.msi *.deb *.rpm *.AppImage *.dmg *.app.tar.gz *.tar.xz *.zip *.apk; do
+for file in *.msi *.zip *.apk; do
   if [ -f "$file" ]; then
     echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
       --passphrase-fd 0 \

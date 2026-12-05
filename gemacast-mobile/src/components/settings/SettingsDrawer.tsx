@@ -8,7 +8,6 @@ import { ExclusiveToggle } from './ExclusiveToggle';
 import { MatchPcVolumeToggle } from './MatchPcVolumeToggle';
 import { KeepScreenOnToggle } from './KeepScreenOnToggle';
 import { AutoReconnectToggle } from './AutoReconnectToggle';
-import { ModeSelector } from './ModeSelector';
 import { UpdateBanner } from './UpdateBanner';
 import { ForgetPcIdentity } from './ForgetPcIdentity';
 import { HelpDialog, useHelpDialog } from '../shared/HelpDialog';
@@ -172,21 +171,14 @@ export function SettingsDrawer() {
           <SectionDivider />
 
           <div>
-            <SectionLabel helpButton={help.renderHelpButton('connection-mode')}>Mode</SectionLabel>
-            <ModeSelector />
-          </div>
-
-          <SectionDivider />
-
-          <div>
             <SectionLabel>Paired PCs</SectionLabel>
             <ForgetPcIdentity />
           </div>
 
           <div className="flex flex-col gap-y-1 mt-4 border-t border-border pt-6 text-center justify-center">
             <p className="text-xs text-muted-foreground">
-              USB Tethering or 5 GHz Wi-Fi is recommended for lowest latency. Use{' '}
-              <em>Buffer Presets</em> above to trade off between delay and stability.
+              5 GHz Wi-Fi is recommended for low latency. Use <em>Buffer Presets</em> above to trade
+              off between delay and stability.
             </p>
             <a
               className="mt-3 flex flex-row justify-center items-center text-[0.9rem] text-primary hover:underline gap-x-2"

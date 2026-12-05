@@ -1,11 +1,11 @@
 use crate::state::AppState;
 use crate::traits::{ConnectParams, ResumeParams};
-use gemacast_core::domain::types::{DeviceId, TransportType};
+use gemacast_core::domain::types::DeviceId;
 use tauri::State;
 
 #[tauri::command]
-pub fn notify_streaming_stopped(state: State<'_, AppState>) -> Result<(), String> {
-    state.audio.notify_streaming_stopped();
+pub async fn notify_streaming_stopped(state: State<'_, AppState>) -> Result<(), String> {
+    state.audio.notify_streaming_stopped().await;
     Ok(())
 }
 
@@ -15,30 +15,22 @@ pub async fn connect_to_streamer(
     ip: String,
     device_id: DeviceId,
     device_name: String,
-    mode: gemacast_core::domain::types::ConnectionMode,
     exclusive_mode: bool,
     jitter_config: gemacast_core::domain::types::JitterConfig,
     bitrate: Option<i32>,
-    _transport: Option<TransportType>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     tracing::info!(
-        "[Cmd] connect_to_streamer: ip={}, device={:?}, mode={:?}, exclusive={}",
+        "[Cmd] connect_to_streamer: ip={}, device={:?}, exclusive={}",
         ip,
         device_id,
-        mode,
         exclusive_mode,
     );
-    let mode_str = match mode {
-        gemacast_core::domain::types::ConnectionMode::Adb => "adb",
-        gemacast_core::domain::types::ConnectionMode::Usb => "usb",
-        gemacast_core::domain::types::ConnectionMode::Wifi => "wifi",
-    };
     let phone_link = crate::services::discovery::DiscoveryService::new(
         state.network.as_ref(),
         state.platform.as_ref(),
     )
-    .phone_link(mode_str);
+    .phone_link();
 
     state
         .audio
@@ -46,7 +38,6 @@ pub async fn connect_to_streamer(
             ip,
             device_id,
             device_name,
-            mode,
             exclusive_mode,
             jitter_config,
             bitrate,
@@ -283,11 +274,18 @@ pub async fn restart_session(
     state.audio.restart_session(exclusive_mode).await
 }
 
+fn playback_gain_linear(gain_db: f32) -> Result<f32, String> {
+    if !gain_db.is_finite() {
+        return Err("Playback gain dB must be finite".to_string());
+    }
+    let clamped_db = gain_db.clamp(-24.0, 12.0);
+    Ok(10f32.powf(clamped_db / 20.0))
+}
+
 #[tauri::command]
 pub async fn set_audio_gain(gain_db: f32, state: State<'_, AppState>) -> Result<(), String> {
     tracing::info!("[Cmd] set_audio_gain: {}dB", gain_db);
-    let clamped_db = gain_db.clamp(-24.0, 12.0);
-    let linear = 10f32.powf(clamped_db / 20.0);
+    let linear = playback_gain_linear(gain_db)?;
     state.audio.set_volume(linear).await
 }
 
@@ -295,6 +293,19 @@ pub async fn set_audio_gain(gain_db: f32, state: State<'_, AppState>) -> Result<
 pub async fn set_match_pc_volume(enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
     tracing::info!("[Cmd] set_match_pc_volume: {}", enabled);
     state.audio.set_match_pc_volume(enabled).await
+}
+
+#[tauri::command]
+pub async fn apply_playback_settings(
+    gain_db: f32,
+    match_pc_volume: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let linear = playback_gain_linear(gain_db)?;
+    state
+        .audio
+        .apply_playback_settings(linear, match_pc_volume)
+        .await
 }
 
 #[derive(serde::Serialize)]
@@ -309,8 +320,6 @@ pub struct NetworkLinkPairInfo {
 fn network_link_label(link: gemacast_core::domain::types::NetworkLink) -> String {
     use gemacast_core::domain::types::NetworkLink;
     match link {
-        NetworkLink::Adb => "ADB (localhost)".to_string(),
-        NetworkLink::UsbTether => "USB Tether".to_string(),
         NetworkLink::Wifi5Ghz => "WiFi 5 GHz".to_string(),
         NetworkLink::Wifi2_4Ghz => "WiFi 2.4 GHz".to_string(),
         NetworkLink::Ethernet => "Ethernet".to_string(),
@@ -330,4 +339,27 @@ pub fn get_network_link_pair(state: State<'_, AppState>) -> Option<NetworkLinkPa
             effective_label: network_link_label(effective),
         }
     })
+}
+
+#[cfg(test)]
+mod playback_gain_tests {
+    use super::playback_gain_linear;
+
+    #[test]
+    fn playback_gain_clamps_to_the_supported_db_range() {
+        assert!((playback_gain_linear(-30.0).unwrap() - 10f32.powf(-24.0 / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(20.0).unwrap() - 10f32.powf(12.0 / 20.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn playback_gain_rejects_non_finite_values() {
+        assert!(playback_gain_linear(f32::NAN).is_err());
+        assert!(playback_gain_linear(f32::INFINITY).is_err());
+        assert!(playback_gain_linear(f32::NEG_INFINITY).is_err());
+    }
+
+    #[test]
+    fn playback_gain_converts_zero_db_to_unity() {
+        assert_eq!(playback_gain_linear(0.0).unwrap(), 1.0);
+    }
 }

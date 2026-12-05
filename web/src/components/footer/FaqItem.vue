@@ -2,6 +2,7 @@
 import { PlusIcon } from '@lucide/vue'
 
 const props = defineProps<{
+  id: string
   question: string
   answer: string
   isOpen: boolean
@@ -9,7 +10,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ toggle: [] }>()
 
-const panelId = `faq-panel-${props.question.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+const panelId = `faq-panel-${props.id}`
 </script>
 
 <template>

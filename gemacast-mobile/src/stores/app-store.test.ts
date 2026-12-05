@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { makeDeviceInfo, makeDiscoveredStreamer } from '../__tests__/setup';
 import { useAppStore } from './app-store';
-import { ConnectionMode, Status } from '../core/types';
+import { Status } from '../core/types';
 import { GemaCastError, ErrorCode } from '../core/error';
 
 beforeEach(() => {
@@ -89,7 +89,6 @@ describe('app-store — discovered streamers', () => {
     useAppStore.getState().patch({
       status: Status.Listening,
       lastConnectedStreamer: streamer,
-      lastConnectedMode: ConnectionMode.Wifi,
       isSuspended: false,
     });
     const result = useAppStore.getState().updateDiscoveredStreamer(streamer);
@@ -101,7 +100,6 @@ describe('app-store — discovered streamers', () => {
     useAppStore.getState().patch({
       status: Status.Listening,
       lastConnectedStreamer: streamer,
-      lastConnectedMode: ConnectionMode.Wifi,
       isSuspended: true,
     });
     const result = useAppStore.getState().updateDiscoveredStreamer(streamer);
@@ -113,21 +111,8 @@ describe('app-store — discovered streamers', () => {
     useAppStore.getState().patch({
       status: Status.Listening,
       lastConnectedStreamer: streamer,
-      lastConnectedMode: ConnectionMode.Wifi,
       isSuspended: false,
       settings: { ...useAppStore.getState().settings, autoReconnect: false },
-    });
-    const result = useAppStore.getState().updateDiscoveredStreamer(streamer);
-    expect(result).toBeNull();
-  });
-
-  it('does not auto-reconnect on a different mode than the last connection used', () => {
-    const streamer = makeDiscoveredStreamer();
-    useAppStore.getState().patch({
-      status: Status.Listening,
-      lastConnectedStreamer: streamer,
-      lastConnectedMode: ConnectionMode.Adb,
-      isSuspended: false,
     });
     const result = useAppStore.getState().updateDiscoveredStreamer(streamer);
     expect(result).toBeNull();
@@ -138,7 +123,6 @@ describe('app-store — discovered streamers', () => {
     useAppStore.getState().patch({
       status: Status.Listening,
       lastConnectedStreamer: null,
-      lastConnectedMode: ConnectionMode.Wifi,
       isSuspended: false,
     });
     const result = useAppStore.getState().updateDiscoveredStreamer(streamer);
@@ -168,18 +152,20 @@ describe('app-store — error handling', () => {
 
 describe('app-store — metrics', () => {
   it('updates metrics by patch', () => {
-    useAppStore.getState().updateMetrics({ bufferMs: 50, jitterMs: 4 });
+    useAppStore.getState().updateMetrics({ bufferMs: 50, jitterMs: 4, outputBufferMs: 9 });
     const { metrics } = useAppStore.getState();
     expect(metrics.bufferMs).toBe(50);
     expect(metrics.jitterMs).toBe(4);
+    expect(metrics.outputBufferMs).toBe(9);
   });
 
   it('merges successive metric patches', () => {
     useAppStore.getState().updateMetrics({ bufferMs: 50 });
-    useAppStore.getState().updateMetrics({ networkRttMs: 18 });
+    useAppStore.getState().updateMetrics({ networkRttMs: 18, outputBufferMs: 6 });
     const { metrics } = useAppStore.getState();
     expect(metrics.bufferMs).toBe(50);
     expect(metrics.networkRttMs).toBe(18);
+    expect(metrics.outputBufferMs).toBe(6);
   });
 
   it('resets metrics', () => {
@@ -189,6 +175,7 @@ describe('app-store — metrics', () => {
     expect(metrics.bufferMs).toBeNull();
     expect(metrics.networkRttMs).toBeNull();
     expect(metrics.jitterMs).toBeNull();
+    expect(metrics.outputBufferMs).toBeNull();
   });
 });
 

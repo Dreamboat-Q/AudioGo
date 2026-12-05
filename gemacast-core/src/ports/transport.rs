@@ -1,18 +1,10 @@
 //! Port: Audio packet transport abstraction.
 //!
 //! Defines the [`AudioPacketTransport`] trait that decouples the player's
-//! packet receive loop from the concrete transport mechanism (UDP vs TCP).
+//! packet receive loop from the Wi-Fi/LAN UDP socket implementation.
 //!
-//! # Strategy Pattern
-//!
-//! `AudioPacketTransport` is the Strategy interface for network transport.
-//! The player selects the strategy at startup based on [`ConnectionMode`](crate::domain::types::ConnectionMode):
-//!
-//! | Strategy | Transport | Use Case |
-//! |---|---|---|
-//! | [`UdpTransport`](crate::adapters::transport::UdpTransport) | UDP socket | WiFi streaming |
-//! | [`TcpTransport`](crate::adapters::transport::TcpTransport) | TCP stream | ADB/USB streaming |
-//! | `MockTransport` | In-memory | Tests |
+//! Production currently has one implementation: UDP over Wi-Fi/LAN. Mock
+//! transports are used only by tests. There is no TCP, USB or ADB transport.
 
 use std::net::SocketAddr;
 

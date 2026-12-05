@@ -1,4 +1,4 @@
-import { Monitor, Usb, Play, Pause } from 'lucide-react';
+import { Monitor, Play, Pause } from 'lucide-react';
 import type {
   AudioSource,
   DiscoveredStreamer,
@@ -45,7 +45,6 @@ export function StreamerCard({
   onSourceChange,
   onRefreshProcesses,
 }: StreamerCardProps) {
-  const isAdb = streamer.addr.startsWith('127.0.0.1');
   const showLoading = isLoading && (isConnected || isConnecting);
   const hasSource = isConnected && (audioSources.length > 0 || processList.length > 0);
 
@@ -62,14 +61,12 @@ export function StreamerCard({
         className={`flex items-center gap-3 overflow-hidden ${hasSource ? 'min-w-0 flex-1' : 'min-w-0'}`}
       >
         <div className={`flex shrink-0 ${isConnected ? 'text-primary' : 'text-muted-foreground'}`}>
-          {isAdb ? <Usb className="h-5 w-5" /> : <Monitor className="h-5 w-5" />}
+          <Monitor className="h-5 w-5" />
         </div>
 
         <div className="flex min-w-0 flex-col gap-0.5">
           <p className="truncate text-sm font-medium text-card-foreground">{streamer.deviceName}</p>
-          <p className="truncate text-xs text-muted-foreground">
-            {isAdb ? 'ADB (USB Debug)' : streamer.addr.split(':')[0]}
-          </p>
+          <p className="truncate text-xs text-muted-foreground">{streamer.addr.split(':')[0]}</p>
         </div>
       </div>
 

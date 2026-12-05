@@ -21,6 +21,17 @@ export class AppEventsController {
     );
 
     unlisteners.push(
+      listen<number | null>('output-buffer-ms', (event) => {
+        useAppStore.getState().updateMetrics({
+          outputBufferMs:
+            typeof event.payload === 'number' && Number.isFinite(event.payload)
+              ? Math.round(event.payload * 10) / 10
+              : null,
+        });
+      }),
+    );
+
+    unlisteners.push(
       listen<number>('network-rtt', (event) => {
         useAppStore.getState().updateMetrics({ networkRttMs: Math.round(event.payload) });
       }),

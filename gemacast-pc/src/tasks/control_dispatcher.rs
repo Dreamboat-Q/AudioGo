@@ -49,6 +49,12 @@ impl ControlDispatcher {
                     device_id.clone(),
                     remote_addr
                 );
+                if remote_addr.ip().is_loopback() {
+                    let _ = response_tx.send(Err(
+                        "Wi-Fi/LAN connections require a non-loopback peer address".into(),
+                    ));
+                    return;
+                }
                 let mut audio_addr = remote_addr;
                 audio_addr.set_port(gemacast_core::network::Ports::AUDIO_UDP);
 
@@ -466,20 +472,12 @@ pub async fn register_device(
         audio_addr
     );
 
-    let effective_addr = if remote_addr.ip().is_loopback() {
-        None
-    } else {
-        Some(audio_addr)
-    };
+    if remote_addr.ip().is_loopback() {
+        return Err("Wi-Fi/LAN connections require a non-loopback peer address".into());
+    }
 
     if let Err(error) = audio
-        .subscribe(
-            device_id.clone(),
-            generation,
-            effective_addr,
-            source,
-            bitrate,
-        )
+        .subscribe(device_id.clone(), generation, audio_addr, source, bitrate)
         .await
     {
         tracing::warn!("Audio subscription failed: {error}");
@@ -595,7 +593,7 @@ mod tests {
         let tray = MockTrayNotifier::new();
         let audio = MockAudioController::new();
 
-        let _ = register_device(
+        register_device(
             &registry,
             &tray,
             &audio,
@@ -608,7 +606,8 @@ mod tests {
             None,
             None,
         )
-        .await;
+        .await
+        .unwrap();
 
         let tray_calls = tray.take_calls();
         assert_eq!(tray_calls.len(), 1);
@@ -629,7 +628,7 @@ mod tests {
         let tray = MockTrayNotifier::new();
         let audio = MockAudioController::new();
 
-        let _ = register_device(
+        register_device(
             &registry,
             &tray,
             &audio,
@@ -642,7 +641,8 @@ mod tests {
             None,
             None,
         )
-        .await;
+        .await
+        .unwrap();
 
         let tray_calls = tray.take_calls();
         assert_eq!(tray_calls.len(), 2);
@@ -662,18 +662,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn register_should_use_none_addr_for_loopback() {
+    async fn register_should_reject_loopback_peers() {
         let registry = MockDeviceRegistry::new();
         let tray = MockTrayNotifier::new();
         let audio = MockAudioController::new();
 
-        let _ = register_device(
+        let result = register_device(
             &registry,
             &tray,
             &audio,
-            DeviceId("adb-dev".into()),
+            DeviceId("loopback-dev".into()),
             1,
-            "ADB Phone".into(),
+            "Loopback Phone".into(),
             make_addr("127.0.0.1:9000"),
             make_addr("127.0.0.1:23559"),
             None,
@@ -682,15 +682,8 @@ mod tests {
         )
         .await;
 
-        let audio_calls = audio.take_calls();
-        assert_eq!(audio_calls.len(), 1);
-        assert!(matches!(
-            &audio_calls[0],
-            AudioCall::Subscribe {
-                target_addr: None,
-                ..
-            }
-        ));
+        assert!(result.is_err());
+        assert!(audio.take_calls().is_empty());
     }
 
     #[tokio::test]
@@ -1292,53 +1285,6 @@ mod tests {
             .expect("forgotten LAN identity must issue a proof challenge");
 
         assert!(challenge.requires_approval);
-    }
-
-    #[tokio::test]
-    async fn loopback_adb_connect_should_not_create_persistent_trust() {
-        let registry = Arc::new(MockDeviceRegistry::new());
-        let tray = Arc::new(MockTrayNotifier::new());
-        let trusted_devices = TrustedDeviceStore::in_memory();
-        let dispatcher = ControlDispatcher {
-            registry: registry.clone(),
-            tray: tray.clone(),
-            audio: Arc::new(MockAudioController::new()),
-            notifier: Arc::new(MockDeviceNotifier::new()),
-            streamer_id: DeviceId("pc-1".into()),
-            streamer_name: "Test PC".into(),
-            pc_certificate_fingerprint: "pc-certificate".into(),
-            is_broadcasting: Arc::new(AtomicBool::new(true)),
-            authorizer: SessionAuthorizer::default(),
-            device_auth: DeviceAuthManager::default(),
-            trusted_devices: trusted_devices.clone(),
-        };
-        let device_id = DeviceId("adb-phone".into());
-        let (response_tx, response_rx) = tokio::sync::oneshot::channel();
-
-        dispatcher
-            .handle_command(ControlCommand::Connect {
-                device_id: device_id.clone(),
-                device_name: "ADB Phone".into(),
-                source: None,
-                remote_addr: make_addr("127.0.0.1:23559"),
-                bitrate: Some(128_000),
-                response_tx,
-                authorized: true,
-                pending_request_id: None,
-                device_auth: None,
-            })
-            .await;
-        let connected = response_rx.await.unwrap().unwrap();
-
-        assert_eq!(connected.device_registered, Some(true));
-        assert!(connected.session_token.is_some());
-        assert!(registry.contains("adb-phone"));
-        assert!(trusted_devices.public_key(&device_id).is_none());
-        assert!(
-            tray.take_calls()
-                .iter()
-                .all(|call| !matches!(call, TrayCall::ApprovalRequested { .. }))
-        );
     }
 
     #[tokio::test]

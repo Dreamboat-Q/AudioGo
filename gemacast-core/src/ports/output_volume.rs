@@ -1,6 +1,9 @@
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutputVolumeState {
+    /// Linear amplitude gain in the inclusive range 0.0..=1.0.
+    /// This is not the Windows audio-tapered slider position.
     pub level: f32,
+    /// Explicit mute state; a zero level with muted=false remains distinct.
     pub muted: bool,
 }
 

@@ -1,6 +1,6 @@
 #[derive(Debug, thiserror::Error)]
 pub enum ServiceError {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "windows")]
     #[error("{operation} is not supported on this platform")]
     UnsupportedPlatform { operation: &'static str },
 

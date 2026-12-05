@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
+import { computed, type Component } from 'vue'
 import {
   ActivityIcon,
-  CableIcon,
   LayersIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
-  TabletSmartphoneIcon,
+  SmartphoneIcon,
+  WifiIcon,
 } from '@lucide/vue'
 import SectionHeading from '@/components/shared/SectionHeading.vue'
+import { useLanguage } from '@/composables/useLanguage'
 import FeatureCard from './FeatureCard.vue'
 
 interface Feature {
@@ -18,57 +19,60 @@ interface Feature {
   tag: string
 }
 
-const features: Feature[] = [
+const { text } = useLanguage()
+
+const features = computed<Feature[]>(() => [
   {
-    icon: TabletSmartphoneIcon,
-    title: 'Support multiple phones',
-    body: 'Connect several phones at once. Each one picks its own aduio source and bitrate quality.',
-    tag: 'One stream per phone',
+    icon: SmartphoneIcon,
+    title: text('features.phones.title'),
+    body: text('features.phones.body'),
+    tag: text('features.phones.tag'),
   },
   {
-    icon: CableIcon,
-    title: 'Three ways to connect',
-    body: 'Wi-Fi over your LAN, USB tethering, or an ADB cable. Switch between them from the phone.',
-    tag: 'Wi-Fi / USB / ADB',
+    icon: WifiIcon,
+    title: text('features.wifi.title'),
+    body: text('features.wifi.body'),
+    tag: text('features.wifi.tag'),
   },
   {
     icon: ActivityIcon,
-    title: 'Adaptive & customizable buffer ',
-    body: 'The buffer sizes itself based on the network condition. Buffer size is also customizable.',
-    tag: 'Sized dynamically',
+    title: text('features.buffer.title'),
+    body: text('features.buffer.body'),
+    tag: text('features.buffer.tag'),
   },
   {
     icon: ShieldCheckIcon,
-    title: 'Paired with a code',
-    body: 'The first connection shows the same 6 digits on both screens. Approve it once on the PC and the phone stays paired.',
-    tag: 'TLS with a pinned certificate',
+    title: text('features.pairing.title'),
+    body: text('features.pairing.body'),
+    tag: text('features.pairing.tag'),
   },
   {
     icon: LayersIcon,
-    title: 'Whole desktop or one app',
-    body: 'Send everything the PC plays, or just one app. Change it mid-stream without reconnecting.',
-    tag: 'Per-app capture',
+    title: text('features.capture.title'),
+    body: text('features.capture.body'),
+    tag: text('features.capture.tag'),
   },
   {
     icon: SlidersHorizontalIcon,
-    title: 'Customizable audio quality',
-    body: 'Nine Opus bitrates from 10 to 512 kbps, a custom value, or uncompressed PCM. Change it while streaming.',
-    tag: '10 to 512 kbps or raw',
+    title: text('features.quality.title'),
+    body: text('features.quality.body'),
+    tag: text('features.quality.tag'),
   },
-]
+])
 
-const specs: string[] = ['48 kHz stereo', '10 ms frames', 'Opus or raw PCM']
+const specs = computed(() => [
+  text('features.spec1'),
+  text('features.spec2'),
+  text('features.spec3'),
+])
 </script>
 
 <template>
-  <section
-    id="features"
-    class="flex flex-col items-center justify-center gap-y-10 px-4 py-20 sm:px-6 sm:py-24 lg:px-10"
-  >
+  <section id="features" class="flex flex-col items-center justify-center gap-y-10 px-4 py-20 sm:px-6 sm:py-24 lg:px-10">
     <SectionHeading
-      eyebrow="Features"
-      title="What Gemacast does"
-      subtitle="All available at current release."
+      :eyebrow="text('features.eyebrow')"
+      :title="text('features.title')"
+      :subtitle="text('features.subtitle')"
     />
 
     <ul class="grid w-full max-w-6xl grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -82,14 +86,8 @@ const specs: string[] = ['48 kHz stereo', '10 ms frames', 'Opus or raw PCM']
       />
     </ul>
 
-    <ul
-      class="flex w-full max-w-6xl flex-col divide-y divide-border border border-primary bg-secondary sm:flex-row sm:divide-x sm:divide-y-0"
-    >
-      <li
-        v-for="spec in specs"
-        :key="spec"
-        class="font-mono flex-1 px-4 py-3 text-center text-xs font-bold text-secondary-foreground sm:text-sm"
-      >
+    <ul class="flex w-full max-w-6xl flex-col divide-y divide-border border border-primary bg-secondary sm:flex-row sm:divide-x sm:divide-y-0">
+      <li v-for="spec in specs" :key="spec" class="font-mono flex-1 px-4 py-3 text-center text-xs font-bold text-secondary-foreground sm:text-sm">
         {{ spec }}
       </li>
     </ul>

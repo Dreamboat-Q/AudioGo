@@ -32,9 +32,9 @@ describe('SettingsDrawer', () => {
     expect(screen.getAllByText('Audio Bitrate Quality').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('renders Mode label', () => {
+  it('does not expose a phone-to-PC transport mode selector', () => {
     render(<SettingsDrawer />);
-    expect(screen.getAllByText('Mode').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Mode', { exact: true })).toBeNull();
   });
 
   it('renders Match Volume With PC label', () => {

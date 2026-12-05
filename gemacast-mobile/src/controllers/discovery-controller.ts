@@ -1,5 +1,5 @@
 import { GemaCastError } from '../core/error';
-import { err, ok, Status, type ConnectionMode, type Result } from '../core/types';
+import { err, ok, Status, type Result } from '../core/types';
 import { tauriBridge } from '../core/tauri-bridge';
 import { useAppStore } from '../stores/app-store';
 
@@ -12,13 +12,12 @@ const ACTIVE_SESSION_STATUSES = [
 ];
 
 export class DiscoveryController {
-  async start(mode: ConnectionMode): Promise<Result<true, GemaCastError>> {
+  async start(): Promise<Result<true, GemaCastError>> {
     useAppStore.getState().setLoading(true);
     try {
       const state = useAppStore.getState();
       await tauriBridge.startListeningForStreamers({
         deviceId: state.deviceInfo.deviceId,
-        mode,
       });
       useAppStore.getState().patch({ status: Status.Listening, isLoading: false });
       return ok(true);
@@ -55,7 +54,6 @@ export class DiscoveryController {
       await tauriBridge.stopListeningForStreamers();
       await tauriBridge.startListeningForStreamers({
         deviceId: state.deviceInfo.deviceId,
-        mode: state.settings.mode,
       });
       return ok(true);
     } catch (cause) {

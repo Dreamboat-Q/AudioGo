@@ -1,7 +1,7 @@
 #[cfg(target_os = "android")]
 mod android;
-#[cfg(not(target_os = "android"))]
-mod non_android;
+#[cfg(target_os = "windows")]
+mod windows;
 
 use gemacast_core::domain::types::DeviceId;
 use tauri::Manager;
@@ -11,8 +11,8 @@ use crate::traits::PlaybackState;
 
 #[cfg(target_os = "android")]
 use android::AndroidPlatform as ActivePlatform;
-#[cfg(not(target_os = "android"))]
-use non_android::NonAndroidPlatform as ActivePlatform;
+#[cfg(target_os = "windows")]
+use windows::WindowsPlatform as ActivePlatform;
 
 pub struct PlatformFacade {
     app_handle: tauri::AppHandle,

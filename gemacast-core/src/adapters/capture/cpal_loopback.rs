@@ -1,5 +1,10 @@
 use crate::domain::error::{AudioError, GemaCastError, StreamDirection};
 use crate::ports::capture::CaptureBackend;
+use std::{
+    sync::mpsc as std_mpsc,
+    thread::{self, JoinHandle},
+    time::Duration,
+};
 
 /// Describe a requested cpal buffer size for the format log.
 ///
@@ -88,6 +93,25 @@ fn log_capture_format(
 
 pub struct CpalLoopbackCapture {
     stream: cpal::Stream,
+    device_monitor_stop: Option<std_mpsc::Sender<()>>,
+    device_monitor: Option<JoinHandle<()>>,
+}
+
+impl Drop for CpalLoopbackCapture {
+    fn drop(&mut self) {
+        if let Some(stop) = self.device_monitor_stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(monitor) = self.device_monitor.take()
+            && monitor.join().is_err()
+        {
+            tracing::debug!("CPAL output-device monitor panicked");
+        }
+    }
+}
+
+fn default_output_changed(initial_name: &str, current_name: Option<&str>) -> bool {
+    current_name != Some(initial_name)
 }
 
 impl CaptureBackend for CpalLoopbackCapture {
@@ -140,10 +164,13 @@ pub fn create_cpal_loopback()
     // manufacturer, driver and interface type too, but only the name is logged. The rest
     // is worth adding the day a field report turns out to hinge on which driver was in
     // play; it is noise until then.
-    let device_name = device
+    let initial_device_name = device
         .description()
-        .map(|d| d.name().to_owned())
-        .unwrap_or_else(|_| "<unnamed>".to_owned());
+        .ok()
+        .map(|description| description.name().to_owned());
+    let device_name = initial_device_name
+        .clone()
+        .unwrap_or_else(|| "<unnamed>".to_owned());
     let device_config = device.default_output_config().ok();
 
     let mut buffer_size = cpal::BufferSize::Default;
@@ -167,6 +194,52 @@ pub fn create_cpal_loopback()
     };
 
     log_capture_format(&device_name, &stream_config, device_config.as_ref());
+
+    // CPAL loopback is bound to one output endpoint. On systems where the
+    // WASAPI Application Loopback API is unavailable, a default-device switch
+    // can leave this stream capturing the old endpoint without a hard stream error.
+    // Watch the default endpoint and turn a route change into the normal capture
+    // recovery path; the engine will recreate the stream against the new device.
+    let (device_monitor_stop, device_monitor) = if let Some(initial_name) = initial_device_name {
+        let (stop_tx, stop_rx) = std_mpsc::channel();
+        let monitor_error_tx = stream_error_tx.clone();
+        let monitor = thread::Builder::new()
+            .name("Audio-Go CPAL output-device monitor".to_owned())
+            .spawn(move || {
+                let host = cpal::default_host();
+                loop {
+                    match stop_rx.recv_timeout(Duration::from_secs(1)) {
+                        Ok(()) | Err(std_mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(std_mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+
+                    let current_name = host.default_output_device().and_then(|current| {
+                        current
+                            .description()
+                            .ok()
+                            .map(|description| description.name().to_owned())
+                    });
+                    if default_output_changed(&initial_name, current_name.as_deref()) {
+                        tracing::info!(
+                            previous_device = %initial_name,
+                            current_device = current_name.as_deref().unwrap_or("<unavailable>"),
+                            "Default output device changed; restarting CPAL loopback capture"
+                        );
+                        let _ = monitor_error_tx.try_send(cpal::StreamError::DeviceNotAvailable);
+                        break;
+                    }
+                }
+            });
+        match monitor {
+            Ok(monitor) => (Some(stop_tx), Some(monitor)),
+            Err(error) => {
+                tracing::warn!(%error, "Could not start CPAL output-device monitor");
+                (None, None)
+            }
+        }
+    } else {
+        (None, None)
+    };
 
     let audio_stream = device
         .build_input_stream(
@@ -194,6 +267,8 @@ pub fn create_cpal_loopback()
     Ok(CaptureHandle {
         backend: super::PlatformCaptureBackend::Cpal(CpalLoopbackCapture {
             stream: audio_stream,
+            device_monitor_stop,
+            device_monitor,
         }),
         consumer: rb_consumer,
         notify,
@@ -205,6 +280,13 @@ pub fn create_cpal_loopback()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_output_device_monitor_detects_route_changes_and_removal() {
+        assert!(!default_output_changed("Speakers", Some("Speakers")));
+        assert!(default_output_changed("Speakers", Some("TV")));
+        assert!(default_output_changed("Speakers", None));
+    }
 
     /// The buffer-size description.
     ///

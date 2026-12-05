@@ -112,24 +112,32 @@ impl CaptureResampler {
             "[Resampler] constructed"
         );
 
+        // This buffer is appended on the real-time WASAPI capture thread. Reserve
+        // one full capture-ring-sized packet plus one partial FFT input block left
+        // over from the previous call, so even a maximum-sized packet does not grow
+        // the Vec while audio is being captured.
+        let remainder_capacity = frames_needed
+            .checked_mul(channels)
+            .and_then(|chunk_samples| MAX_INPUT_SAMPLES_PER_CALL.checked_add(chunk_samples))
+            .ok_or_else(|| {
+                AudioError::ResampleFailed("input staging buffer capacity overflow".into())
+            })?;
+
         Ok(Self {
             inner,
             channels,
             output_buf,
             output_capacity_frames: max_output_frames,
-            remainder: Vec::with_capacity(frames_needed * channels * 2),
+            remainder: Vec::with_capacity(remainder_capacity),
             frames_needed,
         })
     }
 
     /// Discard buffered state so the next call starts from a clean filter.
     ///
-    /// Call this after a capture discontinuity — WASAPI's
-    /// `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`, or a PipeWire renegotiation — where
-    /// the samples on either side of the gap are not continuous and interpolating
-    /// across them produces a click. Not wired to the discontinuity flag yet: that is
-    /// a behaviour change, and it waits on a field capture showing how often the flag
-    /// is actually set.
+    /// Call this after WASAPI reports
+    /// `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`: samples on either side of the gap are
+    /// not continuous, so filter history and any partial input chunk must be discarded.
     pub fn reset(&mut self) {
         self.remainder.clear();
         self.inner.reset();
@@ -512,19 +520,33 @@ mod tests {
         }
 
         #[test]
-        fn should_not_grow_the_output_buffer_on_a_full_ring_of_input() {
+        fn should_not_grow_staging_or_output_buffers_on_a_full_ring_packet() {
             let mut resampler = CaptureResampler::new(44100, 48000, 2).unwrap();
-            let before = resampler.output_buf.len();
+            let output_len_before = resampler.output_buf.len();
+            let staging_capacity_before = resampler.remainder.capacity();
 
-            // Exactly the design bound in one call.
+            // Leave a partial FFT block from the previous capture packet. The next
+            // packet is the entire design bound (the capture ring's sample capacity).
+            let partial = vec![0.25f32; 100];
+            assert!(
+                resampler.process_interleaved(&partial).unwrap().is_empty(),
+                "a sub-block packet should remain staged"
+            );
+            assert_eq!(resampler.remainder.len(), partial.len());
+
             let input = vec![0.25f32; MAX_INPUT_SAMPLES_PER_CALL];
             let produced = resampler.process_interleaved(&input).unwrap().len();
 
             assert!(produced > 0, "the bound-sized input must produce output");
             assert_eq!(
                 resampler.output_buf.len(),
-                before,
-                "output_buf reallocated on the capture thread"
+                output_len_before,
+                "output_buf grew on the capture thread"
+            );
+            assert_eq!(
+                resampler.remainder.capacity(),
+                staging_capacity_before,
+                "remainder grew on the capture thread"
             );
         }
     }

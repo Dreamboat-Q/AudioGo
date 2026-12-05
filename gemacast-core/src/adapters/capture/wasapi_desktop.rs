@@ -6,13 +6,11 @@ use windows::Win32::Media::Audio::PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_T
 
 pub type WasapiDesktopCapture = super::wasapi_loopback::WasapiLoopbackCapture;
 
-/// Create a desktop loopback capture handle using the modern Application Loopback API.
+/// Create a desktop loopback capture handle from the default render endpoint.
 ///
-/// Uses `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` with Gemacast's own PID
-/// as the target. This captures all system audio except Gemacast's own process tree,
-/// bypassing OEM audio processing and preventing feedback from Gemacast itself.
-///
-/// Requires Windows 10 Build 20348+. The factory falls back to CPAL on older systems.
+/// This uses classic WASAPI endpoint loopback to capture the system mix. It does not
+/// isolate Gemacast's process tree, so the render-session keepalive must remain digital
+/// silence to avoid injecting a pilot tone into the phone's audio stream.
 pub fn create_wasapi_desktop_loopback()
 -> Result<CaptureHandle<super::PlatformCaptureBackend>, GemaCastError> {
     let CaptureHandle {

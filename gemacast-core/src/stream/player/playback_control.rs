@@ -67,7 +67,7 @@ impl PlaybackControl {
         self.set_user_playing(true).await
     }
 
-    pub(crate) fn user_wants_playing(&self) -> bool {
+    pub fn user_wants_playing(&self) -> bool {
         self.user_wants_playing.load(Ordering::Acquire)
     }
 

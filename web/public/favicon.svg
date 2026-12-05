@@ -1,22 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048" width="2048" height="2048">
-  <defs>
-    <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#cc241d"/>
-      <stop offset="1" stop-color="#9d0006"/>
-    </linearGradient>
-  </defs>
-
-  <!-- Scale the mark up to make use of the transparent canvas. -->
-  <g transform="translate(5.0,-115.0) scale(1.1368)">
-    <g fill="none" stroke-linecap="round">
-      <path d="M 890,610 C 1085,840 1085,1180 890,1410" stroke="url(#red)" stroke-width="46"/>
-      <path d="M 1235,350 C 1525,720 1525,1300 1235,1655" stroke="url(#red)" stroke-width="48"/>
-    </g>
-
-    <g>
-      <rect x="356" y="1150" width="228" height="30" rx="15" fill="#9d0006"/>
-      <rect x="446" y="1082" width="48" height="82" rx="10" fill="#9d0006"/>
-      <rect x="268" y="792" width="404" height="300" rx="30" fill="url(#red)"/>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Audio-Go</title>
+  <g fill="#000000">
+    <path d="M500.05 706.365Q459.01 726.315 414.835 736.29Q370.66 746.265 323.635 746.265Q217.33 746.265 155.2 686.8425Q93.07 627.42 93.07 525.675Q93.07 422.79 156.34 363.795Q219.61 304.8 329.62 304.8Q372.085 304.8 410.9875 312.78Q449.89 320.76 484.375 336.435V424.5Q448.75 404.265 413.5525 394.29Q378.355 384.315 343.015 384.315Q277.465 384.315 241.9825 420.9375Q206.5 457.56 206.5 525.675Q206.5 593.22 240.7 629.985Q274.9 666.75 337.885 666.75Q354.985 666.75 369.6625 664.6125Q384.34 662.475 396.025 657.915V575.265H329.05V501.735H500.05Z"/>
+    <path d="M760 297.5 A214.5 214.5 0 1 1 760 726.5 A214.5 214.5 0 1 1 760 297.5 Z M760 347.5 A164.5 164.5 0 1 0 760 676.5 A164.5 164.5 0 1 0 760 347.5 Z" fill-rule="evenodd"/>
+    <rect x="677" y="450" width="34" height="124" rx="17"/>
+    <rect x="743" y="388" width="34" height="248" rx="17"/>
+    <rect x="809" y="426" width="34" height="172" rx="17"/>
   </g>
 </svg>

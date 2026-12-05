@@ -39,6 +39,6 @@ export const HELP_CONTENT: Record<string, { title: string; body: string }> = {
   },
   'connection-metrics': {
     title: 'Connection Metrics',
-    body: 'Live numbers, all in milliseconds.\n\n• Buffer — how much audio is waiting to play. This is the biggest part of your delay, and it grows on its own when the connection gets worse.\n• RTT — how long a message takes to reach the PC and come back. Shows n/a on ADB, which is normal.\n• Jitter — how unevenly the audio is arriving. This is what causes stuttering, and what pushes Buffer up.\n\nIf Buffer is high on the Auto preset, move closer to the router, switch to 5 GHz, or use a cable.',
+    body: 'The main value is a path estimate, not a calibrated measurement at your ear. It combines phone buffer residence, half the measured network round-trip time (assuming a roughly symmetric path), and the granted Android output queue. A ≥ value is only the sum of known components when network one-way delay is unavailable.\n\nOpen Latency breakdown for the phone buffer, estimated one-way network delay, Android output queue, RTT, and jitter. This estimate excludes PC capture/encoding and final DAC or Bluetooth codec latency.\n\nJitter describes how unevenly audio arrives; sustained high jitter can force the phone buffer to grow and cause stuttering. If jitter or buffer stays high, move closer to the router, switch to 5 GHz, or use a wired link.',
   },
 };

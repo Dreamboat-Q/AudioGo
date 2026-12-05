@@ -22,7 +22,7 @@ impl AudioController for ChannelAudioController {
         &self,
         device_id: DeviceId,
         generation: u64,
-        target_addr: Option<SocketAddr>,
+        target_addr: SocketAddr,
         source: Option<AudioSource>,
         bitrate: Option<i32>,
     ) -> Result<(), String> {

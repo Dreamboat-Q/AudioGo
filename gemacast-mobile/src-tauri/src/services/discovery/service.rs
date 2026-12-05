@@ -4,7 +4,7 @@
 //! transport classification and network identity logic fully testable.
 
 use crate::traits::{NetworkInfoProvider, PlatformService};
-use gemacast_core::domain::types::{ConnectionModes, DeviceId, NetworkLink};
+use gemacast_core::domain::types::{DeviceId, NetworkLink};
 
 /// Network state returned to the frontend.
 #[derive(serde::Serialize)]
@@ -12,7 +12,7 @@ use gemacast_core::domain::types::{ConnectionModes, DeviceId, NetworkLink};
 pub struct NetworkState {
     pub local_ip: String,
     pub network_id: String,
-    pub modes: ConnectionModes,
+    pub wifi_available: bool,
 }
 
 pub struct DiscoveryService<'a> {
@@ -30,10 +30,10 @@ impl<'a> DiscoveryService<'a> {
     }
 
     pub fn network_identifier(&self) -> Result<String, String> {
-        get_network_identifier(self.network)
+        get_network_identifier(self.network, self.platform)
     }
 
-    pub fn connection_status(&self) -> Result<ConnectionModes, String> {
+    pub fn connection_status(&self) -> Result<bool, String> {
         get_connection_status(self.network, self.platform)
     }
 
@@ -49,8 +49,8 @@ impl<'a> DiscoveryService<'a> {
         paired_pc_ids(self.platform)
     }
 
-    pub fn phone_link(&self, mode: &str) -> NetworkLink {
-        detect_phone_link(self.network, self.platform, mode)
+    pub fn phone_link(&self) -> NetworkLink {
+        detect_phone_link(self.network, self.platform)
     }
 }
 
@@ -59,10 +59,14 @@ fn get_local_ip(network: &dyn NetworkInfoProvider) -> Result<String, String> {
     network.get_local_ip().map(|ip| ip.to_string())
 }
 
-/// Build a network identifier string from the default interface.
+/// Build a network identifier from the default interface and Android active-network handle.
 ///
-/// Format: `"{interface_name}_{mac}_{ip}"`.
-fn get_network_identifier(network: &dyn NetworkInfoProvider) -> Result<String, String> {
+/// The handle changes when Android switches active networks, even if DHCP assigns
+/// the same local IP and the phone keeps the same Wi-Fi interface and MAC address.
+fn get_network_identifier(
+    network: &dyn NetworkInfoProvider,
+    platform: &dyn PlatformService,
+) -> Result<String, String> {
     let iface = network.get_default_interface()?;
     let mac = iface
         .mac_addr
@@ -74,74 +78,56 @@ fn get_network_identifier(network: &dyn NetworkInfoProvider) -> Result<String, S
     } else {
         "no-ip".to_string()
     };
-    Ok(format!("{}_{}_{}", iface.name, mac, ip))
+    let network_handle = platform
+        .get_transport_type()
+        .ok()
+        .and_then(|transport| transport.split('|').nth(3).map(str::to_owned))
+        .unwrap_or_else(|| "NET_UNKNOWN".to_string());
+    Ok(format!("{}_{}_{}_{}", iface.name, mac, ip, network_handle))
 }
 
 /// Tethering state reported by the Android layer, third field of the transport
-/// string (`"<transports>|<adb>|<tether>"`).
-///
-/// Present because a tethering phone's *active* network is its upstream — often
-/// cellular — so `NetworkCapabilities` reports neither WIFI nor ETHERNET, and a
-/// Wi-Fi hotspot is otherwise indistinguishable from a USB cable. Classified in
-/// Kotlin by `TetherClassifier` (a pure function with JVM tests) because the
-/// Android APIs that would answer directly are all `@SystemApi`.
+/// The Android active network may be the hotspot host's upstream (often cellular),
+/// so the Wi-Fi hotspot itself is detected from its SoftAP interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TetherState {
+pub enum WifiHotspotState {
     Hotspot,
-    UsbTether,
     None,
 }
 
 /// Parse the tether field out of a transport string. Absent field → `None`, so
 /// an older Kotlin layer that does not send it still behaves as before.
-impl TetherState {
+impl WifiHotspotState {
     pub fn from_transport(transport: &str) -> Self {
         match transport.split('|').nth(2).unwrap_or("") {
             "HOTSPOT" => Self::Hotspot,
-            "USB_TETHER" => Self::UsbTether,
             _ => Self::None,
         }
     }
 }
 
-/// Determine which connection modes are available.
-///
-/// Checks the platform transport type (Android JNI) and enriches
-/// with local network interface information.
+/// Determine whether a wireless Wi-Fi/LAN path is available.
 fn get_connection_status(
     network: &dyn NetworkInfoProvider,
     platform: &dyn PlatformService,
-) -> Result<ConnectionModes, String> {
-    let mut modes = gemacast_core::domain::types::get_available_connection_modes();
+) -> Result<bool, String> {
+    let mut wifi_available = false;
 
     // Platform-specific transport detection (Android JNI)
     if let Ok(transport_str) = platform.get_transport_type() {
-        modes.wifi = false;
-        modes.usb = false;
-
-        let parts: Vec<&str> = transport_str.split('|').collect();
-        let network_type = parts.first().unwrap_or(&"");
-        let adb_status = parts.get(1).unwrap_or(&"");
-
-        if *adb_status == "ADB_OFF" {
-            modes.adb = false;
-        }
-
+        wifi_available = false;
+        // Wi-Fi/LAN is the only supported phone-to-PC transport.
+        let network_type = transport_str.split('|').next().unwrap_or("");
         for transport in network_type.split(',') {
             if transport == "WIFI" || transport.starts_with("WIFI:") {
-                modes.wifi = true;
-            } else if transport == "ETHERNET" {
-                modes.usb = true;
+                wifi_available = true;
             }
         }
 
-        // A hotspot is an IP-routable radio link, i.e. Wi-Fi mode. Without this
-        // the Wi-Fi button stayed disabled and USB was the only option, which
-        // forced the cable jitter profile onto a radio link.
-        match TetherState::from_transport(&transport_str) {
-            TetherState::Hotspot => modes.wifi = true,
-            TetherState::UsbTether => modes.usb = true,
-            TetherState::None => {}
+        // A phone-hosted Wi-Fi hotspot is also a supported wireless LAN path.
+        match WifiHotspotState::from_transport(&transport_str) {
+            WifiHotspotState::Hotspot => wifi_available = true,
+            WifiHotspotState::None => {}
         }
     }
 
@@ -149,14 +135,11 @@ fn get_connection_status(
     let interfaces = network.get_interfaces();
     for iface in interfaces {
         if iface.is_wifi && !iface.ipv4.is_empty() {
-            modes.wifi = true;
-        }
-        if iface.is_usb && !iface.ipv4.is_empty() {
-            modes.usb = true;
+            wifi_available = true;
         }
     }
 
-    Ok(modes)
+    Ok(wifi_available)
 }
 
 /// Get a combined network state snapshot.
@@ -169,18 +152,14 @@ fn get_network_state(
         .map(|ip| ip.to_string())
         .unwrap_or_else(|_| "127.0.0.1".to_string());
 
-    let network_id = get_network_identifier(network).unwrap_or_else(|_| local_ip.clone());
+    let network_id = get_network_identifier(network, platform).unwrap_or_else(|_| local_ip.clone());
 
-    let modes = get_connection_status(network, platform).unwrap_or(ConnectionModes {
-        wifi: true,
-        usb: false,
-        adb: false,
-    });
+    let wifi_available = get_connection_status(network, platform).unwrap_or(true);
 
     Ok(NetworkState {
         local_ip,
         network_id,
-        modes,
+        wifi_available,
     })
 }
 
@@ -196,35 +175,20 @@ fn paired_pc_ids(platform: &dyn PlatformService) -> Result<Vec<DeviceId>, String
 
 /// Detect the phone's network link type from platform transport info.
 ///
-/// Combines the user-selected connection mode with the Android JNI transport
-/// string (e.g., `"WIFI:5180|ADB_ON"`) to determine the best description
-/// of the phone's network link quality.
+/// Uses the Android Wi-Fi frequency and SoftAP interface to describe the phone's
+/// wireless LAN link quality.
 fn detect_phone_link(
     network: &dyn NetworkInfoProvider,
     platform: &dyn PlatformService,
-    mode: &str, // "wifi", "usb", "adb"
 ) -> NetworkLink {
     let transport_str = platform.get_transport_type().unwrap_or_default();
     tracing::info!(
-        mode,
         transport = %transport_str,
         "Detecting phone network link"
     );
 
-    // 1. ADB mode → Always ADB
-    if mode == "adb" {
-        tracing::info!(link = ?NetworkLink::Adb, "Phone link detected (ADB mode)");
-        return NetworkLink::Adb;
-    }
-
-    // 2. USB mode → Always USB Tether
-    if mode == "usb" {
-        tracing::info!(link = ?NetworkLink::UsbTether, "Phone link detected (USB mode)");
-        return NetworkLink::UsbTether;
-    }
-
-    // 3. WIFI mode → Only look for WiFi transports from Android JNI
-    if mode == "wifi" && !transport_str.is_empty() {
+    // Wi-Fi/LAN is the only supported phone-to-PC connection mode.
+    if !transport_str.is_empty() {
         // A hotspot answers before the STA frequency is read, because those two
         // radios are not the same link. In Wi-Fi+hotspot concurrent mode
         // `WifiInfo.getFrequency()` reports the *upstream* channel this phone is
@@ -237,7 +201,7 @@ fn detect_phone_link(
         // its rule 3 returns `Wifi5Ghz` when the other side is `WifiUnknown`.
         // Asserting `Wifi2_4Ghz` here would instead hit rule 2 and let a guess
         // override that measurement, costing latency on a clean 5 GHz hotspot.
-        if TetherState::from_transport(&transport_str) == TetherState::Hotspot {
+        if WifiHotspotState::from_transport(&transport_str) == WifiHotspotState::Hotspot {
             tracing::info!(
                 link = ?NetworkLink::WifiUnknown,
                 "Phone link detected (Wi-Fi hotspot; band is measured by the PC side)"
@@ -282,13 +246,9 @@ fn detect_phone_link(
         }
     }
 
-    // 4. Fallback: check interfaces for WiFi/USB
+    // Fallback: check Wi-Fi interfaces only.
     let interfaces = network.get_interfaces();
     for iface in interfaces {
-        if iface.is_usb && !iface.ipv4.is_empty() {
-            tracing::info!(link = ?NetworkLink::UsbTether, iface = %iface.name, "Phone link detected (interface)");
-            return NetworkLink::UsbTether;
-        }
         if iface.is_wifi && !iface.ipv4.is_empty() {
             tracing::info!(link = ?NetworkLink::WifiUnknown, iface = %iface.name, "Phone link detected (interface)");
             return NetworkLink::WifiUnknown;
@@ -313,11 +273,11 @@ mod tests {
             ipv4: vec!["192.168.1.100".parse().unwrap()],
             ipv6: vec![],
             is_wifi: true,
-            is_usb: false,
         });
 
-        let result = get_network_identifier(&network).unwrap();
-        assert_eq!(result, "wlan0_AA:BB:CC:DD:EE:FF_192.168.1.100");
+        let platform = MockPlatformService::new().with_transport_type("WIFI:5180||NONE|NET:1001");
+        let result = get_network_identifier(&network, &platform).unwrap();
+        assert_eq!(result, "wlan0_AA:BB:CC:DD:EE:FF_192.168.1.100_NET:1001");
     }
 
     #[test]
@@ -328,22 +288,42 @@ mod tests {
             ipv4: vec!["10.0.0.1".parse().unwrap()],
             ipv6: vec![],
             is_wifi: false,
-            is_usb: false,
         });
 
-        let result = get_network_identifier(&network).unwrap();
+        let platform = MockPlatformService::new();
+        let result = get_network_identifier(&network, &platform).unwrap();
         assert!(result.contains("00:00:00:00:00:00"));
+        assert!(result.ends_with("NET_UNKNOWN"));
+    }
+
+    #[test]
+    fn network_identifier_changes_when_android_active_network_changes_with_the_same_ip() {
+        let network = MockNetworkInfoProvider::new().with_default_interface(InterfaceInfo {
+            name: "wlan0".to_string(),
+            mac_addr: Some("AA:BB:CC:DD:EE:FF".to_string()),
+            ipv4: vec!["192.168.1.100".parse().unwrap()],
+            ipv6: vec![],
+            is_wifi: true,
+        });
+        let first_network =
+            MockPlatformService::new().with_transport_type("WIFI:5180||NONE|NET:1001");
+        let second_network =
+            MockPlatformService::new().with_transport_type("WIFI:5180||NONE|NET:1002");
+
+        assert_ne!(
+            get_network_identifier(&network, &first_network).unwrap(),
+            get_network_identifier(&network, &second_network).unwrap(),
+            "An Android active-network switch must trigger discovery rebinding even when IP/MAC stay unchanged"
+        );
     }
 
     #[test]
     fn get_connection_status_parses_wifi_transport() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI|ADB_ON");
+        let platform = MockPlatformService::new().with_transport_type("WIFI|||NET:1");
 
-        let modes = get_connection_status(&network, &platform).unwrap();
-        assert!(modes.wifi);
-        assert!(!modes.usb);
-        assert!(modes.adb);
+        let wifi_available = get_connection_status(&network, &platform).unwrap();
+        assert!(wifi_available);
     }
 
     #[test]
@@ -373,23 +353,21 @@ mod tests {
     }
 
     #[test]
-    fn get_connection_status_parses_adb_off() {
+    fn get_connection_status_recognises_wifi_transport() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI|ADB_OFF");
+        let platform = MockPlatformService::new().with_transport_type("WIFI||");
 
-        let modes = get_connection_status(&network, &platform).unwrap();
-        assert!(modes.wifi);
-        assert!(!modes.adb);
+        let wifi_available = get_connection_status(&network, &platform).unwrap();
+        assert!(wifi_available);
     }
 
     #[test]
-    fn get_connection_status_detects_ethernet_as_usb() {
+    fn get_connection_status_does_not_accept_ethernet_as_phone_transport() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("ETHERNET|ADB_ON");
+        let platform = MockPlatformService::new().with_transport_type("ETHERNET||");
 
-        let modes = get_connection_status(&network, &platform).unwrap();
-        assert!(!modes.wifi);
-        assert!(modes.usb);
+        let wifi_available = get_connection_status(&network, &platform).unwrap();
+        assert!(!wifi_available);
     }
 
     #[test]
@@ -400,76 +378,58 @@ mod tests {
             ipv4: vec!["192.168.1.100".parse().unwrap()],
             ipv6: vec![],
             is_wifi: true,
-            is_usb: false,
         }]);
         let platform = MockPlatformService::new(); // get_transport_type returns Err
 
-        let modes = get_connection_status(&network, &platform).unwrap();
-        assert!(modes.wifi);
+        let wifi_available = get_connection_status(&network, &platform).unwrap();
+        assert!(wifi_available);
     }
 
     #[test]
     fn get_connection_status_parses_combined_transports() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI,ETHERNET|ADB_ON");
+        let platform = MockPlatformService::new().with_transport_type("WIFI,ETHERNET||");
 
-        let modes = get_connection_status(&network, &platform).unwrap();
-        assert!(modes.wifi);
-        assert!(modes.usb);
-        assert!(modes.adb);
+        let wifi_available = get_connection_status(&network, &platform).unwrap();
+        assert!(wifi_available);
     }
 
     #[test]
     fn get_connection_status_handles_wifi_with_frequency() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI:5180|ADB_OFF");
+        let platform = MockPlatformService::new().with_transport_type("WIFI:5180||");
 
-        let modes = get_connection_status(&network, &platform).unwrap();
-        assert!(modes.wifi, "WIFI:5180 should still enable wifi mode");
-        assert!(!modes.adb);
+        let wifi_available = get_connection_status(&network, &platform).unwrap();
+        assert!(wifi_available, "WIFI:5180 should still enable Wi-Fi/LAN");
     }
 
     // ---------------------------------------------------------------
-    // Hotspot vs USB tether
+    // Wi-Fi hotspot classification
     // ---------------------------------------------------------------
 
     #[test]
-    fn parse_tether_state_reads_the_third_field() {
+    fn parse_wifi_hotspot_state_reads_the_hotspot_field() {
         assert_eq!(
-            TetherState::from_transport("NONE|ADB_OFF|HOTSPOT"),
-            TetherState::Hotspot
+            WifiHotspotState::from_transport("NONE||HOTSPOT|NET:1"),
+            WifiHotspotState::Hotspot
         );
         assert_eq!(
-            TetherState::from_transport("WIFI:5180|ADB_ON|USB_TETHER"),
-            TetherState::UsbTether
+            WifiHotspotState::from_transport("WIFI||"),
+            WifiHotspotState::None
         );
-        assert_eq!(
-            TetherState::from_transport("WIFI|ADB_ON"),
-            TetherState::None
-        );
-        assert_eq!(TetherState::from_transport(""), TetherState::None);
+        assert_eq!(WifiHotspotState::from_transport(""), WifiHotspotState::None);
     }
 
     #[test]
-    fn a_hotspot_enables_wifi_mode_rather_than_usb() {
-        // The reported bug. A tethering phone's active network is its cellular
+    fn a_hotspot_enables_wifi_mode() {
+        // The reported bug. A phone's hotspot upstream network is its cellular
         // upstream, so neither WIFI nor ETHERNET is reported and `wifi` used to
-        // stay false — leaving USB as the only selectable mode for a radio link.
+        // remain false because Wi-Fi/LAN is the only supported connection.
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("NONE|ADB_OFF|HOTSPOT");
+        let platform = MockPlatformService::new().with_transport_type("NONE||HOTSPOT");
 
-        let modes = get_connection_status(&network, &platform).unwrap();
-        assert!(modes.wifi, "A Wi-Fi hotspot must enable Wi-Fi mode");
-        assert!(!modes.usb, "A Wi-Fi hotspot is not a cable");
-    }
-
-    #[test]
-    fn a_usb_tether_still_enables_usb_mode() {
-        let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("NONE|ADB_OFF|USB_TETHER");
-
-        let modes = get_connection_status(&network, &platform).unwrap();
-        assert!(modes.usb, "A USB tether must enable USB mode");
+        let wifi_available = get_connection_status(&network, &platform).unwrap();
+        assert!(wifi_available, "A Wi-Fi hotspot must enable Wi-Fi/LAN");
     }
 
     #[test]
@@ -478,9 +438,9 @@ mod tests {
         // *upstream* link, not the AP the PC is attached to. Claiming a band here
         // would beat the PC's real channel measurement in `effective_link`.
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI:5180|ADB_OFF|HOTSPOT");
+        let platform = MockPlatformService::new().with_transport_type("WIFI:5180||HOTSPOT");
 
-        let link = detect_phone_link(&network, &platform, "wifi");
+        let link = detect_phone_link(&network, &platform);
         assert_eq!(
             link,
             NetworkLink::WifiUnknown,
@@ -493,9 +453,9 @@ mod tests {
         // The guard must be scoped to hotspots only: an ordinary Wi-Fi client
         // still gets its band from the JNI frequency.
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI:5180|ADB_OFF");
+        let platform = MockPlatformService::new().with_transport_type("WIFI:5180||");
 
-        let link = detect_phone_link(&network, &platform, "wifi");
+        let link = detect_phone_link(&network, &platform);
         assert_eq!(link, NetworkLink::Wifi5Ghz);
     }
 
@@ -531,29 +491,29 @@ mod tests {
     // ---------------------------------------------------------------
 
     #[test]
-    fn detect_phone_link_adb_mode_returns_adb() {
+    fn detect_phone_link_uses_wifi_transport() {
         let network = MockNetworkInfoProvider::new();
         let platform = MockPlatformService::new();
 
-        let link = detect_phone_link(&network, &platform, "adb");
-        assert_eq!(link, NetworkLink::Adb);
+        let link = detect_phone_link(&network, &platform);
+        assert_eq!(link, NetworkLink::Unknown);
     }
 
     #[test]
     fn detect_phone_link_wifi_5ghz_frequency() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI:5180|ADB_OFF");
+        let platform = MockPlatformService::new().with_transport_type("WIFI:5180||");
 
-        let link = detect_phone_link(&network, &platform, "wifi");
+        let link = detect_phone_link(&network, &platform);
         assert_eq!(link, NetworkLink::Wifi5Ghz);
     }
 
     #[test]
     fn detect_phone_link_wifi_2_4ghz_frequency() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI:2412|ADB_OFF");
+        let platform = MockPlatformService::new().with_transport_type("WIFI:2412||");
 
-        let link = detect_phone_link(&network, &platform, "wifi");
+        let link = detect_phone_link(&network, &platform);
         assert_eq!(link, NetworkLink::Wifi2_4Ghz);
     }
 
@@ -561,37 +521,37 @@ mod tests {
     fn detect_phone_link_wifi_6ghz_treated_as_5ghz() {
         let network = MockNetworkInfoProvider::new();
         // 6 GHz channel, e.g., 5955 MHz
-        let platform = MockPlatformService::new().with_transport_type("WIFI:5955|ADB_OFF");
+        let platform = MockPlatformService::new().with_transport_type("WIFI:5955||");
 
-        let link = detect_phone_link(&network, &platform, "wifi");
+        let link = detect_phone_link(&network, &platform);
         assert_eq!(link, NetworkLink::Wifi5Ghz);
     }
 
     #[test]
     fn detect_phone_link_wifi_no_frequency() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("WIFI|ADB_OFF");
+        let platform = MockPlatformService::new().with_transport_type("WIFI||");
 
-        let link = detect_phone_link(&network, &platform, "wifi");
+        let link = detect_phone_link(&network, &platform);
         assert_eq!(link, NetworkLink::WifiUnknown);
     }
 
     #[test]
-    fn detect_phone_link_ethernet_transport_is_usb_tether() {
+    fn detect_phone_link_does_not_classify_ethernet_as_a_phone_transport() {
         let network = MockNetworkInfoProvider::new();
-        let platform = MockPlatformService::new().with_transport_type("ETHERNET|ADB_ON");
+        let platform = MockPlatformService::new().with_transport_type("ETHERNET||");
 
-        let link = detect_phone_link(&network, &platform, "usb");
-        assert_eq!(link, NetworkLink::UsbTether);
+        let link = detect_phone_link(&network, &platform);
+        assert_eq!(link, NetworkLink::Unknown);
     }
 
     #[test]
-    fn detect_phone_link_usb_mode_without_transport() {
+    fn detect_phone_link_ignores_non_wifi_transport() {
         let network = MockNetworkInfoProvider::new();
         let platform = MockPlatformService::new(); // get_transport_type returns Err
 
-        let link = detect_phone_link(&network, &platform, "usb");
-        assert_eq!(link, NetworkLink::UsbTether);
+        let link = detect_phone_link(&network, &platform);
+        assert_eq!(link, NetworkLink::Unknown);
     }
 
     #[test]
@@ -602,11 +562,10 @@ mod tests {
             ipv4: vec!["192.168.1.100".parse().unwrap()],
             ipv6: vec![],
             is_wifi: true,
-            is_usb: false,
         }]);
         let platform = MockPlatformService::new(); // get_transport_type returns Err
 
-        let link = detect_phone_link(&network, &platform, "wifi");
+        let link = detect_phone_link(&network, &platform);
         assert_eq!(link, NetworkLink::WifiUnknown);
     }
 
@@ -615,7 +574,7 @@ mod tests {
         let network = MockNetworkInfoProvider::new();
         let platform = MockPlatformService::new(); // get_transport_type returns Err
 
-        let link = detect_phone_link(&network, &platform, "wifi");
+        let link = detect_phone_link(&network, &platform);
         assert_eq!(link, NetworkLink::Unknown);
     }
 }

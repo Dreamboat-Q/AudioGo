@@ -6,7 +6,7 @@ import {
   makeDiscoveredStreamer,
 } from '../__tests__/setup';
 import { useAppStore } from '../stores/app-store';
-import { Status, ConnectionMode } from '../core/types';
+import { Status } from '../core/types';
 import { discoveryController } from './discovery-controller';
 
 const startListening = discoveryController.start.bind(discoveryController);
@@ -23,19 +23,18 @@ beforeEach(() => {
 
 describe('startListening', () => {
   it('transitions to Listening on success', async () => {
-    const result = await startListening(ConnectionMode.Wifi);
+    const result = await startListening();
     expect(result.ok).toBe(true);
     expect(useAppStore.getState().status).toBe(Status.Listening);
     expect(useAppStore.getState().isLoading).toBe(false);
   });
 
-  it('invokes start_listening_for_streamers with deviceId and mode', async () => {
-    await startListening(ConnectionMode.Wifi);
+  it('invokes start_listening_for_streamers with only the device id', async () => {
+    await startListening();
     const call = invokeCalls.find((c) => c.cmd === 'start_listening_for_streamers');
     expect(call).toBeTruthy();
     const args = call?.args as Record<string, unknown>;
     expect(args.deviceId).toBe('test-device-id');
-    expect(args.mode).toBe('wifi');
   });
 
   it('returns err on IPC failure and stores error', async () => {
@@ -44,7 +43,7 @@ describe('startListening', () => {
         throw new Error('bind failed');
       },
     });
-    const result = await startListening(ConnectionMode.Wifi);
+    const result = await startListening();
     expect(result.ok).toBe(false);
     expect(useAppStore.getState().error).not.toBeNull();
   });
@@ -95,7 +94,6 @@ describe('refreshStreamers', () => {
     const startCall = invokeCalls.find((c) => c.cmd === 'start_listening_for_streamers');
     const args = startCall?.args as Record<string, unknown>;
     expect(args.deviceId).toBe('test-device-id');
-    expect(args.mode).toBe('wifi');
   });
 
   it('moves an idle session to Listening', async () => {

@@ -6,7 +6,7 @@ import {
   makeDiscoveredStreamer,
 } from '../__tests__/setup';
 import { useAppStore } from '../stores/app-store';
-import { ConnectionMode, Status } from '../core/types';
+import { Status } from '../core/types';
 import {
   connectionController,
   getPairingDecisionWarning,
@@ -38,6 +38,7 @@ beforeEach(() => {
     change_audio_source: undefined,
     start_link_recovery: undefined,
     stop_link_recovery: undefined,
+    apply_playback_settings: undefined,
   });
   useAppStore.getState().init(makeDeviceInfo());
   useAppStore.getState().setStatus(Status.Listening);
@@ -69,17 +70,57 @@ describe('connectToStreamer', () => {
     expect(useAppStore.getState().isLoading).toBe(false);
   });
 
-  it('invokes connect_to_streamer with correct IP', async () => {
+  it('invokes connect_to_streamer with the LAN address without a mode selector', async () => {
     await connectToStreamer(makeDiscoveredStreamer({ addr: '10.0.0.1:9000' }));
     const call = invokeCalls.find((c) => c.cmd === 'connect_to_streamer');
     expect(call).toBeTruthy();
     expect((call?.args as Record<string, unknown>).ip).toBe('10.0.0.1');
+    expect((call?.args as Record<string, unknown>).mode).toBeUndefined();
+  });
+
+  it('restores persisted gain and PC-volume matching after every connection', async () => {
+    useAppStore.getState().updateSettings({ gainDb: -6, matchPcVolume: true });
+
+    const result = await connectToStreamer(makeDiscoveredStreamer());
+
+    expect(result.ok).toBe(true);
+    const call = invokeCalls.find((c) => c.cmd === 'apply_playback_settings');
+    expect(call?.args).toEqual({ gainDb: -6, matchPcVolume: true });
+    const connectIndex = invokeCalls.findIndex((c) => c.cmd === 'connect_to_streamer');
+    const settingsIndex = invokeCalls.findIndex((c) => c.cmd === 'apply_playback_settings');
+    expect(settingsIndex).toBeGreaterThanOrEqual(0);
+    expect(settingsIndex).toBeLessThan(connectIndex);
+  });
+
+  it('restores unity gain and matching-off after settings changed while disconnected', async () => {
+    useAppStore.getState().updateSettings({ gainDb: 0, matchPcVolume: false });
+
+    const result = await connectToStreamer(makeDiscoveredStreamer());
+
+    expect(result.ok).toBe(true);
+    const call = invokeCalls.find((c) => c.cmd === 'apply_playback_settings');
+    expect(call?.args).toEqual({ gainDb: 0, matchPcVolume: false });
   });
 
   it('saves lastConnectedStreamer on connect', async () => {
     const streamer = makeDiscoveredStreamer();
     await connectToStreamer(streamer);
     expect(useAppStore.getState().lastConnectedStreamer?.deviceId).toBe(streamer.deviceId);
+  });
+
+  it('does not start playback when persisted volume settings cannot be restored', async () => {
+    setupInvokeMock({
+      apply_playback_settings: () => {
+        throw new Error('volume state unavailable');
+      },
+    });
+
+    const result = await connectToStreamer(makeDiscoveredStreamer());
+
+    expect(result.ok).toBe(false);
+    expect(invokeCalls.find((c) => c.cmd === 'apply_playback_settings')).toBeDefined();
+    expect(invokeCalls.find((c) => c.cmd === 'connect_to_streamer')).toBeUndefined();
+    expect(useAppStore.getState().status).toBe(Status.Listening);
   });
 
   it('returns err and reverts to Listening on IPC failure', async () => {
@@ -249,7 +290,6 @@ describe('disconnect', () => {
     useAppStore.getState().patch({
       connectedStreamer: null,
       lastConnectedStreamer: streamer,
-      lastConnectedMode: ConnectionMode.Wifi,
       status: Status.Listening,
       isSuspended: false,
     });
@@ -261,11 +301,11 @@ describe('disconnect', () => {
 });
 
 describe('reconnectOnAppOpen', () => {
-  const ALL_MODES = { wifi: true, usb: true, adb: true };
+  const WIFI_AVAILABLE = true;
 
-  function mockBridge(modes: { wifi: boolean; usb: boolean; adb: boolean }) {
+  function mockBridge(wifiAvailable: boolean) {
     setupInvokeMock({
-      get_connection_status: modes,
+      get_connection_status: wifiAvailable,
       connect_to_streamer: undefined,
       disconnect_from_streamer: undefined,
       establish_websocket: undefined,
@@ -283,7 +323,7 @@ describe('reconnectOnAppOpen', () => {
   }
 
   it('does nothing when no PC has ever been connected', async () => {
-    mockBridge(ALL_MODES);
+    mockBridge(WIFI_AVAILABLE);
     useAppStore.getState().setDiscoveredStreamers([makeDiscoveredStreamer({ deviceId: 'pc-1' })]);
 
     await reconnectOnAppOpen();
@@ -294,51 +334,36 @@ describe('reconnectOnAppOpen', () => {
 
   it('reconnects to the saved PC after an explicit disconnect and reopen', async () => {
     const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
-    mockBridge(ALL_MODES);
+    mockBridge(WIFI_AVAILABLE);
     await connectThenDisconnect(streamer);
     expect(useAppStore.getState().lastConnectedStreamer).toBeNull();
 
-    mockBridge(ALL_MODES);
+    mockBridge(WIFI_AVAILABLE);
     await reconnectOnAppOpen();
 
     expect(useAppStore.getState().status).toBe(Status.Connected);
     expect(useAppStore.getState().connectedStreamer?.deviceId).toBe('pc-1');
   });
 
-  it('does not reconnect when the saved mode is unavailable', async () => {
+  it('does not reconnect when Wi-Fi/LAN is unavailable', async () => {
     const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
-    mockBridge(ALL_MODES);
+    mockBridge(WIFI_AVAILABLE);
     await connectThenDisconnect(streamer);
 
-    mockBridge({ wifi: false, usb: true, adb: true });
+    mockBridge(false);
     await reconnectOnAppOpen();
 
     expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
     expect(useAppStore.getState().status).toBe(Status.Listening);
   });
 
-  it('switches to the saved mode instead of connecting on the wrong one', async () => {
-    const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
-    mockBridge(ALL_MODES);
-    useAppStore.getState().updateSettings({ mode: ConnectionMode.Adb });
-    await connectThenDisconnect(streamer);
-    useAppStore.getState().updateSettings({ mode: ConnectionMode.Wifi });
-
-    mockBridge(ALL_MODES);
-    await reconnectOnAppOpen();
-
-    expect(useAppStore.getState().settings.mode).toBe(ConnectionMode.Adb);
-    expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
-    expect(useAppStore.getState().lastConnectedStreamer?.deviceId).toBe('pc-1');
-  });
-
   it('does nothing when the toggle is off', async () => {
     const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
-    mockBridge(ALL_MODES);
+    mockBridge(WIFI_AVAILABLE);
     await connectThenDisconnect(streamer);
     useAppStore.getState().updateSettings({ autoReconnect: false });
 
-    mockBridge(ALL_MODES);
+    mockBridge(WIFI_AVAILABLE);
     await reconnectOnAppOpen();
 
     expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
@@ -347,11 +372,11 @@ describe('reconnectOnAppOpen', () => {
 
   it('does nothing while a session is live', async () => {
     const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
-    mockBridge(ALL_MODES);
+    mockBridge(WIFI_AVAILABLE);
     useAppStore.getState().setDiscoveredStreamers([streamer]);
     await connectToStreamer(streamer);
 
-    mockBridge(ALL_MODES);
+    mockBridge(WIFI_AVAILABLE);
     await reconnectOnAppOpen();
 
     expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);

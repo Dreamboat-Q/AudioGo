@@ -1,4 +1,4 @@
-# Contributing to Gemacast
+# Contributing to Audio-Go
 
 [Architecture](ARCHITECTURE.md) · [Repository rules](CLAUDE.md) ·
 [Website](web/README.md) · [Container checks](docker/README.md)
@@ -23,8 +23,8 @@ Frontend commands are defined in each application's `package.json`.
 ## Setup
 
 ```bash
-git clone https://github.com/apirJS/gemacast.git
-cd gemacast
+git clone https://github.com/Dreamboat-Q/Audio-Go.git
+cd Audio-Go
 ```
 
 Install dependencies for the frontend being developed:
@@ -34,26 +34,15 @@ Install dependencies for the frontend being developed:
 | `gemacast-mobile/` | `bun install --frozen-lockfile` |
 | `web/` | `bun install --frozen-lockfile` |
 
-### Desktop dependencies
+### Windows desktop dependencies
 
-| Host | Requirements |
-| --- | --- |
-| Windows | MSVC C++ build tools, Windows SDK, Clang, CMake; WebView2 for the Tauri desktop UI |
-| macOS | Xcode command-line tools and CMake; ScreenCaptureKit uses a Swift bridge |
-| Linux | PipeWire, WirePlumber, ALSA, GTK3, AppIndicator, WebKit2GTK, and their development packages |
+Windows builds require MSVC C++ build tools, the Windows SDK, Clang, CMake, and WebView2 for the Tauri desktop UI.
 
-Ubuntu 22.04's PipeWire headers are too old for the current Rust bindings.
-CI builds PipeWire 1.2.7 and WirePlumber 0.5.15 from source. Use the
-[CI setup](.github/workflows/ci.yml) or [Linux container](docker/README.md).
-Linux workspace checks also require the Tauri libraries listed in that workflow.
-
-The [PC build script](gemacast-pc/build.rs) downloads ADB using `curl` and
-extracts it with `tar` on Windows or `unzip` for the usual Linux/macOS archives.
-The Linux ARM64 archive uses `tar`. Uncached builds require network access.
+The Windows desktop build does not bundle ADB or any phone-connection helper runtime. Phone-to-PC audio runs over Wi-Fi/LAN only.
 
 ### Android SDK
 
-Install the Android packages listed above and `platform-tools`. Configure:
+Install the Android packages listed above. Configure:
 
 | Variable | Value |
 | --- | --- |
@@ -61,16 +50,17 @@ Install the Android packages listed above and `platform-tools`. Configure:
 | `ANDROID_HOME` | Android SDK directory |
 | `NDK_HOME`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT` | SDK directory followed by `ndk/25.2.9519653` |
 
-Add SDK `platform-tools` to `PATH` and accept the SDK licenses. From the
-repository root:
+Accept the SDK licenses. Android builds target ARM64 and do not require a
+phone connected by USB. From the repository root:
 
 ```bash
 cargo install cargo-ndk
-rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android
 ```
 
-ARM64-only builds require only `aarch64-linux-android`. A connected phone must
-have USB debugging enabled and appear as `device` in `adb devices`.
+Android builds target ARM64 (`aarch64-linux-android`). The APK can be built
+without a phone attached. Real-device playback acceptance is a separate,
+coordinated Windows + Android step after non-microphone work.
 
 ## Build
 
@@ -86,7 +76,7 @@ have USB debugging enabled and appear as `device` in `adb devices`.
 | Website development | `web/` | `bun run dev` |
 | Website production build | `web/` | `bun run build` |
 
-PC release output is `target/release/gemacast-pc` (`.exe` on Windows).
+PC release output is `target/release/gemacast-pc.exe`.
 APK output is under `gemacast-mobile/src-tauri/gen/android/app/build/outputs/apk/`.
 The mobile Vite server alone provides no native audio or Tauri services.
 The tracked Android project contains hand-written Kotlin; retain it when building.
@@ -104,8 +94,7 @@ cargo test --workspace
 ```
 
 Use `cargo test -p gemacast-core <test-filter>` for a filtered core test run.
-Linux workspace tests require running PipeWire and WirePlumber services.
-Host workspace checks compile the mobile crate's non-Android target.
+Windows workspace checks compile the desktop app and the mobile crate's Windows host target.
 
 ### Mobile frontend
 
@@ -161,8 +150,7 @@ minification. JNI changes require a release APK check. Shell scripts and
 Website checks are listed in [web/README.md](web/README.md). The main CI
 frontend job checks the mobile frontend only.
 
-Linux and Android container commands are in [docker/README.md](docker/README.md).
-Windows and macOS checks run on native CI hosts.
+Android container commands are in [docker/README.md](docker/README.md). Windows checks run on a native Windows CI host.
 
 ## Diagnostics
 
@@ -180,23 +168,21 @@ cargo run -p gemacast-pc
 ```
 
 PC and Android release builds compile out Rust tracing. Android diagnostics
-require a debug APK and `adb logcat`.
+require a debug APK and Android Studio Logcat.
 
 PC panic reports overwrite `crash.log` in the configuration directory:
 
 | OS | Directory |
 | --- | --- |
 | Windows | `%APPDATA%/gemacast/` |
-| Linux | `$XDG_CONFIG_HOME/gemacast/`, defaulting to `~/.config/gemacast/` |
-| macOS | `~/Library/Application Support/gemacast/` |
 
 ## Reporting bugs
 
-Include these fields in an [issue](https://github.com/apirJS/gemacast/issues):
+Include these fields in an [issue](https://github.com/Dreamboat-Q/Audio-Go/issues):
 
-- PC and Android app versions or source commit.
+- Windows and Android app versions or source commit.
 - PC OS and audio device; phone model and Android version.
-- Connection mode, capture source, codec/bitrate, buffer preset, and screen state.
+- Wi-Fi/LAN topology, capture source, codec/bitrate, buffer preset, and screen state.
 - Reproduction steps, expected result, actual result, and relevant logs.
 
 Audio measurements also need the measurement method and affected transport.

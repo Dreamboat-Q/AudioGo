@@ -17,7 +17,6 @@ use super::heartbeat::KeepaliveHeartbeat;
 use super::packet_receiver::PacketReceiver;
 use super::playback_control::{PlaybackCommand, PlaybackControl};
 use super::playback_worker::PlaybackWorker;
-use super::session::AudioSessionCredentials;
 use super::stream::PlaybackStream;
 
 const PACKET_CHANNEL_CAPACITY: usize = 1024;
@@ -90,6 +89,7 @@ impl AudioStreamPlayer {
                 latency_metric.clone(),
                 jitter_metric.clone(),
                 _exclusive_mode,
+                _stream_error_tx.clone(),
             ) {
                 Ok((stream, granted)) => (packet_producer, stream, granted),
                 Err(oboe_err) => {
@@ -106,6 +106,7 @@ impl AudioStreamPlayer {
                         volume,
                         latency_metric.clone(),
                         jitter_metric.clone(),
+                        _stream_error_tx,
                     )?;
                     (fb_producer, stream, false)
                 }
@@ -137,21 +138,14 @@ impl AudioStreamPlayer {
         latency_tx: Option<mpsc::Sender<(f32, f32, f32)>>,
         rtt_tx: Option<mpsc::Sender<f32>>,
         target_ip: Option<std::net::IpAddr>,
-        mode: crate::domain::types::ConnectionMode,
-        credentials: AudioSessionCredentials,
     ) -> Result<(), GemaCastError> {
-        let (transport, heartbeat_socket) = super::transport::AudioTransportFactory::create(
-            mode,
-            target_ip,
-            &credentials.device_id,
-            credentials.session_token.as_deref(),
-            credentials.session_generation,
-        )?;
+        let (transport, heartbeat_socket) =
+            super::transport::AudioTransportFactory::create_udp(target_ip)?;
         let heartbeat_active = Arc::new(AtomicBool::new(true));
         let streamer_port = Arc::new(AtomicU16::new(Ports::AUDIO_UDP));
 
         let heartbeat_thread = match (target_ip, heartbeat_socket) {
-            (Some(target), Some(hb_socket)) => Some(
+            (Some(target), hb_socket) => Some(
                 KeepaliveHeartbeat::new(
                     target,
                     streamer_port.clone(),
@@ -244,6 +238,11 @@ impl AudioStreamPlayer {
         }
 
         Ok(())
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn output_buffer_ms(&self) -> Option<f32> {
+        PlaybackOutput::output_buffer_ms(&self.playback_stream)
     }
 
     pub fn activate_playback_stream(&mut self) -> Result<(), GemaCastError> {

@@ -152,6 +152,7 @@ impl PacketReceiver {
                 };
 
                 let seq_num = packet.seq_num;
+                diagnostics.sequence_received(seq_num);
                 let is_silence = packet.is_silence;
                 let is_uncompressed = packet.is_uncompressed;
                 let report_rms = latency_tx
@@ -179,6 +180,7 @@ impl PacketReceiver {
                     playback_control.user_wants_playing() && !(source_is_suspended && is_silence);
 
                 if should_enqueue && packet_producer.try_push(packet).is_err() {
+                    diagnostics.queue_dropped();
                     tracing::warn!(
                         "[WARN] SPSC ring buffer full, dropped seq {}. Audio callback may be stalled.",
                         seq_num

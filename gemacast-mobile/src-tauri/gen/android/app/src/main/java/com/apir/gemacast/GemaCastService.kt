@@ -7,11 +7,15 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Binder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
@@ -54,6 +58,10 @@ class GemaCastService : Service() {
     private var mediaSession: MediaSessionCompat? = null
     private lateinit var audioManager: AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
+    private val outputRouteHandler = Handler(Looper.getMainLooper())
+    private val outputDeviceChangeTracker = OutputDeviceChangeTracker()
+    private var outputDeviceCallback: AudioDeviceCallback? = null
+    private var outputDeviceCheck: Runnable? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var highPerfWifiLock: WifiManager.WifiLock? = null
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
@@ -65,6 +73,54 @@ class GemaCastService : Service() {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         createNotificationChannel()
+        registerOutputDeviceCallback()
+    }
+
+    // Track output-device additions/removals without exposing any playback state in the UI.
+    // Android 26–36 does not expose AAudio's per-stream routing callback; this catches
+    // changes to the available output-device set while the Oboe stream remains open.
+    private fun outputDeviceDescriptors(): List<OutputDeviceDescriptor> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return emptyList()
+        return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .asSequence()
+            .filter { it.isSink }
+            .map { device ->
+                OutputDeviceDescriptor(device.id, device.type, device.address.orEmpty())
+            }
+            .toList()
+    }
+
+    private fun registerOutputDeviceCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || outputDeviceCallback != null) return
+
+        // Seed before registration so the initial device inventory is not treated as a route change.
+        outputDeviceChangeTracker.update(outputDeviceDescriptors())
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                scheduleOutputDeviceCheck()
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                scheduleOutputDeviceCheck()
+            }
+        }
+        outputDeviceCallback = callback
+        audioManager.registerAudioDeviceCallback(callback, outputRouteHandler)
+    }
+
+    private fun scheduleOutputDeviceCheck() {
+        outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
+        val check = Runnable {
+            outputDeviceCheck = null
+            val changed = outputDeviceChangeTracker.update(outputDeviceDescriptors())
+            if (!changed || !isRunning) return@Runnable
+
+            // Rust owns the pending/playing-state decision. Notify it even while paused.
+            // The background AudioService rebuilds now or defers until explicit user resume.
+            sendUdpCommand("OUTPUT_ROUTE_CHANGED")
+        }
+        outputDeviceCheck = check
+        outputRouteHandler.postDelayed(check, 350L)
     }
 
     // Creates the media session if this service is not currently holding one.
@@ -142,7 +198,9 @@ class GemaCastService : Service() {
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "GemaCast::StreamingWakeLock"
             ).also {
-                it.acquire(4 * 60 * 60 * 1000L) // 4 hours max
+                // A fixed four-hour timeout silently breaks longer background sessions.
+                // This service owns the lock and releases it in stopStreaming() / onDestroy().
+                it.acquire()
             }
         }
 
@@ -150,18 +208,38 @@ class GemaCastService : Service() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (lowLatencyWifiLock?.isHeld != true) {
-                lowLatencyWifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "GemaCast::StreamingLowLatencyWifiLock").also {
-                    it.acquire()
-                }
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            if (highPerfWifiLock?.isHeld != true) {
-                highPerfWifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "GemaCast::StreamingHighPerfWifiLock").also {
+                lowLatencyWifiLock = wifiManager.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+                    "GemaCast::StreamingLowLatencyWifiLock"
+                ).also {
                     it.acquire()
                 }
             }
         }
+
+        // API 29–33 can use both locks: low-latency mode while foreground/screen-on,
+        // high-performance mode otherwise. Android 14+ aliases HIGH_PERF to LOW_LATENCY,
+        // which is screen-on/foreground-only, so don't acquire a redundant lock there.
+        if (Build.VERSION.SDK_INT < 34 && highPerfWifiLock?.isHeld != true) {
+            @Suppress("DEPRECATION")
+            run {
+                highPerfWifiLock = wifiManager.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                    "GemaCast::StreamingHighPerfWifiLock"
+                ).also {
+                    it.acquire()
+                }
+            }
+        }
+    }
+
+    private fun releasePlaybackLocks() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        highPerfWifiLock?.let { if (it.isHeld) it.release() }
+        highPerfWifiLock = null
+        lowLatencyWifiLock?.let { if (it.isHeld) it.release() }
+        lowLatencyWifiLock = null
     }
 
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
@@ -302,6 +380,7 @@ class GemaCastService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+
         val currentState = when {
             !isRunning -> PlaybackState.STOPPED
             isPlayingState -> PlaybackState.PLAYING
@@ -322,7 +401,10 @@ class GemaCastService : Service() {
         }
 
         when (transition.state) {
-            PlaybackState.PAUSED -> updatePlaybackState(false)
+            PlaybackState.PAUSED -> {
+                releasePlaybackLocks()
+                updatePlaybackState(false)
+            }
             PlaybackState.PLAYING -> {
                 val isExclusive = intent?.getBooleanExtra("EXCLUSIVE_MODE", false) ?: false
                 isRunning = true
@@ -364,12 +446,7 @@ class GemaCastService : Service() {
             )
         }
         releaseMediaSession()
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
-        highPerfWifiLock?.let { if (it.isHeld) it.release() }
-        highPerfWifiLock = null
-        lowLatencyWifiLock?.let { if (it.isHeld) it.release() }
-        lowLatencyWifiLock = null
+        releasePlaybackLocks()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         } else {
@@ -392,35 +469,20 @@ class GemaCastService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // User swiped app from recents — stop the service cleanly.
-        // Send the UDP command synchronously on a background thread and
-        // block briefly so the packet is actually sent before we tear down.
-        try {
-            val ipcPortFile = java.io.File(cacheDir, ".ipc_port")
-            if (ipcPortFile.exists()) {
-                val port = ipcPortFile.readText().trim().toIntOrNull()
-                if (port != null) {
-                    DatagramSocket().use { socket ->
-                        val data = "DISCONNECT".toByteArray()
-                        val packet = DatagramPacket(data, data.size, InetAddress.getByName("127.0.0.1"), port)
-                        socket.send(packet)
-                    }
-                }
-            }
-        } catch (_: Exception) {}
-        stopStreaming()
+        // The foreground service owns playback independently of the Activity task.
+        // Swiping the UI from recents must not disconnect an active stream.
+        // The notification's explicit Disconnect action remains the stop path.
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
+        outputDeviceCallback?.let(audioManager::unregisterAudioDeviceCallback)
+        outputDeviceCallback = null
+        outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
+        outputDeviceCheck = null
         super.onDestroy()
         isRunning = false
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
-        highPerfWifiLock?.let { if (it.isHeld) it.release() }
-        highPerfWifiLock = null
-        lowLatencyWifiLock?.let { if (it.isHeld) it.release() }
-        lowLatencyWifiLock = null
+        releasePlaybackLocks()
         releaseMediaSession()
         scope.cancel()
     }

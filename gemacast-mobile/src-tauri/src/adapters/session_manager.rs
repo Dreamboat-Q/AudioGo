@@ -2,18 +2,17 @@ use crate::traits::{
     FrontendNotifier, SessionInfo, SessionManager, SessionParams, StreamerControlClientFactory,
 };
 use async_trait::async_trait;
-use gemacast_core::domain::types::{ConnectionMode, DeviceId, JitterConfig};
+use gemacast_core::domain::types::{DeviceId, JitterConfig};
 use gemacast_core::stream::player::PlaybackControl;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 /// Internal session state, analogous to the old `state::ActiveSession`.
 struct ActiveSession {
     exclusive_mode: bool,
     exclusive_granted: bool,
-    mode: ConnectionMode,
     bitrate: Option<i32>,
     playback_control: PlaybackControl,
     volume: Arc<AtomicU32>,
@@ -25,8 +24,6 @@ struct ActiveSession {
     target_ip: Option<std::net::IpAddr>,
     device_id: String,
     network_link: gemacast_core::domain::types::NetworkLink,
-    session_token: Option<String>,
-    session_generation: Option<gemacast_core::control::SessionGeneration>,
 }
 
 /// Manages playback sessions and WebSocket client tasks using Tokio primitives.
@@ -35,18 +32,21 @@ pub struct TokioSessionManager {
     client_factory: Arc<dyn StreamerControlClientFactory>,
     session: tokio::sync::Mutex<Option<ActiveSession>>,
     ws_client_task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
+    route_restart_tx: mpsc::UnboundedSender<()>,
 }
 
 impl TokioSessionManager {
     pub fn new(
         notifier: Arc<dyn FrontendNotifier>,
         client_factory: Arc<dyn StreamerControlClientFactory>,
+        route_restart_tx: mpsc::UnboundedSender<()>,
     ) -> Self {
         Self {
             notifier,
             client_factory,
             session: tokio::sync::Mutex::new(None),
             ws_client_task: tokio::sync::Mutex::new(None),
+            route_restart_tx,
         }
     }
 }
@@ -60,14 +60,11 @@ impl SessionManager for TokioSessionManager {
         let player = crate::services::audio::SessionPlayer::new(self.notifier.clone()).spawn(
             crate::services::audio::SessionPlayerRequest {
                 jitter_config: params.jitter_config.clone(),
-                is_tcp: params.is_tcp,
                 exclusive_mode: params.exclusive_mode,
+                initial_volume: params.initial_volume,
                 target_ip: params.target_ip,
-                mode: params.mode,
-                device_id: params.device_id.clone(),
                 network_link: params.network_link,
-                session_token: params.session_token.clone(),
-                session_generation: params.session_generation,
+                route_restart_tx: self.route_restart_tx.clone(),
             },
         )?;
 
@@ -88,7 +85,6 @@ impl SessionManager for TokioSessionManager {
         *self.session.lock().await = Some(ActiveSession {
             exclusive_mode: params.exclusive_mode,
             exclusive_granted: player.exclusive_granted,
-            mode: params.mode,
             bitrate: params.bitrate,
             playback_control: player.playback_control,
             volume: player.volume,
@@ -100,8 +96,6 @@ impl SessionManager for TokioSessionManager {
             target_ip: params.target_ip,
             device_id: params.device_id,
             network_link: params.network_link,
-            session_token: params.session_token,
-            session_generation: params.session_generation,
         });
 
         Ok(())
@@ -183,7 +177,7 @@ impl SessionManager for TokioSessionManager {
         guard.as_ref().map(|s| SessionInfo {
             exclusive_mode: s.exclusive_mode,
             exclusive_granted: s.exclusive_granted,
-            mode: s.mode,
+            is_playing: s.playback_control.user_wants_playing(),
             bitrate: s.bitrate,
             jitter_config: s
                 .jitter_config
@@ -194,8 +188,6 @@ impl SessionManager for TokioSessionManager {
             target_ip: s.target_ip,
             device_id: s.device_id.clone(),
             network_link: s.network_link,
-            session_token: s.session_token.clone(),
-            session_generation: s.session_generation,
         })
     }
 

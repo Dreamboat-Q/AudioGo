@@ -13,11 +13,6 @@ impl Ports {
     pub const CONTROL: u16 = 23559;
 
     /// UDP real-time audio, PC -> phone.
+    /// UDP audio-streaming endpoint shared by the Windows streamer and Android player.
     pub const AUDIO_UDP: u16 = 23556;
-
-    /// TCP audio over `adb reverse`. Length-prefixed by [`TcpAudioFramer`].
-    pub const ADB_AUDIO_TCP: u16 = 23557;
-
-    /// TCP discovery over `adb reverse`. Newline-delimited `ControlMessage` JSON.
-    pub const ADB_DISCOVERY_TCP: u16 = 23558;
 }

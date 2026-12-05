@@ -11,18 +11,17 @@ import type {
   ProcessInfo,
   StreamerCapabilities,
 } from '../core/types';
-import { Status, ConnectionMode } from '../core/types';
+import { Status } from '../core/types';
 import { GemaCastError } from '../core/error';
-import {
-  loadLastMode,
-  loadLastStreamer,
-  loadSettings,
-  rememberPcName,
-  saveSettings,
-} from '../core/persistence';
+import { loadLastStreamer, loadSettings, rememberPcName, saveSettings } from '../core/persistence';
 import { useToastStore } from './toast-store';
 
-const EMPTY_METRICS: Metrics = { bufferMs: null, networkRttMs: null, jitterMs: null };
+const EMPTY_METRICS: Metrics = {
+  bufferMs: null,
+  networkRttMs: null,
+  jitterMs: null,
+  outputBufferMs: null,
+};
 
 function createInitialState(deviceInfo: DeviceInfo): AppState {
   return {
@@ -32,7 +31,6 @@ function createInitialState(deviceInfo: DeviceInfo): AppState {
     connectedStreamer: null,
     connectingStreamerId: null,
     lastConnectedStreamer: loadLastStreamer(),
-    lastConnectedMode: loadLastMode(),
     error: null,
     connectionHealth: 'ok',
     isNetworkAvailable: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -41,7 +39,7 @@ function createInitialState(deviceInfo: DeviceInfo): AppState {
     reconnectAttempts: 0,
     metrics: EMPTY_METRICS,
     settings: loadSettings(),
-    availableModes: { wifi: true, usb: false, adb: false },
+    wifiAvailable: true,
     audioSources: [],
     currentAudioSource: { type: 'desktop' } as AudioSource,
     streamerCapabilities: null,
@@ -77,7 +75,7 @@ type AppActions = {
   resetMetrics: () => void;
 
   updateSettings: (patch: Partial<AppSettings>) => void;
-  setAvailableModes: (modes: { wifi: boolean; usb: boolean; adb: boolean }) => void;
+  setWifiAvailable: (available: boolean) => void;
 
   setDeviceInfo: (info: Partial<DeviceInfo>) => void;
 
@@ -154,7 +152,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
       state.settings.autoReconnect &&
       state.status === Status.Listening &&
       state.lastConnectedStreamer?.deviceId === streamer.deviceId &&
-      state.lastConnectedMode === state.settings.mode &&
       !state.isSuspended
     ) {
       return streamer;
@@ -196,30 +193,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set({ settings: updated });
   },
 
-  setAvailableModes: (modes) => {
-    const { settings, availableModes: prev } = get();
-    if (prev.wifi !== modes.wifi || prev.usb !== modes.usb || prev.adb !== modes.adb) {
-      set({ availableModes: modes });
-    }
-
-    const modeAvailable = (m: ConnectionMode) =>
-      m === ConnectionMode.Wifi ? modes.wifi : m === ConnectionMode.Usb ? modes.usb : modes.adb;
-
-    if (modeAvailable(settings.mode)) return;
-
-    const prevAnyAvailable = prev.wifi || prev.usb || prev.adb;
-    const nowAnyAvailable = modes.wifi || modes.usb || modes.adb;
-
-    if (!nowAnyAvailable) return;
-
-    const priority = [ConnectionMode.Wifi, ConnectionMode.Usb, ConnectionMode.Adb];
-    const next = priority.find(modeAvailable);
-    if (next && (prevAnyAvailable || nowAnyAvailable)) {
-      const updated = { ...settings, mode: next };
-      saveSettings(updated);
-      set({ settings: updated });
-    }
-  },
+  setWifiAvailable: (wifiAvailable) => set({ wifiAvailable }),
 
   setDeviceInfo: (info) => {
     const current = get().deviceInfo;

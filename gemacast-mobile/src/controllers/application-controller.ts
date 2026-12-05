@@ -19,24 +19,24 @@ export class ApplicationController {
     const deviceInfo = await this.loadDeviceInfo();
     useAppStore.getState().init(deviceInfo);
 
-    const [modes, exclusiveSupported] = await Promise.all([
+    const [wifiAvailable, exclusiveSupported] = await Promise.all([
       tauriBridge.getConnectionStatus().catch((error) => {
-        console.warn('Failed to fetch initial connection status:', error);
-        return useAppStore.getState().availableModes;
+        console.warn('Failed to fetch initial Wi-Fi/LAN availability:', error);
+        return useAppStore.getState().wifiAvailable;
       }),
       tauriBridge.checkExclusiveSupport().catch((error) => {
         console.warn('Failed to probe exclusive mode support:', error);
         return true;
       }),
     ]);
-    useAppStore.getState().setAvailableModes(modes);
+    useAppStore.getState().setWifiAvailable(wifiAvailable);
     useAppStore.getState().setExclusiveSupported(exclusiveSupported);
     settingsController.setTheme(useAppStore.getState().settings.theme);
     await connectionController.reconnectOnAppOpen().catch(console.warn);
   }
 
   start(): () => void {
-    void discoveryController.start(useAppStore.getState().settings.mode);
+    void discoveryController.start();
     const stopEvents = appEventsController.start();
     const stopNetwork = networkController.start();
     const stopUpdater = updateController.start();

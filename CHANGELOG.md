@@ -1,5 +1,37 @@
 # Changelog
 
+> Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
+
+## [1.0.0](https://github.com/Dreamboat-Q/AudioGo/compare/v0.6.0...v1.0.0) (2026-12-06)
+
+### Features
+
+* PC-to-Android desktop audio streaming over Wi-Fi/LAN, with Windows and Android as the supported delivery platforms.
+* Independent phone Audio Gain and Android media volume, optional Windows master/app-volume matching, and synchronized PC mute behaviour.
+* Silent render-session keepalive on Windows, without a pilot tone or captured-audio contamination.
+* Live latency path estimate, recent-reading sparkline and expandable latency breakdown. The displayed number is an estimate, not calibrated acoustic ear-to-ear latency.
+
+### Reliability
+
+* Adaptive jitter buffering, packet-loss concealment, reconnect supervision, network-interface refresh and output-route recovery.
+* Bounded sample-rate/channel conversion and safer WASAPI format/discontinuity handling.
+* Android foreground media playback with lifecycle-managed wake and Wi-Fi locks.
+
+### Scope
+
+* Wi-Fi/LAN wireless only; no USB, ADB, tethered or cable-dependent transport.
+* Phone microphone streaming is deferred to a later iteration and is not included in 1.0.0.
+* No app-authored mute flashing or playback-state indicator.
+
+### Validation
+
+* Windows and Android CI plus both release-candidate package builds are required to pass on the release source.
+* The release workflow runs a Windows MSI install/start/uninstall smoke test and an Android emulator install/launch/uninstall smoke test. These do not replace real-device audio/network acceptance.
+
+
+> Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
+
+
 ## [0.6.0](https://github.com/apirJS/gemacast/compare/v0.5.3...v0.6.0) (2026-09-25)
 
 

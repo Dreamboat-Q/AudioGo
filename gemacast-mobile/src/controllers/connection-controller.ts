@@ -3,14 +3,8 @@ import { useToastStore } from '../stores/toast-store';
 import { tauriBridge } from '../core/tauri-bridge';
 import { GemaCastError } from '../core/error';
 import { getPresetConfig } from '../core/presets';
-import {
-  loadLastMode,
-  loadLastStreamer,
-  rememberPcName,
-  saveLastMode,
-  saveLastStreamer,
-} from '../core/persistence';
-import { ConnectionMode, Status } from '../core/types';
+import { loadLastStreamer, rememberPcName, saveLastStreamer } from '../core/persistence';
+import { Status } from '../core/types';
 import type { AudioSource, DiscoveredStreamer, Result } from '../core/types';
 import { ok, err } from '../core/types';
 
@@ -85,36 +79,32 @@ export class ConnectionController {
       const settings = state.settings;
       const config = getPresetConfig(settings.bufferPreset, settings.customJitterConfig);
 
-      const isManual = streamer.deviceId.startsWith('manual-');
-      const connectionMode = isManual ? ConnectionMode.Wifi : settings.mode;
-      const transport =
-        connectionMode === ConnectionMode.Usb
-          ? 'usb'
-          : connectionMode === ConnectionMode.Wifi
-            ? 'wifi'
-            : null;
-
+      // The only supported phone-to-PC transport is wireless Wi-Fi/LAN.
       const args = {
         ip,
         deviceId: state.deviceInfo.deviceId,
         deviceName: state.deviceInfo.deviceName,
-        mode: connectionMode,
         exclusiveMode: settings.exclusiveMode,
         jitterConfig: config,
         bitratePreset: settings.bitratePreset,
         customBitrateKbps: settings.customBitrateKbps,
-        transport,
       };
 
-      const isAdbMode = connectionMode === ConnectionMode.Adb;
-      await connectWithRetry(args, isAdbMode ? 4 : 0, isAdbMode ? 500 : 300);
+      // Seed the backend's in-memory mix before the output stream is created.
+      // This restores persisted gain/matching on app-open and link-loss reconnect,
+      // and ensures initial_volume uses the user's actual saved playback settings.
+      await tauriBridge.applyPlaybackSettings({
+        gainDb: settings.gainDb,
+        matchPcVolume: settings.matchPcVolume,
+      });
+
+      await connectWithRetry(args, 0, 300);
 
       tauriBridge
         .establishWebsocket({ streamerIp: ip, deviceId: state.deviceInfo.deviceId })
         .catch((e) => console.warn('WebSocket setup failed (non-fatal):', e));
 
       saveLastStreamer(streamer);
-      saveLastMode(connectionMode);
       rememberPcName(streamer.deviceId, streamer.deviceName);
 
       store.getState().dismissError();
@@ -122,7 +112,6 @@ export class ConnectionController {
         connectedStreamer: streamer,
         connectingStreamerId: null,
         lastConnectedStreamer: streamer,
-        lastConnectedMode: connectionMode,
         status: Status.Connected,
         connectionHealth: 'ok',
         reconnectAttempts: 0,
@@ -136,13 +125,6 @@ export class ConnectionController {
         .getNetworkLinkPair()
         .then((pair) => store.getState().setNetworkLinkPair(pair))
         .catch((e) => console.warn('Failed to fetch network link pair:', e));
-
-      const gainDb = store.getState().settings.gainDb;
-      if (gainDb !== 0) {
-        tauriBridge.setAudioGain({ gainDb }).catch((e) => {
-          console.warn('Failed to re-apply audio gain:', e);
-        });
-      }
 
       return ok(true);
     } catch (e) {
@@ -289,22 +271,15 @@ export class ConnectionController {
     if (state.status !== Status.Listening && state.status !== Status.Idle) return;
 
     const streamer = loadLastStreamer();
-    const mode = loadLastMode();
-    if (!streamer || !mode) return;
+    if (!streamer) return;
 
-    const modes = await tauriBridge.getConnectionStatus().catch(() => state.availableModes);
-    if (!modes[mode]) return;
+    const wifiAvailable = await tauriBridge.getConnectionStatus().catch(() => state.wifiAvailable);
+    if (!wifiAvailable) return;
 
     store.getState().patch({
       lastConnectedStreamer: streamer,
-      lastConnectedMode: mode,
       isSuspended: false,
     });
-
-    if (mode !== state.settings.mode) {
-      store.getState().updateSettings({ mode });
-      return;
-    }
 
     const onList = state.discoveredStreamers.find((s) => s.deviceId === streamer.deviceId);
     if (onList) await this.connect(onList);
@@ -351,13 +326,11 @@ export class ConnectionController {
     if (!streamer) return;
 
     console.info(`Link recovered (PC still had us registered: ${deviceRegistered})`);
-    toast.getState().show('info', 'Connection restored — reconnecting');
     await this.connect(streamer);
   }
 
   linkRecoveryGaveUp() {
     store.getState().patch({ connectionHealth: 'lost' });
-    toast.getState().show('warning', 'Could not reach the PC — tap to reconnect');
   }
 
   async changeAudioSource(source: AudioSource): Promise<Result<true, GemaCastError>> {

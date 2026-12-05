@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { CodeIcon, DownloadIcon } from '@lucide/vue'
 import { useBreakpoint } from '@/composables/useBreakpoint'
+import { useLanguage } from '@/composables/useLanguage'
 import { links } from '@/core/links'
 import NavButton from './NavButton.vue'
 
 const isMenuOpen = defineModel<boolean>()
-
+const { text } = useLanguage()
 const { isDesktop } = useBreakpoint('(min-width: 768px)')
 
 const closeOnMobile = () => {
@@ -25,26 +26,26 @@ const closeOnMobile = () => {
   >
     <li>
       <NavButton href="#features" class="w-full" @click="closeOnMobile">
-        <span>Features</span>
+        <span>{{ text('nav.features') }}</span>
       </NavButton>
     </li>
 
     <li>
       <NavButton href="#demo" class="w-full" @click="closeOnMobile">
-        <span>Demo</span>
+        <span>{{ text('nav.demo') }}</span>
       </NavButton>
     </li>
 
     <li>
       <NavButton href="#download" class="w-full" @click="closeOnMobile">
-        <span>Download</span>
+        <span>{{ text('nav.download') }}</span>
         <DownloadIcon class="size-4" />
       </NavButton>
     </li>
 
     <li>
       <NavButton :href="links.repo" external class="w-full bg-secondary" @click="closeOnMobile">
-        <span>Source</span>
+        <span>{{ text('nav.source') }}</span>
         <CodeIcon class="size-4 mt-0.75" />
       </NavButton>
     </li>

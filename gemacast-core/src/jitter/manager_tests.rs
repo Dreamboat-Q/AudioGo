@@ -1642,8 +1642,8 @@ mod rebuffer_resume {
     /// exceed `comfort_cap_ms`, so the deepest resume a profile can ever reach is
     /// `comfort_cap_ms * resume_threshold_pct`. Where that product is at or below
     /// the removed 150ms ceiling, the ceiling was unreachable and the arithmetic is
-    /// bit-identical before and after. Measured on the profiles: ADB/USB
-    /// 100 × 0.2 = 20ms, Ethernet 200 × 0.25 = 50ms, 5GHz 400 × 0.25 = 100ms.
+    /// bit-identical before and after. Measured on the supported profiles:
+    /// Ethernet 200 × 0.25 = 50ms, 5GHz 400 × 0.25 = 100ms.
     ///
     /// Same shape as the `MIN_BAND` finding — a constant that only ever bound
     /// on links it was not aimed at. Only 2.4GHz (800 × 0.5 = 400ms) and Unknown
@@ -1652,12 +1652,7 @@ mod rebuffer_resume {
     fn a_low_latency_link_profile_should_resume_at_the_same_depth_as_before() {
         const REMOVED_CAP_MS: u32 = 150;
 
-        for link in [
-            NetworkLink::Adb,
-            NetworkLink::UsbTether,
-            NetworkLink::Ethernet,
-            NetworkLink::Wifi5Ghz,
-        ] {
+        for link in [NetworkLink::Ethernet, NetworkLink::Wifi5Ghz] {
             let config = JitterConfig::for_link_pair(LinkPair {
                 phone: link,
                 pc: link,
@@ -1708,8 +1703,6 @@ mod rebuffer_resume {
     #[test]
     fn the_old_resume_depth_was_below_the_growth_trigger_on_every_link_profile() {
         for link in [
-            NetworkLink::Adb,
-            NetworkLink::UsbTether,
             NetworkLink::Ethernet,
             NetworkLink::Wifi5Ghz,
             NetworkLink::Wifi2_4Ghz,
@@ -2090,7 +2083,7 @@ mod rebuffer_resume {
 
     /// **The resume threshold is a pure function of the target.** A
     /// `max_gap`-derived floor was once added here and the field test failed on both
-    /// control links (ADB 62 → 110-189ms, 5GHz 51-65 → 200-244ms). Two arithmetic
+    /// recorded control-path captures (62 → 110-189ms, 5GHz 51-65 → 200-244ms). Two arithmetic
     /// errors made that unavoidable, and this test encodes both:
     ///
     /// 1. The floor was read at *prebuffer exit*, not at starvation onset. The gap
@@ -2121,7 +2114,7 @@ mod rebuffer_resume {
 
         // (link, pinned target, resume threshold = max((target * pct) as u32, min_depth))
         let cases = [
-            (NetworkLink::Adb, 2u32, 3u32),
+            (NetworkLink::Unknown, 2u32, 3u32),
             (NetworkLink::Wifi5Ghz, 3, 3),
             (NetworkLink::Wifi2_4Ghz, 20, 10),
             (NetworkLink::WifiUnknown, 4, 3),
@@ -2352,12 +2345,10 @@ mod gap_recovery {
         );
         const { assert!(REORDER_TOLERANCE_2_4GHZ > REORDER_TOLERANCE) };
 
-        // Clean / cable / unknown links keep the tight default.
+        // Clean / Ethernet / unknown links keep the tight default.
         for link in [
             NetworkLink::Wifi5Ghz,
             NetworkLink::Ethernet,
-            NetworkLink::Adb,
-            NetworkLink::UsbTether,
             NetworkLink::WifiUnknown,
             NetworkLink::Unknown,
         ] {

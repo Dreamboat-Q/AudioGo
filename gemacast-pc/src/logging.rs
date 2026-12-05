@@ -25,9 +25,6 @@ fn attach_parent_console() {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
-fn attach_parent_console() {}
-
 /// Initialize global tracing.
 ///
 /// Idempotent-safe via `try_init` (never panics if a subscriber is already set,

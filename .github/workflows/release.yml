@@ -9,7 +9,7 @@
 # * builds artifacts with dist (archives, installers, hashes)
 # * uploads those artifacts to temporary workflow zip
 # * on success, uploads the artifacts to a GitHub Release
-# * tests all platform-specific installers (MSI, deb, rpm, AppImage, DMG, APK)
+# * tests the Windows MSI and Android APK installers
 # * on any failure after release creation, rolls back (deletes tag + release, reverts versions)
 #
 
@@ -22,7 +22,7 @@ permissions:
 on:
   push:
     tags:
-      - '**[0-9]+.[0-9]+.[0-9]+*'
+      - '**[0-9]*.[0-9]*.[0-9]*'
 
 # Initialize the placeholder here so IDE knows it exists
 # Value will filled later
@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix }}
-    runs-on: ${{ contains(matrix.targets, 'aarch64-unknown-linux-gnu') && 'ubuntu-22.04-arm' || (startsWith(matrix.runner, 'ubuntu') && 'ubuntu-22.04' || matrix.runner) }}
+    runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container && matrix.container.image || null }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -105,40 +105,17 @@ jobs:
           fi
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
-      - name: Throttle Mac Compilers to prevent OOM crash
-        if: contains(matrix.runner, 'macos')
-        run: echo "CARGO_BUILD_JOBS=2" >> $GITHUB_ENV
-      - name: Fetch local artifacts
+      - name: Fetch local artifacts/
         uses: actions/download-artifact@v8
         with:
           pattern: artifacts-*
           path: target/distrib/
           merge-multiple: true
-      - name: Install dependencies
-        shell: bash
-        run: |
-          ${{ matrix.packages_install }}
-          if [[ "${{ matrix.runner }}" == ubuntu* ]]; then
-            sudo apt-get update && sudo apt-get install -y clang libasound2-dev libgtk-3-dev \
-              libayatana-appindicator3-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf libxdo-dev \
-              ninja-build cmake meson pkg-config libudev-dev libdbus-1-dev python3-docutils python3-pip
-
-            # Install cargo-zigbuild and ziglang for Linux ARM cross-compilation
-            pip3 install cargo-zigbuild ziglang --break-system-packages || pip3 install cargo-zigbuild ziglang
-
-            # Build PipeWire from source
-            bash .github/scripts/install-pipewire.sh
-          fi
-      - name: Build artifacts
+      - name: Build artifacts/
         run: |
           # Actually do builds and make zips and whatnot
           dist build ${{ needs.plan.outputs.tag-flag }} --print=linkage --output-format=json ${{ matrix.dist_args }} > dist-manifest.json
           echo "dist ran successfully"
-      - name: Verify ADB is bundled in artifacts
-        shell: bash
-        env:
-          MANIFEST_PATH: dist-manifest.json
-        run: bash .github/scripts/verify-adb-in-archives.sh
       - id: cargo-dist
         name: Post-build
         shell: bash
@@ -370,170 +347,6 @@ jobs:
           gh release upload $env:TAG $env:MSI_PATH --clobber
           Write-Host "Upload complete!"
 
-  # ── Linux packages (.deb, .rpm, .AppImage) ──────────────────────────────
-  build-linux-packages:
-    name: Build Linux Packages (${{ matrix.arch }})
-    needs:
-      - plan
-      - host
-    if: ${{ needs.host.result == 'success' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            rust_target: x86_64-unknown-linux-gnu
-            appimage_arch: x86_64
-            runs_on: ubuntu-22.04
-          - arch: arm64
-            rust_target: aarch64-unknown-linux-gnu
-            appimage_arch: aarch64
-            runs_on: ubuntu-22.04-arm
-    runs-on: ${{ matrix.runs_on }}
-    environment: Production
-    env:
-      TAG: ${{ needs.plan.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          submodules: recursive
-
-      - name: Parse version from tag
-        run: |
-          VERSION="${TAG#v}"
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-
-      - name: Download cargo-dist binary archive
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "$TAG" \
-            -p "gemacast-pc-${{ matrix.rust_target }}.tar.xz" \
-            --dir dist_download
-          mkdir -p dist_extracted
-          tar -xJf dist_download/*.tar.xz -C dist_extracted --strip-components=1
-
-      - name: Install packaging tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libfuse2 file
-
-      - name: Build .deb package
-        env:
-          ARCH: ${{ matrix.arch }}
-          DIST_EXTRACTED: dist_extracted
-        run: bash .github/scripts/build-deb.sh
-
-      - name: Build .rpm package
-        env:
-          ARCH: ${{ matrix.arch }}
-          APPIMAGE_ARCH: ${{ matrix.appimage_arch }}
-        run: |
-          sudo apt-get install -y alien rpm
-          bash .github/scripts/build-rpm.sh
-
-      - name: Build AppImage
-        env:
-          ARCH: ${{ matrix.appimage_arch }}
-          DIST_EXTRACTED: dist_extracted
-        run: bash .github/scripts/build-appimage.sh
-
-      - name: Upload packages as workflow artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: installer-linux-${{ matrix.arch }}
-          path: |
-            gemacast-pc_*.deb
-            gemacast-pc-*.rpm
-            gemacast-pc-*.AppImage
-          retention-days: 1
-
-      - name: Generate release bot token
-        id: release-token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_APP_PRIVATE_KEY }}
-          permission-contents: write
-      - name: Upload packages to GitHub Release
-        env:
-          GH_TOKEN: ${{ steps.release-token.outputs.token }}
-        run: |
-          gh release upload "$TAG" \
-            gemacast-pc_*.deb \
-            gemacast-pc-*.rpm \
-            gemacast-pc-*.AppImage \
-            --clobber
-
-  # ── macOS DMG & App Bundle ──────────────────────────────────────────────
-  build-macos-dmg:
-    name: Build macOS DMG & App Bundle
-    needs:
-      - plan
-      - host
-    if: ${{ needs.host.result == 'success' }}
-    runs-on: macos-15
-    environment: Production
-    env:
-      TAG: ${{ needs.plan.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          submodules: recursive
-
-      - name: Parse version
-        run: |
-          VERSION="${TAG#v}"
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-
-      - name: Download macOS archives
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "$TAG" \
-            -p "gemacast-pc-aarch64-apple-darwin.tar.xz" \
-            -p "gemacast-pc-x86_64-apple-darwin.tar.xz" \
-            --dir mac_download
-          mkdir -p mac_x64 mac_arm64
-          tar -xJf mac_download/*x86_64*.tar.xz -C mac_x64 --strip-components=1
-          tar -xJf mac_download/*aarch64*.tar.xz -C mac_arm64 --strip-components=1
-
-      - name: Install create-dmg
-        run: brew install create-dmg
-
-      - name: Create .app bundles
-        run: bash .github/scripts/create-macos-app-bundles.sh
-
-      - name: Create universal .app bundle
-        run: bash .github/scripts/create-macos-universal.sh
-
-      - name: Create .app.tar.gz archives
-        run: |
-          tar -czf "gemacast-pc-x64-apple-darwin.app.tar.gz" "Gemacast-x64.app"
-          tar -czf "gemacast-pc-aarch64-apple-darwin.app.tar.gz" "Gemacast-aarch64.app"
-          tar -czf "gemacast-pc-universal-apple-darwin.app.tar.gz" "Gemacast-universal.app"
-
-      - name: Create DMG files
-        run: bash .github/scripts/create-dmg.sh
-
-      - name: Generate release bot token
-        id: release-token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_APP_PRIVATE_KEY }}
-          permission-contents: write
-      - name: Upload to GitHub Release
-        env:
-          GH_TOKEN: ${{ steps.release-token.outputs.token }}
-        run: |
-          gh release upload "$TAG" \
-            gemacast-pc-*-apple-darwin.dmg \
-            gemacast-pc-*-apple-darwin.app.tar.gz \
-            --clobber
-
   # ── Android APK ──────────────────────────────────────────────────────────
   build-android:
     name: Build Android APK
@@ -590,12 +403,7 @@ jobs:
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
 
-      - name: Install Linux Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev libxdo-dev clang
-
-      - name: Force Reinstall cargo-ndk
+      - name: Force Reinstall cargo-ndk/
         run: cargo install cargo-ndk --force
 
       - name: Install Frontend Dependencies
@@ -712,151 +520,6 @@ jobs:
         shell: pwsh
         run: pwsh .github\scripts\test-msi.ps1
 
-  # ── Test Linux packages ──────────────────────────────────────────────────
-  test-linux-packages:
-    name: Test Linux Packages (${{ matrix.arch }})
-    needs:
-      - plan
-      - build-linux-packages
-    if: ${{ needs.build-linux-packages.result == 'success' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            appimage_arch: x86_64
-            runs_on: ubuntu-24.04
-          - arch: arm64
-            appimage_arch: aarch64
-            runs_on: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runs_on }}
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ needs.plan.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Parse version and download packages
-        run: |
-          VERSION="${TAG#v}"
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-          echo "ARCH=${{ matrix.arch }}" >> $GITHUB_ENV
-          echo "APPIMAGE_ARCH=${{ matrix.appimage_arch }}" >> $GITHUB_ENV
-          
-          gh release download "$TAG" \
-            -p "gemacast-pc_${VERSION}_${{ matrix.arch }}.deb" \
-            -p "gemacast-pc-${VERSION}.${{ matrix.appimage_arch }}.rpm" \
-            -p "gemacast-pc-${VERSION}-${{ matrix.appimage_arch }}.AppImage" \
-            --dir .
-
-      - name: Install test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libfuse2 file libayatana-appindicator3-dev \
-            libgtk-3-dev libwebkit2gtk-4.1-dev libasound2-dev libxdo-dev zenity pipewire
-
-      - name: Test .deb (install, verify, uninstall, verify cleanup)
-        run: bash .github/scripts/test-deb.sh
-
-      - name: Verify .rpm structure
-        run: bash .github/scripts/test-rpm-structure.sh
-
-      - name: Test AppImage
-        env:
-          ARCH: ${{ matrix.appimage_arch }}
-        run: bash .github/scripts/test-appimage.sh
-
-  # ── Test RPM in Fedora container ─────────────────────────────────────────
-  test-rpm:
-    name: Test RPM Installation (${{ matrix.arch }})
-    needs:
-      - plan
-      - build-linux-packages
-    if: ${{ needs.build-linux-packages.result == 'success' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            appimage_arch: x86_64
-            runs_on: ubuntu-24.04
-          - arch: arm64
-            appimage_arch: aarch64
-            runs_on: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runs_on }}
-    container: fedora:latest
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ needs.plan.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Install gh CLI
-        run: dnf install -y gh
-
-      - name: Download RPM from release
-        run: |
-          VERSION="${TAG#v}"
-          mkdir -p rpm_download
-          gh release download "$TAG" \
-            -p "gemacast-pc-${VERSION}.${{ matrix.appimage_arch }}.rpm" \
-            --dir rpm_download \
-            --repo ${{ github.repository }}
-
-      - name: Test RPM (install, verify, smoke test, uninstall)
-        env:
-          RPM_DIR: rpm_download
-        run: bash .github/scripts/test-rpm-fedora.sh
-
-  # ── Test macOS DMG ──────────────────────────────────────────────────────
-  test-macos-dmg:
-    name: Test macOS DMG & App Bundle
-    needs:
-      - plan
-      - build-macos-dmg
-    if: ${{ needs.build-macos-dmg.result == 'success' }}
-    runs-on: macos-15
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ needs.plan.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Parse version and download macOS installers
-        run: |
-          VERSION="${TAG#v}"
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-
-          gh release download "$TAG" \
-            -p "gemacast-pc-*-apple-darwin.dmg" \
-            -p "gemacast-pc-*-apple-darwin.app.tar.gz" \
-            -p "gemacast-pc-aarch64-apple-darwin.tar.xz" \
-            -p "gemacast-pc-x86_64-apple-darwin.tar.xz" \
-            --dir .
-
-      - name: Extract archives and create .app bundles for verification
-        run: |
-          # Extract raw binaries for .app bundle creation
-          mkdir -p mac_x64 mac_arm64
-          tar -xJf gemacast-pc-x86_64-apple-darwin.tar.xz -C mac_x64 --strip-components=1
-          tar -xJf gemacast-pc-aarch64-apple-darwin.tar.xz -C mac_arm64 --strip-components=1
-
-          # Recreate .app bundles (matching the build step)
-          bash .github/scripts/create-macos-app-bundles.sh
-          bash .github/scripts/create-macos-universal.sh
-
-          # Extract .app.tar.gz archives for content verification
-          # (the test script verifies these can be extracted and contain the binary)
-
-      - name: Test macOS installers
-        run: bash .github/scripts/test-macos.sh
-
   # ── Test Android APK ────────────────────────────────────────────────────
   test-android-apk:
     name: Test Android APK
@@ -878,24 +541,41 @@ jobs:
           gh release download "$TAG" -p "gemacast-mobile-universal.apk" --dir .
           echo "APK_PATH=$(pwd)/gemacast-mobile-universal.apk" >> $GITHUB_ENV
 
-      - name: Verify APK metadata
+      - name: Verify APK metadata and first-release permissions
         run: |
           # Setup Android SDK for aapt2
           sudo apt-get update && sudo apt-get install -y android-sdk-build-tools
 
           AAPT2=$(find /usr -name "aapt2" 2>/dev/null | sort -V | tail -1 || true)
-          if [ -n "$AAPT2" ]; then
-            "$AAPT2" dump badging "$APK_PATH" | head -20
-            PKG=$("$AAPT2" dump badging "$APK_PATH" | grep "package:" | head -1)
-            if echo "$PKG" | grep -q "com.apir.gemacast"; then
-              echo "PASS: Package name is com.apir.gemacast"
-            else
-              echo "FAIL: Unexpected package name: $PKG"
-              exit 1
-            fi
-          else
-            echo "::notice::aapt2 not found, skipping APK metadata check"
+          if [ -z "$AAPT2" ]; then
+            echo "::error::aapt2 is required for release metadata verification"
+            exit 1
           fi
+
+          BADGING=$("$AAPT2" dump badging "$APK_PATH")
+          PKG=$(echo "$BADGING" | grep "^package:" | head -1)
+          echo "$PKG"
+
+          if ! echo "$PKG" | grep -q "name='com.apir.gemacast'"; then
+            echo "FAIL: Unexpected package name: $PKG"
+            exit 1
+          fi
+          if ! echo "$PKG" | grep -q "versionCode='10000'"; then
+            echo "FAIL: Expected Android versionCode 10000 (1.0.0): $PKG"
+            exit 1
+          fi
+          if ! echo "$PKG" | grep -q "versionName='1.0.0'"; then
+            echo "FAIL: Expected Android versionName 1.0.0: $PKG"
+            exit 1
+          fi
+
+          PERMISSIONS=$("$AAPT2" dump permissions "$APK_PATH")
+          if echo "$PERMISSIONS" | grep -E "RECORD_AUDIO|FOREGROUND_SERVICE_MICROPHONE"; then
+            echo "FAIL: Microphone permission leaked into first-release APK"
+            exit 1
+          fi
+          echo "PASS: Package and Android version are 1.0.0 (code 10000)"
+          echo "PASS: No Android microphone permissions in first-release APK"
 
       - name: Install and launch APK on emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
@@ -908,43 +588,19 @@ jobs:
 
   # ── Installer tests gate ─────────────────────────────────────────────────
   installer-tests-gate:
-    name: All Installer Tests Passed
+    name: Windows and Android Installer Tests Passed
     needs:
       - test-msi
-      - test-linux-packages
-      - test-rpm
-      - test-macos-dmg
       - test-android-apk
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Check results
         run: |
-          echo "=== Installer Test Results ==="
-          echo "MSI:            ${{ needs.test-msi.result }}"
-          echo "Linux packages: ${{ needs.test-linux-packages.result }}"
-          echo "Fedora RPM:     ${{ needs.test-rpm.result }}"
-          echo "macOS DMG:      ${{ needs.test-macos-dmg.result }}"
-          echo "Android APK:    ${{ needs.test-android-apk.result }}"
-          echo ""
-
-          FAILED=0
-          for result in \
-            "${{ needs.test-msi.result }}" \
-            "${{ needs.test-linux-packages.result }}" \
-            "${{ needs.test-rpm.result }}" \
-            "${{ needs.test-macos-dmg.result }}" \
-            "${{ needs.test-android-apk.result }}"; do
-            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
-              FAILED=$((FAILED+1))
-            fi
-          done
-
-          if [ $FAILED -gt 0 ]; then
-            echo "::error::$FAILED installer test job(s) failed"
-            exit 1
-          fi
-          echo "All installer tests passed!"
+          echo "MSI:         ${{ needs.test-msi.result }}"
+          echo "Android APK: ${{ needs.test-android-apk.result }}"
+          test "${{ needs.test-msi.result }}" = success
+          test "${{ needs.test-android-apk.result }}" = success
 
   # ═══════════════════════════════════════════════════════════════════════════
   # Phase 5: Finalize (sign, updater, announce)
@@ -1098,26 +754,16 @@ jobs:
       - plan
       - host
       - build-msi
-      - build-linux-packages
-      - build-macos-dmg
       - build-android
       - test-msi
-      - test-linux-packages
-      - test-rpm
-      - test-macos-dmg
       - test-android-apk
       - installer-tests-gate
       - sign-release
     if: >-
       always() && needs.host.result == 'success' &&
       (needs.build-msi.result == 'failure' ||
-       needs.build-linux-packages.result == 'failure' ||
-       needs.build-macos-dmg.result == 'failure' ||
        needs.build-android.result == 'failure' ||
        needs.test-msi.result == 'failure' ||
-       needs.test-linux-packages.result == 'failure' ||
-       needs.test-rpm.result == 'failure' ||
-       needs.test-macos-dmg.result == 'failure' ||
        needs.test-android-apk.result == 'failure' ||
        needs.installer-tests-gate.result == 'failure' ||
        needs.sign-release.result == 'failure')

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::traits::FrontendNotifier;
+use tokio::sync::mpsc;
 
 /// Runs the IPC service command listener loop.
 ///
@@ -9,13 +10,19 @@ use crate::traits::FrontendNotifier;
 pub struct ServiceCommandListener {
     notifier: Arc<dyn FrontendNotifier>,
     cache_dir: Option<std::path::PathBuf>,
+    route_restart_tx: mpsc::UnboundedSender<()>,
 }
 
 impl ServiceCommandListener {
-    pub fn new(notifier: Arc<dyn FrontendNotifier>, cache_dir: Option<std::path::PathBuf>) -> Self {
+    pub fn new(
+        notifier: Arc<dyn FrontendNotifier>,
+        cache_dir: Option<std::path::PathBuf>,
+        route_restart_tx: mpsc::UnboundedSender<()>,
+    ) -> Self {
         Self {
             notifier,
             cache_dir,
+            route_restart_tx,
         }
     }
 
@@ -38,13 +45,55 @@ impl ServiceCommandListener {
                 continue;
             };
 
-            // The frontend handles all connect/disconnect logic via the
-            // `service-command` event listener. The Rust side should NOT
-            // duplicate this logic, as doing so causes race conditions
-            // (e.g., Rust kills the session while the frontend also tries
-            // to tear it down, or Rust sets is_playing while the frontend
-            // spawns a whole new session).
-            self.notifier.emit_service_command(command.to_string());
+            // User-driven connect/disconnect/playback commands remain frontend-owned.
+            // OUTPUT_ROUTE_CHANGED is handled directly by the Rust restart queue so
+            // background playback recovery does not depend on an active WebView.
+            dispatch_service_command(command, self.notifier.as_ref(), &self.route_restart_tx);
         }
+    }
+}
+
+fn dispatch_service_command(
+    command: &str,
+    notifier: &dyn FrontendNotifier,
+    route_restart_tx: &mpsc::UnboundedSender<()>,
+) {
+    if command == "OUTPUT_ROUTE_CHANGED" {
+        if route_restart_tx.send(()).is_err() {
+            tracing::warn!("[IPC] Output-route restart receiver is unavailable");
+        }
+    } else {
+        notifier.emit_service_command(command.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::mocks::{FrontendEvent, MockFrontendNotifier};
+
+    #[tokio::test]
+    async fn output_route_change_is_dispatched_to_backend_not_webview() {
+        let notifier = MockFrontendNotifier::new();
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+
+        dispatch_service_command("OUTPUT_ROUTE_CHANGED", &notifier, &sender);
+
+        assert!(receiver.try_recv().is_ok());
+        assert!(notifier.take_events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn user_service_commands_still_reach_the_frontend() {
+        let notifier = MockFrontendNotifier::new();
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+
+        dispatch_service_command("RESUME", &notifier, &sender);
+
+        assert!(receiver.try_recv().is_err());
+        assert!(matches!(
+            notifier.take_events().as_slice(),
+            [FrontendEvent::ServiceCommand(command)] if command == "RESUME"
+        ));
     }
 }

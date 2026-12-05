@@ -1,0 +1,51 @@
+# Audio-Go first-release physical acceptance
+
+Scope: **15 tasks** — #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are excluded.
+
+Run as one coordinated Windows + Android acceptance pass using artifacts built from the same application SHA. CI and package generation alone are not physical acceptance.
+
+## Xiaomi 13 Ultra / HyperOS 3 notes
+
+- Record the exact HyperOS build and Android API level; regional firmware can differ. Xiaomi documents a 64-bit Snapdragon 8 Gen 2, so the ARM64 test APK ABI is suitable, but no Xiaomi 13 Ultra physical test is implied.
+- Compare playback with screen on and screen off. Android LOW_LATENCY Wi-Fi lock is restricted to a connected AP, screen-on, foreground app; API 29–33 additionally use HIGH_PERF for background/screen-off, while API 34+ aliases HIGH_PERF to LOW_LATENCY and cannot obtain that old behaviour through this API.
+- If field testing shows screen-off network pauses, check Xiaomi's battery policy for Audio-Go and consider the app-specific **No restrictions** setting. HyperOS menu labels may vary by version/region; do not change the setting pre-emptively unless needed.
+- The normal Android mediaPlayback foreground-service notification is expected as a platform control while playback runs. No separate app-authored status or mute indicator is expected.
+
+## Setup record
+
+| Field | Value |
+|---|---|
+| Application source SHA / artifact IDs | |
+| Windows version / PC output device / driver | |
+| Android model / Android version | |
+| Wi-Fi access point / band (2.4 or 5 GHz) / hotspot | |
+| Android output route (speaker / wired / Bluetooth) | |
+| Test date | |
+
+## Combined procedure
+
+| Stage | Tasks | Procedure | Expected result |
+|---|---:|---|---|
+| 1. Silent startup and keepalive | #5 | Start the PC app once, then launch it a second time. Open Windows Volume Mixer. Leave it idle with no phone connected. | No first-run welcome or duplicate-instance popup. One Audio-Go process/session. Render session is present but produces no audible tone/click/noise. Closing the app releases the session. |
+| 2. Volume and mute matrix | #1–#5 | Connect Android. Adjust Windows master volume and Audio-Go app-session volume separately. Toggle Match PC Volume on/off. Change Android system media volume and Audio Gain separately. Test PC mute and zero-volume independently, then unmute. | With matching enabled, PC master + Audio-Go app gain affect phone playback. With matching disabled, Android user gain is preserved. Android system volume and Audio Gain remain independent. PC mute silences; zero slider is not reported as mute; unmute restores gain. No app-authored state notification. |
+| 3. Reconnect state restoration | #1, #4 | Disconnect. Change persisted Gain and Match PC preference while disconnected. Reconnect. Repeat with matching off. If possible, connect to a second PC that reports no volume-sync capability after the first PC was muted. | Saved settings apply before new stream starts. Initial stream volume uses new settings. Previous PC state does not leak to the next host. Restore failure must not start playback with stale values. |
+| 4. Output-route changes | #24, #5 | While playing, change Windows default output endpoint. On Android, switch speaker/wired/Bluetooth where available. Repeat while paused, then resume. | One local route recovery; no duplicate restarts, network-loss misclassification or stale event reviving stopped playback. PC control WebSocket remains after local rebuild. Record Android API level; API 37+ same-config callback is a known parked limitation. |
+| 5. Background and screen-off | #26 | Start playback, lock Android screen, leave app and remove it from Recents without force-stopping. Test screen-off/Doze and battery policy. | Playback continues while the started foreground service is alive; wake/Wi-Fi locks sustain active stream and release on pause/stop. Process force-stop/death is not guaranteed to restart (START_NOT_STICKY). Record OEM restrictions. |
+| 6. Wireless discovery and reconnect | #20, #22 | Test normal Wi-Fi, then one controlled Wi-Fi/AP/hotspot change. Briefly interrupt and restore connectivity. Try automatic rediscovery/reconnect. | Discovery workers stop/restart together; no mDNS leak. Recovery uses 2 s probe / 2 s timeout / 60 s budget, without duplicate workers. Record recovery time and device identity. Manual IP remains Wi-Fi/LAN only. |
+| 7. Jitter, loss and continuity | #18, #19, #23 | Listen on a clean link, then ordinary congested Wi-Fi / bursty delivery. Keep production frame contract at 10 ms. Observe jitter/receive diagnostics where available. | No runaway buffer growth or unbounded memory. Reorder/late/duplicate packets handled; PLC/rebuffer and re-anchor bounded. Record audible clicks/gaps/distortion. Do not change packetization from encoder-only benchmark data. |
+| 8. Capture format and conversion | #25 | Where hardware supports it, test 48 kHz stereo plus non-48 kHz and non-stereo layouts. Exercise a capture discontinuity (e.g. change output device/format). | Supported PCM/IEEE-float formats map channels correctly; unsupported/truncated formats fail safely. DATA_DISCONTINUITY resets resampler; SILENT alone does not. No sustained drift, channel swap or click. |
+| 9. Latency readout and calibration | #6–#7 | Verify main readout and expandable breakdown before/after valid UDP RTT arrives. Compare with physical loopback/recording if available. | Buffer-only known minimum is clearly a lower bound. History contains only full path estimates with valid RTT. Record comparison equipment; do not call it ear-to-ear calibrated latency without a measurement. |
+
+## Result record
+
+| Task group | Result (PASS / FAIL / NOT TESTED) | Observation / evidence | Follow-up |
+|---|---|---|---|
+| #1–#5 Volume, mute, keepalive | | | |
+| #6–#7 Latency | | | |
+| #18–#20 Frame, jitter, reconnect | | | |
+| #22–#23 Discovery, loss/reorder | | | |
+| #24 Route changes | | | |
+| #25 WASAPI conversion | | | |
+| #26 Background playback | | | |
+
+Only explicit device results count as physical acceptance. Use NOT TESTED rather than inferring success from CI, artifacts, source review or absence of a reported defect.

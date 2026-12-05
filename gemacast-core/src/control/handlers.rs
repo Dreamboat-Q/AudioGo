@@ -116,10 +116,7 @@ pub(crate) async fn handle_connect<P: ProcessLister + 'static>(
 ) -> Response {
     tracing::info!("HTTP POST /connect from {:?}", req.device_id);
 
-    let pc_link = Some(crate::network::NetworkLinkDetector::detect(
-        req.mode,
-        addr.ip(),
-    ));
+    let pc_link = Some(crate::network::NetworkLinkDetector::detect(addr.ip()));
 
     if !state.is_broadcasting.load(Ordering::Relaxed) {
         return control_error(

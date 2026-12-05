@@ -2,8 +2,7 @@
 
 /// Calls the Android Activity's `getTransportType()` method via JNI.
 ///
-/// Returns a pipe-delimited string like `"WIFI|ADB_ON"` indicating the
-/// active network transports and ADB status.
+/// Returns Android's active Wi-Fi frequency, hotspot state, and network handle.
 pub fn call_native_transport_check(app: &tauri::AppHandle) -> Result<String, String> {
     use std::sync::mpsc;
     use tauri::Manager;
@@ -51,7 +50,7 @@ pub fn call_native_transport_check(app: &tauri::AppHandle) -> Result<String, Str
         .map_err(|e| format!("Failed to receive JNI result: {}", e))?
 }
 
-fn call_native_string_method(
+pub(crate) fn call_native_string_method(
     app: &tauri::AppHandle,
     method: &'static str,
     argument: Option<String>,

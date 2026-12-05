@@ -4,13 +4,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gemacast_core::control::types::ConnectReq;
-use gemacast_core::domain::types::{AudioSource, ConnectionMode, DeviceId, JitterConfig, LinkPair};
+use gemacast_core::domain::types::{AudioSource, DeviceId, JitterConfig, LinkPair};
 
 use crate::services::audio::volume::{VolumeController, VolumeMix};
 use crate::traits::{
     ConnectParams, FrontendNotifier, PlatformService, PlaybackState, ResumeParams, SessionManager,
     SessionParams, StreamerControlClientFactory,
 };
+use tokio::sync::mpsc;
 
 pub struct AudioService {
     session: Arc<dyn SessionManager>,
@@ -21,6 +22,8 @@ pub struct AudioService {
     cached_link_pair: std::sync::Mutex<Option<LinkPair>>,
     recovery_task: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
     volume_mix: Arc<std::sync::Mutex<VolumeMix>>,
+    output_route_restart_pending: AtomicBool,
+    session_transition_lock: tokio::sync::Mutex<()>,
 }
 
 const RECOVERY_PROBE_INTERVAL: Duration = Duration::from_secs(2);
@@ -28,6 +31,8 @@ const RECOVERY_PROBE_INTERVAL: Duration = Duration::from_secs(2);
 const RECOVERY_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 const RECOVERY_BUDGET: Duration = Duration::from_secs(60);
+
+const OUTPUT_ROUTE_RESTART_COOLDOWN: Duration = Duration::from_millis(750);
 
 async fn run_link_recovery(
     client: Arc<dyn crate::traits::StreamerControlClient>,
@@ -94,19 +99,100 @@ impl AudioService {
             cached_link_pair: std::sync::Mutex::new(None),
             recovery_task: std::sync::Mutex::new(None),
             volume_mix: Arc::new(std::sync::Mutex::new(VolumeMix::default())),
+            output_route_restart_pending: AtomicBool::new(false),
+            session_transition_lock: tokio::sync::Mutex::new(()),
         }
     }
 
     pub async fn shutdown(&self) {
+        let _transition = self.session_transition_lock.lock().await;
         self.session.stop_session().await;
     }
 
+    /// Owns route recovery independently of the Tauri WebView lifecycle.
+    /// Native Android service callbacks and Oboe stream errors share this queue.
+    pub async fn run_output_route_restart_loop(
+        self: Arc<Self>,
+        mut requests: mpsc::UnboundedReceiver<()>,
+    ) {
+        let mut last_restart: Option<tokio::time::Instant> = None;
+
+        while requests.recv().await.is_some() {
+            // Mark immediately so a simultaneous user resume can own the recovery.
+            self.output_route_restart_pending
+                .store(true, Ordering::Release);
+
+            // Merge inventory and native-stream notifications from one physical route change.
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            while requests.try_recv().is_ok() {}
+
+            let Some(info) = self.session.session_info().await else {
+                self.output_route_restart_pending
+                    .store(false, Ordering::Release);
+                last_restart = None;
+                continue;
+            };
+
+            // Keep a paused stream paused. The pending rebuild is consumed when
+            // the user next resumes playback.
+            if !info.is_playing {
+                continue;
+            }
+
+            if let Some(last) = last_restart {
+                let remaining = OUTPUT_ROUTE_RESTART_COOLDOWN.saturating_sub(last.elapsed());
+                if !remaining.is_zero() {
+                    tokio::time::sleep(remaining).await;
+                    while requests.try_recv().is_ok() {}
+                }
+            }
+
+            let _transition = self.session_transition_lock.lock().await;
+
+            if !self.is_streaming.load(Ordering::Acquire) {
+                self.output_route_restart_pending
+                    .store(false, Ordering::Release);
+                last_restart = None;
+                continue;
+            }
+
+            let Some(latest_info) = self.session.session_info().await else {
+                self.output_route_restart_pending
+                    .store(false, Ordering::Release);
+                last_restart = None;
+                continue;
+            };
+            if !latest_info.is_playing {
+                continue;
+            }
+
+            if !self
+                .output_route_restart_pending
+                .swap(false, Ordering::AcqRel)
+            {
+                continue;
+            }
+
+            last_restart = Some(tokio::time::Instant::now());
+            if let Err(error) = self
+                .restart_session_locked(latest_info.exclusive_mode)
+                .await
+            {
+                self.output_route_restart_pending
+                    .store(true, Ordering::Release);
+                tracing::warn!("[AudioService] Output-route playback rebuild failed: {error}");
+            }
+        }
+    }
+
     pub async fn connect_to_streamer(&self, params: ConnectParams) -> Result<(), String> {
+        let _transition = self.session_transition_lock.lock().await;
+        self.output_route_restart_pending
+            .store(false, Ordering::Release);
         tracing::info!(
-            "[AudioService] Connect: ip={}, device={:?}, mode={:?}, jitter_preset=min_{}ms/cap_{}ms",
+            "[AudioService] Connect: ip={}, device={:?}, jitter_preset=min_{}ms/cap_{}ms",
             params.ip,
             params.device_id,
-            params.mode,
             params.jitter_config.min_depth_ms,
             params.jitter_config.comfort_cap_ms,
         );
@@ -123,7 +209,8 @@ impl AudioService {
                 device_id: params.device_id.clone(),
                 device_name: params.device_name.clone(),
                 source: None,
-                mode: params.mode,
+                // Keep the legacy protocol field fixed for older desktop builds.
+                mode: gemacast_core::domain::types::ConnectionMode::Wifi,
                 jitter_config: params.jitter_config.clone(),
                 bitrate: params.bitrate,
                 network_link: params.phone_network_link,
@@ -144,12 +231,6 @@ impl AudioService {
         };
         *self.cached_link_pair.lock().unwrap() = Some(link_pair);
 
-        if let Some(level) = response.pc_output_volume {
-            let muted = response.pc_output_muted.unwrap_or(false);
-            self.apply_pc_output_state(level, muted).await?;
-            self.notifier.emit_pc_volume_changed(level, muted);
-        }
-
         tracing::info!(
             "Network link pair: phone={:?}, pc={:?}, effective={:?}",
             link_pair.phone,
@@ -163,27 +244,35 @@ impl AudioService {
             params.jitter_config
         };
 
-        let is_tcp = params.mode == ConnectionMode::Adb;
+        let pc_output_state = response
+            .pc_output_volume
+            .map(|level| (level, response.pc_output_muted.unwrap_or(false)));
+        let initial_volume = {
+            let mut mix = self.volume_mix.lock().unwrap();
+            mix.update_pc_state(pc_output_state);
+            mix.effective()
+        };
 
         if let Err(error) = self
             .session
             .start_session(SessionParams {
                 jitter_config: effective_jitter_config,
-                is_tcp,
                 exclusive_mode: params.exclusive_mode,
+                initial_volume,
                 target_ip: Some(ip_addr),
-                mode: params.mode,
                 device_id: params.device_id.to_string(),
                 bitrate: params.bitrate,
                 network_link: link_pair.effective_link(),
-                session_token: response.session_token.clone(),
-                session_generation: response.session_generation,
             })
             .await
         {
             let _ = client.disconnect(params.device_id.clone()).await;
             *self.cached_link_pair.lock().unwrap() = None;
             return Err(error);
+        }
+
+        if let Some((level, muted)) = pc_output_state {
+            self.notifier.emit_pc_volume_changed(level, muted);
         }
 
         self.is_streaming.store(true, Ordering::Relaxed);
@@ -199,6 +288,7 @@ impl AudioService {
         ip: IpAddr,
         device_id: DeviceId,
     ) -> Result<(), String> {
+        let _transition = self.session_transition_lock.lock().await;
         tracing::info!(
             "[AudioService] Disconnect: ip={}, device={:?}",
             ip,
@@ -210,6 +300,8 @@ impl AudioService {
         let _ = client.disconnect(device_id).await;
 
         self.session.stop_session().await;
+        self.output_route_restart_pending
+            .store(false, Ordering::Release);
 
         *self.cached_link_pair.lock().unwrap() = None;
 
@@ -220,7 +312,24 @@ impl AudioService {
     }
 
     pub async fn start_audio_playback(&self, _resume: Option<ResumeParams>) -> Result<(), String> {
+        let _transition = self.session_transition_lock.lock().await;
         tracing::info!("[AudioService] Resume playback");
+
+        if self
+            .output_route_restart_pending
+            .swap(false, Ordering::AcqRel)
+        {
+            let Some(info) = self.session.session_info().await else {
+                return Err("No active session".into());
+            };
+            if let Err(error) = self.restart_session_locked(info.exclusive_mode).await {
+                self.output_route_restart_pending
+                    .store(true, Ordering::Release);
+                return Err(error);
+            }
+            return Ok(());
+        }
+
         self.session.resume_playback().await?;
         let info = self.session.session_info().await;
         let exclusive = info.as_ref().is_some_and(|i| i.exclusive_mode);
@@ -235,6 +344,7 @@ impl AudioService {
         _ip: Option<IpAddr>,
         _device_id: Option<DeviceId>,
     ) -> Result<(), String> {
+        let _transition = self.session_transition_lock.lock().await;
         tracing::info!("[AudioService] Pause playback");
         self.session.pause_playback().await?;
 
@@ -243,9 +353,12 @@ impl AudioService {
     }
 
     pub async fn kill_playback(&self) -> Result<(), String> {
+        let _transition = self.session_transition_lock.lock().await;
         tracing::warn!("[AudioService] Kill playback (forced teardown)");
         self.stop_link_recovery();
         self.session.stop_session().await;
+        self.output_route_restart_pending
+            .store(false, Ordering::Release);
 
         *self.cached_link_pair.lock().unwrap() = None;
 
@@ -255,8 +368,11 @@ impl AudioService {
         Ok(())
     }
 
-    pub fn notify_streaming_stopped(&self) {
+    pub async fn notify_streaming_stopped(&self) {
+        let _transition = self.session_transition_lock.lock().await;
         self.stop_link_recovery();
+        self.output_route_restart_pending
+            .store(false, Ordering::Release);
         self.is_streaming.store(false, Ordering::Relaxed);
         self.platform.set_streaming_flag(false);
         self.platform.sync_service(PlaybackState::Stopped, false);
@@ -302,6 +418,11 @@ impl AudioService {
     }
 
     pub async fn restart_session(&self, exclusive_mode: bool) -> Result<(), String> {
+        let _transition = self.session_transition_lock.lock().await;
+        self.restart_session_locked(exclusive_mode).await
+    }
+
+    async fn restart_session_locked(&self, exclusive_mode: bool) -> Result<(), String> {
         let info = self
             .session
             .session_info()
@@ -318,7 +439,7 @@ impl AudioService {
             info.jitter_config
         };
 
-        let is_tcp = info.mode == ConnectionMode::Adb;
+        let initial_volume = self.volume_mix.lock().unwrap().effective();
 
         tracing::info!(
             "[AudioService] Restart session: exclusive_mode={} (was {})",
@@ -326,21 +447,31 @@ impl AudioService {
             info.exclusive_mode,
         );
 
+        // start_session() tears down the previous session and its WebSocket task.
+        // Keep the peer identity so route-driven playback rebuilds also restore
+        // the control channel used for PC volume/mute synchronization.
+        let websocket_target = info
+            .target_ip
+            .map(|streamer_ip| (streamer_ip, info.device_id.clone()));
+
         self.session
             .start_session(SessionParams {
                 jitter_config,
-                is_tcp,
                 exclusive_mode,
+                initial_volume,
                 target_ip: info.target_ip,
-                mode: info.mode,
                 device_id: info.device_id,
                 bitrate: info.bitrate,
                 network_link: info.network_link,
-                session_token: info.session_token,
-                session_generation: info.session_generation,
             })
             .await?;
 
+        if let Some((streamer_ip, device_id)) = websocket_target {
+            self.establish_websocket(streamer_ip, device_id).await?;
+        }
+
+        self.output_route_restart_pending
+            .store(false, Ordering::Release);
         self.platform
             .sync_service(PlaybackState::Playing, exclusive_mode);
 
@@ -376,6 +507,9 @@ impl AudioService {
     }
 
     pub async fn set_volume(&self, linear: f32) -> Result<(), String> {
+        if !linear.is_finite() || linear < 0.0 {
+            return Err("Playback gain must be finite and non-negative".to_string());
+        }
         let effective = {
             let mut mix = self.volume_mix.lock().unwrap();
             mix.user_gain = linear;
@@ -395,9 +529,24 @@ impl AudioService {
         Ok(())
     }
 
-    pub async fn apply_pc_output_state(&self, level: f32, muted: bool) -> Result<(), String> {
-        VolumeController::apply_pc_state(&self.volume_mix, self.session.as_ref(), level, muted)
-            .await;
+    /// Restore both persisted playback settings together after a new connection.
+    /// This avoids retaining stale in-memory values across disconnect/reconnect.
+    pub async fn apply_playback_settings(
+        &self,
+        user_gain: f32,
+        match_pc: bool,
+    ) -> Result<(), String> {
+        if !user_gain.is_finite() || user_gain < 0.0 {
+            return Err("Playback gain must be a finite non-negative value".to_string());
+        }
+
+        let effective = {
+            let mut mix = self.volume_mix.lock().unwrap();
+            mix.user_gain = user_gain;
+            mix.match_pc = match_pc;
+            mix.effective()
+        };
+        self.session.set_volume(effective).await;
         Ok(())
     }
 
@@ -563,6 +712,16 @@ mod tests {
     use crate::testing::mocks::*;
     use crate::traits::SessionInfo;
 
+    async fn apply_pc_state(service: &AudioService, level: f32, muted: bool) {
+        VolumeController::apply_pc_state(
+            &service.volume_mix,
+            service.session.as_ref(),
+            level,
+            muted,
+        )
+        .await;
+    }
+
     fn make_service(
         session: Arc<MockSessionManager>,
         client: Arc<MockStreamerControlClient>,
@@ -593,6 +752,183 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn output_route_restart_received_while_paused_waits_for_user_resume() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: false,
+            bitrate: None,
+            jitter_config: JitterConfig::default(),
+            target_ip: None,
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::WifiUnknown,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client, platform));
+        service.is_streaming.store(true, Ordering::Release);
+        let (route_restart_tx, route_restart_rx) = mpsc::unbounded_channel();
+
+        let worker = tokio::spawn(
+            service
+                .clone()
+                .run_output_route_restart_loop(route_restart_rx),
+        );
+        route_restart_tx.send(()).unwrap();
+        drop(route_restart_tx);
+        worker.await.unwrap();
+
+        assert!(service.output_route_restart_pending.load(Ordering::Acquire));
+        assert!(
+            !session
+                .take_calls()
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. }))
+        );
+
+        service.start_audio_playback(None).await.unwrap();
+
+        let calls = session.take_calls();
+        assert!(
+            calls
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. })),
+            "a paused route recovery should rebuild on explicit resume"
+        );
+        assert!(
+            !calls
+                .iter()
+                .any(|call| matches!(call, SessionCall::ResumePlayback)),
+            "the dead playback control must not be resumed"
+        );
+        assert!(!service.output_route_restart_pending.load(Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn stopped_stream_ignores_a_queued_output_route_notification() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: true,
+            bitrate: None,
+            jitter_config: JitterConfig::default(),
+            target_ip: None,
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::WifiUnknown,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client, platform));
+        service.is_streaming.store(true, Ordering::Release);
+
+        service.notify_streaming_stopped().await;
+        assert!(!service.is_streaming.load(Ordering::Acquire));
+
+        let (route_restart_tx, route_restart_rx) = mpsc::unbounded_channel();
+        let worker = tokio::spawn(
+            service
+                .clone()
+                .run_output_route_restart_loop(route_restart_rx),
+        );
+        route_restart_tx.send(()).unwrap();
+        drop(route_restart_tx);
+        worker.await.unwrap();
+
+        assert!(
+            !session
+                .take_calls()
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. })),
+            "a stale route notification must not revive a stopped stream"
+        );
+        assert!(!service.output_route_restart_pending.load(Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn output_route_restart_loop_coalesces_duplicate_native_notifications() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: true,
+            bitrate: None,
+            jitter_config: JitterConfig::default(),
+            target_ip: None,
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::WifiUnknown,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client, platform));
+        service.is_streaming.store(true, Ordering::Release);
+        let (route_restart_tx, route_restart_rx) = mpsc::unbounded_channel();
+
+        let worker = tokio::spawn(
+            service
+                .clone()
+                .run_output_route_restart_loop(route_restart_rx),
+        );
+        route_restart_tx.send(()).unwrap();
+        route_restart_tx.send(()).unwrap();
+        drop(route_restart_tx);
+        worker.await.unwrap();
+
+        let starts = session
+            .take_calls()
+            .iter()
+            .filter(|call| matches!(call, SessionCall::StartSession { .. }))
+            .count();
+        assert_eq!(
+            starts, 1,
+            "one physical route transition should rebuild once"
+        );
+    }
+
+    #[tokio::test]
+    async fn restarting_session_should_restore_the_websocket_control_channel() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: true,
+            bitrate: Some(128_000),
+            jitter_config: JitterConfig::default(),
+            target_ip: Some("192.168.1.5".parse().unwrap()),
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::WifiUnknown,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = make_service(session.clone(), client, platform.clone());
+
+        service.restart_session(true).await.unwrap();
+
+        let calls = session.take_calls();
+        assert!(calls.iter().any(|call| matches!(
+            call,
+            SessionCall::StartSession {
+                exclusive_mode: true,
+                ..
+            }
+        )));
+        assert!(
+            calls
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartWsClient)),
+            "restarting playback must recreate the WebSocket control task"
+        );
+        assert!(platform.take_calls().iter().any(|call| matches!(
+            call,
+            PlatformCall::SyncService {
+                state: PlaybackState::Playing,
+                is_exclusive: true,
+            }
+        )));
+    }
+
+    #[tokio::test]
     async fn connect_should_send_http_then_start_session() {
         let session = Arc::new(MockSessionManager::new());
         let client = Arc::new(MockStreamerControlClient::new());
@@ -604,7 +940,6 @@ mod tests {
                 ip: "192.168.1.5".to_string(),
                 device_id: DeviceId("phone-1".into()),
                 device_name: "My Phone".into(),
-                mode: ConnectionMode::Wifi,
                 exclusive_mode: false,
                 jitter_config: JitterConfig::default(),
                 bitrate: None,
@@ -655,7 +990,6 @@ mod tests {
                 ip: "192.168.1.5".to_string(),
                 device_id: DeviceId("phone-1".into()),
                 device_name: "My Phone".into(),
-                mode: ConnectionMode::Wifi,
                 exclusive_mode: false,
                 jitter_config: JitterConfig::default(),
                 bitrate: Some(128000),
@@ -726,14 +1060,12 @@ mod tests {
         let session = Arc::new(MockSessionManager::new().with_session_info(SessionInfo {
             exclusive_mode: false,
             exclusive_granted: false,
-            mode: ConnectionMode::Wifi,
+            is_playing: true,
             bitrate: Some(128000),
             jitter_config: JitterConfig::default(),
             target_ip: Some("192.168.1.5".parse().unwrap()),
             device_id: "phone-1".into(),
             network_link: gemacast_core::domain::types::NetworkLink::Unknown,
-            session_token: None,
-            session_generation: None,
         }));
         let client = Arc::new(MockStreamerControlClient::new());
         let platform = Arc::new(MockPlatformService::new());
@@ -830,7 +1162,7 @@ mod tests {
         let platform = Arc::new(MockPlatformService::new());
         let service = make_service(session.clone(), client.clone(), platform.clone());
 
-        service.notify_streaming_stopped();
+        service.notify_streaming_stopped().await;
 
         let platform_calls = platform.take_calls();
         assert!(
@@ -899,7 +1231,7 @@ mod tests {
             Arc::new(MockStreamerControlClient::new()),
             platform.clone(),
         );
-        service.notify_streaming_stopped();
+        service.notify_streaming_stopped().await;
         assert!(
             synced_stopped(&platform.take_calls()),
             "notify_streaming_stopped must sync the service"
@@ -1091,7 +1423,7 @@ mod tests {
         let service = make_service(session.clone(), client.clone(), platform.clone());
 
         *service.cached_link_pair.lock().unwrap() = Some(LinkPair {
-            phone: NetworkLink::Adb,
+            phone: NetworkLink::WifiUnknown,
             pc: NetworkLink::Ethernet,
         });
 
@@ -1291,7 +1623,7 @@ mod tests {
 
             service.set_volume(1.0).await.unwrap();
             session.take_calls();
-            service.apply_pc_output_state(0.25, false).await.unwrap();
+            apply_pc_state(&service, 0.25, false).await;
 
             assert!(volumes(&session.take_calls()).is_empty());
             assert_eq!(service.volume_mix().pc_level, Some(0.25));
@@ -1302,7 +1634,7 @@ mod tests {
             let (session, service) = service();
 
             service.set_volume(1.0).await.unwrap();
-            service.apply_pc_output_state(0.25, false).await.unwrap();
+            apply_pc_state(&service, 0.25, false).await;
             session.take_calls();
             service.set_match_pc_volume(true).await.unwrap();
 
@@ -1316,7 +1648,7 @@ mod tests {
             service.set_volume(0.8).await.unwrap();
             service.set_match_pc_volume(true).await.unwrap();
             session.take_calls();
-            service.apply_pc_output_state(0.5, false).await.unwrap();
+            apply_pc_state(&service, 0.5, false).await;
 
             assert_eq!(volumes(&session.take_calls()), vec![0.4]);
         }
@@ -1325,7 +1657,7 @@ mod tests {
         async fn turning_matching_off_restores_the_unscaled_user_gain() {
             let (session, service) = service();
             service.set_volume(0.8).await.unwrap();
-            service.apply_pc_output_state(0.5, false).await.unwrap();
+            apply_pc_state(&service, 0.5, false).await;
             service.set_match_pc_volume(true).await.unwrap();
             session.take_calls();
             service.set_match_pc_volume(false).await.unwrap();
@@ -1336,15 +1668,15 @@ mod tests {
         async fn mute_unmute_preserves_pc_level_and_user_gain_ratio() {
             let (session, service) = service();
             service.set_volume(0.8).await.unwrap();
-            service.apply_pc_output_state(0.5, false).await.unwrap();
+            apply_pc_state(&service, 0.5, false).await;
             service.set_match_pc_volume(true).await.unwrap();
             session.take_calls();
-            service.apply_pc_output_state(0.5, true).await.unwrap();
+            apply_pc_state(&service, 0.5, true).await;
             assert_eq!(volumes(&session.take_calls()), vec![0.0]);
             assert_eq!(service.volume_mix().pc_level, Some(0.5));
             assert!(service.volume_mix().pc_muted);
             session.take_calls();
-            service.apply_pc_output_state(0.5, false).await.unwrap();
+            apply_pc_state(&service, 0.5, false).await;
             assert_eq!(volumes(&session.take_calls()), vec![0.4]);
             assert_eq!(service.volume_mix().pc_level, Some(0.5));
             assert!(!service.volume_mix().pc_muted);
@@ -1356,7 +1688,6 @@ mod tests {
                     ip: "192.168.1.5".to_string(),
                     device_id: DeviceId("phone-1".into()),
                     device_name: "My Phone".into(),
-                    mode: ConnectionMode::Wifi,
                     exclusive_mode: false,
                     jitter_config: JitterConfig::default(),
                     bitrate: None,
@@ -1367,7 +1698,57 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn the_handshake_seeds_the_pc_level_and_announces_it_to_the_frontend() {
+        async fn persisted_gain_and_pc_matching_are_used_for_initial_stream_volume() {
+            let session = Arc::new(MockSessionManager::new());
+            let client = Arc::new(MockStreamerControlClient::new().with_pc_output_volume(0.5));
+            let platform = Arc::new(MockPlatformService::new());
+            let service = make_service_with_notifier(
+                session.clone(),
+                client,
+                platform,
+                Arc::new(MockFrontendNotifier::new()),
+            );
+
+            service.apply_playback_settings(0.8, true).await.unwrap();
+            session.take_calls();
+            connect(&service).await;
+
+            assert!(session.take_calls().iter().any(|call| matches!(
+                call,
+                SessionCall::StartSession { initial_volume, .. } if (*initial_volume - 0.4).abs() < 0.0001
+            )));
+        }
+
+        #[tokio::test]
+        async fn a_handshake_without_pc_volume_cannot_reuse_the_previous_streamers_mute() {
+            let session = Arc::new(MockSessionManager::new());
+            let client = Arc::new(MockStreamerControlClient::new());
+            let platform = Arc::new(MockPlatformService::new());
+            let service = make_service_with_notifier(
+                session.clone(),
+                client,
+                platform,
+                Arc::new(MockFrontendNotifier::new()),
+            );
+
+            service.apply_playback_settings(0.8, true).await.unwrap();
+            apply_pc_state(&service, 0.2, true).await;
+            session.take_calls();
+
+            connect(&service).await;
+
+            let calls = session.take_calls();
+            assert!(calls.iter().any(|call| matches!(
+                call,
+                SessionCall::StartSession { initial_volume, .. } if (*initial_volume - 0.8).abs() < 0.0001
+            )));
+            let mix = service.volume_mix();
+            assert_eq!(mix.pc_level, None);
+            assert!(!mix.pc_muted);
+        }
+
+        #[tokio::test]
+        async fn the_handshake_seeds_pc_volume_before_the_output_stream_starts() {
             let session = Arc::new(MockSessionManager::new());
             let client = Arc::new(
                 MockStreamerControlClient::new()
@@ -1376,10 +1757,26 @@ mod tests {
             );
             let platform = Arc::new(MockPlatformService::new());
             let notifier = Arc::new(MockFrontendNotifier::new());
-            let service = make_service_with_notifier(session, client, platform, notifier.clone());
+            let service =
+                make_service_with_notifier(session.clone(), client, platform, notifier.clone());
+            service.set_match_pc_volume(true).await.unwrap();
+            session.take_calls();
 
             connect(&service).await;
 
+            let session_calls = session.take_calls();
+            assert!(session_calls.iter().any(|call| matches!(
+                call,
+                SessionCall::StartSession {
+                    initial_volume,
+                    ..
+                } if *initial_volume == 0.0
+            )));
+            assert!(
+                !session_calls
+                    .iter()
+                    .any(|call| matches!(call, SessionCall::SetVolume { .. }))
+            );
             assert_eq!(service.volume_mix().pc_level, Some(0.35));
             assert!(service.volume_mix().pc_muted);
             assert!(
@@ -1429,10 +1826,39 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn reconnect_settings_restore_gain_and_matching_as_one_update() {
+            let (session, service) = service();
+            apply_pc_state(&service, 0.5, false).await;
+            session.take_calls();
+
+            service.apply_playback_settings(0.8, true).await.unwrap();
+
+            assert_eq!(volumes(&session.take_calls()), vec![0.4]);
+            let mix = service.volume_mix();
+            assert_eq!(mix.user_gain, 0.8);
+            assert!(mix.match_pc);
+        }
+
+        #[tokio::test]
+        async fn reconnect_settings_restore_zero_gain_and_disable_stale_matching() {
+            let (session, service) = service();
+            apply_pc_state(&service, 0.5, false).await;
+            service.set_match_pc_volume(true).await.unwrap();
+            session.take_calls();
+
+            service.apply_playback_settings(1.0, false).await.unwrap();
+
+            assert_eq!(volumes(&session.take_calls()), vec![1.0]);
+            let mix = service.volume_mix();
+            assert_eq!(mix.user_gain, 1.0);
+            assert!(!mix.match_pc);
+        }
+
+        #[tokio::test]
         async fn moving_the_gain_slider_while_matching_keeps_the_pc_scaling() {
             let (session, service) = service();
 
-            service.apply_pc_output_state(0.5, false).await.unwrap();
+            apply_pc_state(&service, 0.5, false).await;
             service.set_match_pc_volume(true).await.unwrap();
             session.take_calls();
             service.set_volume(0.6).await.unwrap();

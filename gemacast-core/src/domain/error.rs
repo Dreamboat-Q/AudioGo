@@ -34,19 +34,6 @@ pub enum ProtocolError {
 
     #[error("packet payload is too large: maximum {max} bytes, got {got}")]
     PacketPayloadTooLarge { got: usize, max: usize },
-
-    #[error("ADB audio handshake field '{field}' is empty")]
-    EmptyAdbHandshakeField { field: &'static str },
-
-    #[error("ADB audio handshake field '{field}' is too long: maximum {max} bytes, got {got}")]
-    AdbHandshakeFieldTooLong {
-        field: &'static str,
-        got: usize,
-        max: usize,
-    },
-
-    #[error("ADB audio session credentials are missing: {field}")]
-    MissingAdbSessionCredential { field: &'static str },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -206,22 +193,20 @@ pub enum AudioError {
 
     #[error("playback control failed: {0}")]
     PlaybackControlFailed(String),
+}
 
-    #[cfg(target_os = "linux")]
-    #[error("PipeWire error: {0}")]
-    PipeWireError(String),
-
-    #[cfg(target_os = "linux")]
-    #[error("PipeWire connection failed: {0}")]
-    PipeWireConnectionFailed(String),
-
-    #[cfg(target_os = "macos")]
-    #[error("ScreenCaptureKit error: {0}")]
-    ScreenCaptureKitError(String),
-
-    #[cfg(target_os = "macos")]
-    #[error("ScreenCaptureKit permission denied — grant Screen Recording in System Settings")]
-    ScreenCapturePermissionDenied,
+impl AudioError {
+    /// Whether a stream failure indicates that its output device disappeared.
+    ///
+    /// On Android this is reported by Oboe's `on_error_after_close`; on CPAL
+    /// backends it is the corresponding device-unavailable stream error. The
+    /// mobile session layer uses this to rebuild playback on the newly routed device.
+    pub fn is_device_unavailable_stream_error(&self) -> bool {
+        matches!(
+            self,
+            Self::StreamError(cpal::StreamError::DeviceNotAvailable)
+        )
+    }
 }
 
 #[derive(ThisError, Debug)]
@@ -264,21 +249,6 @@ pub enum NetworkError {
 
     #[error("failed to serialize discovery payload")]
     Serialization(#[from] serde_json::Error),
-
-    #[error("failed to connect TCP stream to {addr}")]
-    TcpConnectFailed {
-        addr: String,
-        #[source]
-        source: std::io::Error,
-    },
-
-    #[error("failed to write {operation} to TCP stream at {addr}")]
-    TcpWriteFailed {
-        addr: String,
-        operation: &'static str,
-        #[source]
-        source: std::io::Error,
-    },
 
     #[error("connection lost or streamer stopped transmitting")]
     ConnectionLost,
@@ -537,19 +507,6 @@ mod tests {
                 "Expected GemaCastError::Control, got: {outer:?}"
             );
         }
-
-        #[test]
-        fn tcp_write_failure_should_identify_the_operation_and_address() {
-            let err = NetworkError::TcpWriteFailed {
-                addr: "127.0.0.1:23557".into(),
-                operation: "ADB audio handshake",
-                source: std::io::Error::new(std::io::ErrorKind::BrokenPipe, "closed"),
-            };
-            let message = err.to_string();
-
-            assert!(message.contains("ADB audio handshake"));
-            assert!(message.contains("127.0.0.1:23557"));
-        }
     }
 
     mod updater_error {
@@ -600,5 +557,19 @@ mod tests {
         fn codec_direction_decoder_should_display_lowercase() {
             assert_eq!(CodecDirection::Decoder.to_string(), "decoder");
         }
+    }
+}
+
+#[cfg(test)]
+mod stream_error_classification_tests {
+    use super::*;
+
+    #[test]
+    fn device_unavailable_stream_error_is_classified_for_recovery() {
+        assert!(
+            AudioError::StreamError(cpal::StreamError::DeviceNotAvailable)
+                .is_device_unavailable_stream_error()
+        );
+        assert!(!AudioError::NoOutputDevice.is_device_unavailable_stream_error());
     }
 }

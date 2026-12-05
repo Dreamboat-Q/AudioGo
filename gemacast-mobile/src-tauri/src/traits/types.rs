@@ -1,21 +1,16 @@
-use gemacast_core::control::SessionGeneration;
-use gemacast_core::domain::types::{ConnectionMode, DeviceId, JitterConfig, NetworkLink};
+use gemacast_core::domain::types::{DeviceId, JitterConfig, NetworkLink};
 use std::net::IpAddr;
 
 /// Parameters for starting a new audio playback session.
 #[derive(Debug, Clone)]
 pub struct SessionParams {
     pub jitter_config: JitterConfig,
-    pub is_tcp: bool,
     pub exclusive_mode: bool,
     pub target_ip: Option<IpAddr>,
-    pub mode: ConnectionMode,
     pub device_id: String,
     pub bitrate: Option<i32>,
-    /// Credentials returned by the acknowledged PC connection. Required for
-    /// the ADB audio socket; absent for UDP/Wi-Fi sessions.
-    pub session_token: Option<String>,
-    pub session_generation: Option<SessionGeneration>,
+    /// Gain applied before the Android output stream is activated.
+    pub initial_volume: f32,
     /// Effective network link for the session, used for runtime link-aware
     /// jitter policy (e.g. reorder tolerance). Derived from the connect-time
     /// [`LinkPair`]'s `effective_link()`.
@@ -27,14 +22,12 @@ pub struct SessionParams {
 pub struct SessionInfo {
     pub exclusive_mode: bool,
     pub exclusive_granted: bool,
-    pub mode: ConnectionMode,
+    pub is_playing: bool,
     pub bitrate: Option<i32>,
     pub jitter_config: JitterConfig,
     pub target_ip: Option<IpAddr>,
     pub device_id: String,
     pub network_link: NetworkLink,
-    pub session_token: Option<String>,
-    pub session_generation: Option<SessionGeneration>,
 }
 
 /// Simplified network interface info, decoupled from `netdev::Interface`.
@@ -45,7 +38,6 @@ pub struct InterfaceInfo {
     pub ipv4: Vec<std::net::Ipv4Addr>,
     pub ipv6: Vec<std::net::Ipv6Addr>,
     pub is_wifi: bool,
-    pub is_usb: bool,
 }
 
 /// Parameters for connecting to a streamer.
@@ -54,7 +46,6 @@ pub struct ConnectParams {
     pub ip: String,
     pub device_id: DeviceId,
     pub device_name: String,
-    pub mode: ConnectionMode,
     pub exclusive_mode: bool,
     pub jitter_config: JitterConfig,
     pub bitrate: Option<i32>,

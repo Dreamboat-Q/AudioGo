@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { tauriBridge } from './tauri-bridge';
-import { ConnectionMode } from './types';
 import { invokeCalls, setupInvokeMock } from '../__tests__/setup';
 
 beforeEach(() => {
@@ -15,7 +14,6 @@ describe('tauriBridge', () => {
       ip: '10.0.0.1',
       deviceId: 'dev1',
       deviceName: 'Device',
-      mode: ConnectionMode.Wifi,
       exclusiveMode: true,
       jitterConfig: {
         minDepthMs: 5,
@@ -25,7 +23,6 @@ describe('tauriBridge', () => {
       },
       bitratePreset: 'raw',
       customBitrateKbps: 0,
-      transport: null,
     });
 
     expect(invokeCalls).toHaveLength(1);
@@ -38,7 +35,6 @@ describe('tauriBridge', () => {
       ip: '10.0.0.1',
       deviceId: 'dev1',
       deviceName: 'Device',
-      mode: ConnectionMode.Wifi,
       exclusiveMode: true,
       jitterConfig: {
         minDepthMs: 5,
@@ -48,7 +44,6 @@ describe('tauriBridge', () => {
       },
       bitratePreset: 'custom',
       customBitrateKbps: 128,
-      transport: null,
     });
 
     expect(invokeCalls[0].cmd).toBe('connect_to_streamer');
@@ -78,10 +73,10 @@ describe('tauriBridge', () => {
   });
 
   it('startListeningForStreamers passes correct args', async () => {
-    await tauriBridge.startListeningForStreamers({ deviceId: 'dev1', mode: ConnectionMode.Wifi });
+    await tauriBridge.startListeningForStreamers({ deviceId: 'dev1' });
     expect(invokeCalls[0].cmd).toBe('start_listening_for_streamers');
     expect((invokeCalls[0].args as Record<string, unknown>).deviceId).toBe('dev1');
-    expect((invokeCalls[0].args as Record<string, unknown>).mode).toBe(ConnectionMode.Wifi);
+    expect(invokeCalls[0].args).toEqual({ deviceId: 'dev1' });
   });
 
   it('changeAudioSource passes correct args', async () => {

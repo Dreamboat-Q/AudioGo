@@ -23,7 +23,7 @@ pub const FORMAT_SILENCE: u8 = 2;
 ///
 /// The per-channel part is the whole reason this exists instead of being written inline
 /// at each call site. Every platform quotes its buffer size in frames — cpal's
-/// `FrameCount`, WASAPI's `GetBufferSize`, PipeWire's quantum — and a frame is one
+/// `FrameCount`, WASAPI's `GetBufferSize` — and a frame is one
 /// sample *per channel*, so the period is `frames / rate` and never
 /// `frames / (rate * channels)`. Dividing by the interleaved total reports half the true
 /// period, and that is exactly the confusion [`OPUS_FRAME_SIZE`] and
