@@ -10,9 +10,11 @@ on:
       - gemacast-mobile/package.json
       - gemacast-mobile/src-tauri/tauri.conf.json
       - .release-please-manifest.json
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: write
 
 concurrency:
   group: audio-go-release-tag-${{ github.ref }}
@@ -73,30 +75,31 @@ jobs:
           PY
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Generate release bot token
-        if: ${{ steps.version.outputs.version == '1.0.0' }}
-        id: release-token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_APP_PRIVATE_KEY }}
-          permission-contents: write
-
       - name: Push annotated release tag
         if: ${{ steps.version.outputs.version == '1.0.0' }}
         env:
-          RELEASE_TOKEN: ${{ steps.release-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
           tag="v${VERSION}"
           if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
-            echo "Tag ${tag} already exists; refusing to create or overwrite it."
-            exit 0
+            remote_commit="$(git ls-remote origin "refs/tags/${tag}^{}" | awk '{print $1}')"
+            if [ "$remote_commit" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag ${tag} exists but does not point to this release commit."
+              exit 1
+            fi
+            echo "Verified existing tag ${tag} points to this release commit."
+          else
+            git config user.name "Audio-Go Release Bot"
+            git config user.email "audio-go-release-bot@users.noreply.github.com"
+            git tag -a "${tag}" "${GITHUB_SHA}" -m "Audio-Go ${VERSION}"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git push origin "refs/tags/${tag}"
+            echo "Pushed annotated tag ${tag}."
           fi
-          git config user.name "Audio-Go Release Bot"
-          git config user.email "audio-go-release-bot@users.noreply.github.com"
-          git tag -a "${tag}" "${GITHUB_SHA}" -m "Audio-Go ${VERSION}"
-          git push "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${tag}"
-          echo "Pushed ${tag}; the tag-triggered Release workflow will build, sign and test the installers."
+
+          # GITHUB_TOKEN pushes do not start a second workflow; dispatch it explicitly.
+          gh workflow run release.yml --ref main -f tag="${tag}"
+          echo "Dispatched signed builds, Windows MSI and Android emulator installer tests for ${tag}."
