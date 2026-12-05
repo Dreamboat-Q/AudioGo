@@ -350,9 +350,7 @@ pub fn request_microphone_permission(_app: tauri::AppHandle) -> Result<String, S
 }
 
 #[tauri::command]
-pub fn get_microphone_capture_state(
-    _app: tauri::AppHandle,
-) -> Result<serde_json::Value, String> {
+pub fn get_microphone_capture_state(_app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     Err(MICROPHONE_DEFERRED_ERROR.to_string())
 }
 
