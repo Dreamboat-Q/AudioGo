@@ -341,50 +341,6 @@ pub fn get_network_link_pair(state: State<'_, AppState>) -> Option<NetworkLinkPa
     })
 }
 
-const MICROPHONE_DEFERRED_ERROR: &str =
-    "Microphone support is deferred to a later release and is unavailable in this first release.";
-
-#[tauri::command]
-pub fn request_microphone_permission(_app: tauri::AppHandle) -> Result<String, String> {
-    Err(MICROPHONE_DEFERRED_ERROR.to_string())
-}
-
-#[tauri::command]
-pub fn get_microphone_capture_state(_app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    Err(MICROPHONE_DEFERRED_ERROR.to_string())
-}
-
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub fn start_microphone_capture(
-    _app: tauri::AppHandle,
-    _host: String,
-    _port: Option<u16>,
-    _gain_db: Option<f32>,
-    _limiter: Option<bool>,
-    _noise_suppression: Option<bool>,
-    _agc: Option<bool>,
-    _aec: Option<bool>,
-    _input_source: Option<String>,
-) -> Result<(), String> {
-    Err(MICROPHONE_DEFERRED_ERROR.to_string())
-}
-
-#[tauri::command]
-pub fn stop_microphone_capture(_app: tauri::AppHandle) -> Result<(), String> {
-    Err(MICROPHONE_DEFERRED_ERROR.to_string())
-}
-
-#[cfg(test)]
-mod microphone_scope_tests {
-    use super::MICROPHONE_DEFERRED_ERROR;
-
-    #[test]
-    fn microphone_commands_are_explicitly_deferred_for_first_release() {
-        assert!(MICROPHONE_DEFERRED_ERROR.contains("deferred to a later release"));
-    }
-}
-
 #[cfg(test)]
 mod playback_gain_tests {
     use super::playback_gain_linear;

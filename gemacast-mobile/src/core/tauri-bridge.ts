@@ -131,30 +131,4 @@ export const tauriBridge = {
 
   checkExclusiveSupport: () => invoke<boolean>('check_exclusive_support'),
 
-  requestMicrophonePermission: () => invoke<string>('request_microphone_permission'),
-
-  getMicrophoneCaptureState: () =>
-    invoke<{
-      permission: string;
-      active: boolean;
-      peakDb: number;
-      rmsDb: number;
-      error: string | null;
-      noiseSuppression: boolean;
-      agc: boolean;
-      aec: boolean;
-    }>('get_microphone_capture_state'),
-
-  startMicrophoneCapture: (args: {
-    host: string;
-    port?: number;
-    gainDb?: number;
-    limiter?: boolean;
-    noiseSuppression?: boolean;
-    agc?: boolean;
-    aec?: boolean;
-    inputSource?: string;
-  }) => invoke('start_microphone_capture', args),
-
-  stopMicrophoneCapture: () => invoke('stop_microphone_capture'),
 };
