@@ -74,3 +74,10 @@ Last reconciled: 2026-12-05
 
 - The approved Audio-Go transport scope is wireless Wi-Fi/LAN only. PR #4 (`work/audio-go-adaptive`) currently contains Opus adaptation across Wi-Fi UDP and USB/ADB TCP senders; it is not eligible for wholesale merge.
 - If adaptive bitrate/complexity logic is reused, port only the Wi-Fi/LAN UDP implementation, inspect all callers for residual USB/ADB paths, and retain the MIT-derived attribution and license notice. Do not introduce USB/ADB as a transport or recurring setup dependency.
+
+## 2026-12-06 — Android Wi-Fi lock policy
+
+- On API 29–33, acquire both `WIFI_MODE_FULL_LOW_LATENCY` and `WIFI_MODE_FULL_HIGH_PERF`: Android documents LOW_LATENCY while foreground/screen-on and HIGH_PERF otherwise.
+- On API 34+, do not acquire HIGH_PERF because Android aliases it to LOW_LATENCY, which retains screen-on/foreground restrictions. This avoids a redundant lock without falsely promising screen-off low latency.
+- Both locks are released with playback locks on pause/stop/destroy. HIGH_PERF is limited to active playback and older API levels.
+- This is an evidence-based platform policy, not Xiaomi-specific proof. Xiaomi 13 Ultra / HyperOS 3 screen-off network stability must be physically measured.

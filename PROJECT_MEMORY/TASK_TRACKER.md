@@ -1,6 +1,6 @@
 # Audio-Go task tracker
 
-Last reconciled: 2026-12-05 · **First-release denominator: 15 tasks** (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 are future backlog only and excluded from progress/workload.
+Last reconciled: 2026-12-06 · **First-release denominator: 15 tasks** (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 are future backlog only and excluded from progress/workload.
 
 Status means source state only unless physical acceptance is explicitly recorded.
 
@@ -8,7 +8,7 @@ Status means source state only unless physical acceptance is explicitly recorded
 
 | # | Work item | Current status | Remaining acceptance |
 |---|---|---|---|
-| 1 | Windows system + Audio-Go app volume control phone stream | Source hardened; CI/build passed on `b66ba18` | PC endpoint + Audio-Go app-session gain combined; persisted Gain/Match PC restored before stream creation; failed restore aborts; missing handshake state clears previous host data. Windows Volume Mixer and actual device behavior remain for physical acceptance |
+| 1 | Windows system + Audio-Go app volume control phone stream | Source hardened; earlier CI/build passed on `b66ba18`; latest release-scope changes pending exact-SHA validation | PC endpoint + Audio-Go app-session gain combined; persisted Gain/Match PC restored before stream creation; failed restore aborts; missing handshake state clears previous host data. Windows Volume Mixer and actual device behavior remain for physical acceptance |
 | 2 | Independent Android playback volume | Implemented | Verify independence from PC gain/mute on Android |
 | 3 | Independent Audio Gain | Implemented | Verify independence from PC master and Android system volume |
 | 4 | PC mute synchronization | Source hardened; automated tests + CI passed | Endpoint/app-session mute read errors fail closed; missing PC volume data clears previous host mute; mute and zero volume remain distinct. Verify real mute/unmute propagation on device |
@@ -38,7 +38,7 @@ Latency shown is a partial estimate (phone buffer residence + RTT/2 + granted An
 | 16 | Input meters/clipping | Deferred | Peak hold and device validation |
 | 17 | Windows virtual microphone | Deferred | VB-Audio compatibility/device validation |
 
-These 11 microphone tasks are deliberately excluded from first release and do not count toward its progress or acceptance. Leave them untouched until a separate future microphone iteration is authorized.
+These 11 microphone tasks are deliberately excluded from first release and do not count toward its progress or acceptance. The existing prototype is retained dormant, but first-release UI/commands/Android permissions/Windows listener are disabled by commits `99e38adc` and `62296432`. Do not resume microphone implementation until a separate future microphone iteration is authorized.
 
 ## Group C — Transport and playback reliability (first-release tasks #18–#20, #22–#26)
 
@@ -69,3 +69,10 @@ These 11 microphone tasks are deliberately excluded from first release and do no
 5. Microphone is a separate future iteration, not a first-release task or acceptance condition.
 
 When a reported defect is fixed, record the fix and matching regression test and explicitly close it. Do not let old session notes keep a resolved bug in the active queue.
+
+
+## 2026-12-06 release-audit note
+
+- The first-release task denominator remains **15**; no microphone items were added to scope.
+- #26 Wi-Fi lock policy was refined in `cd8da28`: API 29–33 acquire both LOW_LATENCY and HIGH_PERF; API 34+ use LOW_LATENCY only because HIGH_PERF is aliased to LOW_LATENCY. Android official docs limit LOW_LATENCY to screen-on and foreground; OEM screen-off behaviour remains physical acceptance.
+- Exact SHA `cd8da28` has CI run `47545107928` pending and Test Builds run `47545102147` in progress at this note. Do not inherit older `b66ba18` green status as validation of this SHA.

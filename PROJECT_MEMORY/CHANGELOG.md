@@ -153,3 +153,11 @@ Historical note: earlier entries describing alternate wired/TCP encoder paths re
 - First static pass of #19 adaptive jitter and #23 packet-loss/reorder/PLC found no evidence-backed source edit to make; review coverage and remaining physical tests are recorded in CURRENT_STATUS and SESSION_LOG.
 - Corrected the task tracker validation checkpoint to CI `47505051800` / Test Builds `47505045658` on app SHA `26c8323`.
 - Recorded PR #4's USB/ADB TCP scope conflict; selective Wi-Fi UDP reuse only, not wholesale merge.
+
+## 2026-12-06 — enforced microphone deferral and Android Wi-Fi lock policy
+
+- `99e38adc` made the microphone deferral real in app entry points: UI unmounted, Tauri commands stubbed, Windows listener disabled, Android recording/microphone FGS permissions removed.
+- `62296432` fixed two Rustfmt differences identified by CI.
+- `ad5b2e6` corrected Windows test-package README to say PC-to-Android playback only.
+- `cd8da28` adds HIGH_PERF alongside LOW_LATENCY on API 29–33; API 34+ avoids the deprecated alias and keeps LOW_LATENCY only.
+- Exact-SHA CI/build for `cd8da28` were still pending/in progress at this handoff; no new package or validation pass claimed.

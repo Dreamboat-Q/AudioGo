@@ -4,6 +4,13 @@ Scope: **15 tasks** — #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #
 
 Run as one coordinated Windows + Android acceptance pass using artifacts built from the same application SHA. CI and package generation alone are not physical acceptance.
 
+## Xiaomi 13 Ultra / HyperOS 3 notes
+
+- Record the exact HyperOS build and Android API level; regional firmware can differ. Xiaomi documents a 64-bit Snapdragon 8 Gen 2, so the ARM64 test APK ABI is suitable, but no Xiaomi 13 Ultra physical test is implied.
+- Compare playback with screen on and screen off. Android LOW_LATENCY Wi-Fi lock is restricted to a connected AP, screen-on, foreground app; API 29–33 additionally use HIGH_PERF for background/screen-off, while API 34+ aliases HIGH_PERF to LOW_LATENCY and cannot obtain that old behaviour through this API.
+- If field testing shows screen-off network pauses, check Xiaomi's battery policy for Audio-Go and consider the app-specific **No restrictions** setting. HyperOS menu labels may vary by version/region; do not change the setting pre-emptively unless needed.
+- The normal Android mediaPlayback foreground-service notification is expected as a platform control while playback runs. No separate app-authored status or mute indicator is expected.
+
 ## Setup record
 
 | Field | Value |

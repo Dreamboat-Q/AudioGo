@@ -1,6 +1,6 @@
 # Active blockers and next actions
 
-Last reconciled: 2026-12-05 · Last application-code SHA: `b66ba1873ecfcb77caf65f92445a4b7776e24977`
+Last reconciled: 2026-12-06 · Latest application-code SHA: `cd8da28debc7aacc36d8d2a61bd81fdcd435e205`
 
 ## #22 — Network discovery worker lifecycle
 
@@ -65,3 +65,13 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 ## Known parked platform limit
 
 #24 API 37+ same-configuration AAudio route changes can keep a compatible stream open and require `AAudioStream_routingChangedCallback`. Rust oboe 0.6.1 lacks a setter. Three approaches assessed; native-wrapper fork parked. Keep this limitation explicit for API 37+ devices.
+
+
+## 2026-12-06 — release-scope and Android Wi-Fi lock audit
+
+- **Microphone exclusion was not enforced in source** despite the written scope. `PhoneMicrophone` was mounted in `AppShell`; Android manifest had RECORD_AUDIO and microphone FGS; Tauri commands invoked native capture; Windows bootstrap spawned the reverse-mic listener on TCP 17878.
+- **Fixes:** `99e38adc` removed the live UI mount, replaced Tauri command bodies with explicit deferred stubs, removed the Windows listener spawn/module export, and removed Android recording/microphone FGS permissions/type. `62296432` corrected the exact Rustfmt differences identified by CI. Existing prototype files remain dormant for later iteration.
+- Windows artifact README was corrected in `ad5b2e6`; it now describes PC-to-Android playback only and no longer instructs users to configure VB-Audio for deferred microphone input.
+- **#26 Wi-Fi lock policy:** `cd8da28` acquires both WIFI_MODE_FULL_LOW_LATENCY and WIFI_MODE_FULL_HIGH_PERF on API 29–33; API 34+ uses LOW_LATENCY only because HIGH_PERF aliases to LOW_LATENCY. Android docs state LOW_LATENCY is only active with an AP, screen on and app foreground. HyperOS screen-off scheduling still requires device measurement.
+- **Validation:** CI `47545107928` was pending and Test Builds `47545102147` was in progress for exact SHA `cd8da28debc7aacc36d8d2a61bd81fdcd435e205` at this handoff. No artifact ID or success is claimed yet.
+- **Remaining:** finish exact-SHA CI/build, then one coordinated physical acceptance of all 15 non-microphone tasks. Xiaomi 13 Ultra / HyperOS 3 is a target but has not been tested.

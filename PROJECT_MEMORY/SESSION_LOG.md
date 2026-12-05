@@ -422,3 +422,35 @@ Continue non-microphone work. Verify Wi-Fi/AP/hotspot/cellular transitions on a 
 - Reconnect/volume, host-state clearing, gain validation, keepalive, mute fail-closed, latency history and silent startup fixes are all present at latest application SHA.
 - Added `docs/FIRST_RELEASE_ACCEPTANCE.md` for one coordinated Windows + Android physical pass.
 - No physical device result recorded. API 37+ same-config routing callback remains explicitly parked.
+
+
+## 2026-12-06 — first-release code audit, mic isolation and Wi-Fi power policy
+
+### Exact changes / commits
+- `99e38adc986b100b7d5b14c20cbe944b1cf03088` — enforced first-release microphone deferral:
+  - removed PhoneMicrophone from AppShell;
+  - Tauri microphone commands return a deferred error instead of requesting permission or starting capture;
+  - Windows background bootstrap no longer starts the reverse-mic TCP server, and its module is no longer exported;
+  - Android manifest no longer declares RECORD_AUDIO or FOREGROUND_SERVICE_MICROPHONE; playback service is mediaPlayback only.
+- `6229643287799695752649933a9c44f89978a30e` — corrected Rustfmt-only differences found in the first CI attempt.
+- `ad5b2e6b8160785fc6991002a80949fc04f0fb63` — corrected generated Windows test-package README to describe playback-only scope and remove stale VB-Audio microphone instructions.
+- `cd8da28debc7aacc36d8d2a61bd81fdcd435e205` — Android Wi-Fi lock policy: API 29–33 acquire LOW_LATENCY + HIGH_PERF; API 34+ only LOW_LATENCY because HIGH_PERF is aliased to LOW_LATENCY.
+
+### Audit results
+- Mic mismatch was real: component was still mounted; Android permissions/service type were present; Windows listener started automatically at bootstrap. Above commits disable those first-release paths. Future prototype source remains dormant.
+- Android API review identified a low-latency lock screen-off limitation. API 29–33 dual-lock behaviour follows Android WifiManager documentation. API 34+ has no benefit from requesting deprecated HIGH_PERF because it maps to LOW_LATENCY; do not claim screen-off low-latency guarantee.
+- Current UI keeps the existing latency estimate, sparkline/history and expandable component breakdown. No playback/mute flashing indicator or custom state notification was added. Microphone level meters remain deferred with microphone.
+- Third-party review remains constrained by prior audit: LAN Audio MIT and Audio Share Apache-2.0 may be selectively reused with notices preserved; AudioRelay is behaviour reference only; Audio Plus/AS2P license/source not verified; PR #4 must not be merged wholesale because it contains USB/ADB transport work.
+
+### Validation state at handoff
+- Latest application SHA: `cd8da28debc7aacc36d8d2a61bd81fdcd435e205`.
+- CI run `47545107928`: pending.
+- Test Builds run `47545102147`: in progress (Windows x64 and Android arm64 jobs started; no artifact upload yet).
+- Earlier SHA `99e38adc` failed Windows/Android Rustfmt only; exact diff was reviewed and corrected in `62296432`. Do not classify that failed attempt as current-code failure or as a pass.
+- No physical Windows, Android or Xiaomi 13 Ultra acceptance has been performed.
+
+### Next action
+1. Confirm exact SHA `cd8da28` CI and both build jobs.
+2. Download and inspect only artifacts generated from that SHA.
+3. Complete project-memory reconciliation and retain PR #2 as Draft until physical acceptance is complete.
+4. Run one coordinated Windows + Android acceptance and record PASS / FAIL / NOT TESTED per group.
