@@ -341,107 +341,49 @@ pub fn get_network_link_pair(state: State<'_, AppState>) -> Option<NetworkLinkPa
     })
 }
 
+const MICROPHONE_DEFERRED_ERROR: &str =
+    "Microphone support is deferred to a later release and is unavailable in this first release.";
+
 #[tauri::command]
-pub fn request_microphone_permission(app: tauri::AppHandle) -> Result<String, String> {
-    #[cfg(target_os = "android")]
-    {
-        crate::services::discovery::native::call_native_string_method(
-            &app,
-            "requestMicrophonePermission",
-            None,
-        )
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = app;
-        Err("Phone microphone capture is available in the Android app".to_string())
-    }
+pub fn request_microphone_permission(_app: tauri::AppHandle) -> Result<String, String> {
+    Err(MICROPHONE_DEFERRED_ERROR.to_string())
 }
 
 #[tauri::command]
-pub fn get_microphone_capture_state(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    #[cfg(target_os = "android")]
-    {
-        let payload = crate::services::discovery::native::call_native_string_method(
-            &app,
-            "getMicrophoneCaptureState",
-            None,
-        )?;
-        serde_json::from_str(&payload)
-            .map_err(|error| format!("Invalid Android microphone state: {error}"))
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = app;
-        Err("Phone microphone capture is available in the Android app".to_string())
-    }
+pub fn get_microphone_capture_state(
+    _app: tauri::AppHandle,
+) -> Result<serde_json::Value, String> {
+    Err(MICROPHONE_DEFERRED_ERROR.to_string())
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn start_microphone_capture(
-    app: tauri::AppHandle,
-    host: String,
-    port: Option<u16>,
-    gain_db: Option<f32>,
-    limiter: Option<bool>,
-    noise_suppression: Option<bool>,
-    agc: Option<bool>,
-    aec: Option<bool>,
-    input_source: Option<String>,
+    _app: tauri::AppHandle,
+    _host: String,
+    _port: Option<u16>,
+    _gain_db: Option<f32>,
+    _limiter: Option<bool>,
+    _noise_suppression: Option<bool>,
+    _agc: Option<bool>,
+    _aec: Option<bool>,
+    _input_source: Option<String>,
 ) -> Result<(), String> {
-    #[cfg(target_os = "android")]
-    {
-        let payload = serde_json::json!({
-            "host": host,
-            "port": port.unwrap_or(17878),
-            "gainDb": gain_db.unwrap_or(0.0).clamp(-24.0, 12.0),
-            "limiter": limiter.unwrap_or(true),
-            "noiseSuppression": noise_suppression.unwrap_or(true),
-            "agc": agc.unwrap_or(false),
-            "aec": aec.unwrap_or(false),
-            "inputSource": input_source.unwrap_or_else(|| "MIC".to_string()),
-        })
-        .to_string();
-        crate::services::discovery::native::call_native_string_method(
-            &app,
-            "startMicrophoneCapture",
-            Some(payload),
-        )?;
-        Ok(())
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (
-            app,
-            host,
-            port,
-            gain_db,
-            limiter,
-            noise_suppression,
-            agc,
-            aec,
-            input_source,
-        );
-        Err("Phone microphone capture is available in the Android app".to_string())
-    }
+    Err(MICROPHONE_DEFERRED_ERROR.to_string())
 }
 
 #[tauri::command]
-pub fn stop_microphone_capture(app: tauri::AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "android")]
-    {
-        crate::services::discovery::native::call_native_string_method(
-            &app,
-            "stopMicrophoneCapture",
-            None,
-        )?;
-        Ok(())
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = app;
-        Err("Phone microphone capture is available in the Android app".to_string())
+pub fn stop_microphone_capture(_app: tauri::AppHandle) -> Result<(), String> {
+    Err(MICROPHONE_DEFERRED_ERROR.to_string())
+}
+
+#[cfg(test)]
+mod microphone_scope_tests {
+    use super::MICROPHONE_DEFERRED_ERROR;
+
+    #[test]
+    fn microphone_commands_are_explicitly_deferred_for_first_release() {
+        assert!(MICROPHONE_DEFERRED_ERROR.contains("deferred to a later release"));
     }
 }
 

@@ -344,8 +344,7 @@ impl EngineReady {
 
         let mut set = JoinSet::new();
 
-        #[cfg(target_os = "windows")]
-        crate::tasks::reverse_mic_server::spawn(&mut set);
+        // Reverse microphone transport is deferred; do not bind its TCP listener in this release.
 
         tracing::info!("Spawning all background tasks...");
 

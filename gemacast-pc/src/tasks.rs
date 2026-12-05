@@ -6,5 +6,3 @@ pub mod udp_listener;
 pub mod updater;
 pub mod volume_watcher;
 
-#[cfg(target_os = "windows")]
-pub mod reverse_mic_server;
