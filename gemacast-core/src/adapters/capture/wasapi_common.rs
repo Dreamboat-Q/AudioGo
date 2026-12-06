@@ -993,13 +993,7 @@ mod tests {
             let counters = CaptureCounters::default();
 
             unsafe {
-                decode_samples_to_f32(
-                    samples.as_ptr(),
-                    &format,
-                    2,
-                    &mut output,
-                    &counters,
-                );
+                decode_samples_to_f32(samples.as_ptr(), &format, 2, &mut output, &counters);
             }
 
             assert_eq!(output, vec![-1.0, 0.0, 127.0 / 128.0, -0.5]);

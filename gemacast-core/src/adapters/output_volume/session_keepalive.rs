@@ -171,7 +171,10 @@ fn build_keepalive_stream(
         cpal::SampleFormat::U8 => build_unsigned_silence_stream!(u8, 1u8 << 7),
         cpal::SampleFormat::U16 => build_unsigned_silence_stream!(u16, 1u16 << 15),
         cpal::SampleFormat::U24 => {
-            build_unsigned_silence_stream!(cpal::U24, cpal::U24::new(1u32 << 23).expect("midpoint is a valid U24 sample"))
+            build_unsigned_silence_stream!(
+                cpal::U24,
+                cpal::U24::new(1u32 << 23).expect("midpoint is a valid U24 sample")
+            )
         }
         cpal::SampleFormat::U32 => build_unsigned_silence_stream!(u32, 1u32 << 31),
         cpal::SampleFormat::U64 => build_unsigned_silence_stream!(u64, 1u64 << 63),
