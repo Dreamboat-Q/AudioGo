@@ -710,7 +710,7 @@ jobs:
       - host
       - sign-release
       - generate-updater
-    if: ${{ always() && needs.host.result == 'success' && (needs.sign-release.result == 'skipped' || needs.sign-release.result == 'success') && (needs.generate-updater.result == 'skipped' || needs.generate-updater.result == 'success') }}
+    if: ${{ always() && needs.host.result == 'success' && needs.sign-release.result == 'success' && needs.generate-updater.result == 'success' }}
     runs-on: "ubuntu-24.04"
     environment: Production
     env:
@@ -741,6 +741,8 @@ jobs:
       - test-android-apk
       - installer-tests-gate
       - sign-release
+      - generate-updater
+      - announce
     if: >-
       always() && needs.host.result == 'success' &&
       (needs.build-msi.result == 'failure' ||
@@ -748,7 +750,9 @@ jobs:
        needs.test-msi.result == 'failure' ||
        needs.test-android-apk.result == 'failure' ||
        needs.installer-tests-gate.result == 'failure' ||
-       needs.sign-release.result == 'failure')
+       needs.sign-release.result == 'failure' ||
+       needs.generate-updater.result == 'failure' ||
+       needs.announce.result == 'failure')
     runs-on: ubuntu-24.04
     environment: Production
     env:
