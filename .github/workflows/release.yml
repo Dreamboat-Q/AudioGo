@@ -841,10 +841,7 @@ jobs:
     if: >-
       always() &&
       (
-        (
-          (needs.plan.result == 'failure' || needs.plan.result == 'cancelled') &&
-          needs.plan.outputs.publishing == 'true'
-        ) ||
+        (needs.plan.result == 'failure' || needs.plan.result == 'cancelled') ||
         (
           needs.plan.result == 'success' &&
           needs.plan.outputs.publishing == 'true' &&
