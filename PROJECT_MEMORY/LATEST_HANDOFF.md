@@ -13,17 +13,20 @@ Memory branch: `work/audio-go-integration`
 | PR #5 | Merged; merge commit / main `a587fc2d4a31eeb7cca1f22783350061785d1bde` |
 | PR #4 | Open Draft; do not merge wholesale (contains USB/ADB adaptation outside product scope) |
 | PR #6 | Open; alternate remediation branch `fix/cloud-audit-release`, head `a09f3be4786017aedadf356938563e0871f19dd0` |
-| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `6c64440a36ff232a85fafe35eb443b458f487bb8` |
+| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `8244933231a887f4e6c3b3623c6c4a49cb5d7504` |
 | Main CI | `47600305096`: SUCCESS on exact main SHA |
 | Failed first Release | `47600323899`: FAILURE; details below |
-| PR #7 latest CI | `47652596584`: running |
-| PR #7 latest Test Builds | `47652596627`: running |
+| PR #7 latest CI | `47652998223`: running |
+| PR #7 latest Test Builds | `47652998250`: running |
 
 PR #7's current head includes two focused follow-up commits:
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: emulator APK lookup uses absolute workspace path.
-- `6c64440a36ff232a85fafe35eb443b458f487bb8`: makes the emulator script POSIX-shell-safe and keeps path lookup, export and test invocation in one shell command.
+- `6c64440a36ff232a85fafe35eb443b458f487bb8`: makes the Test Builds emulator script POSIX-shell-safe and keeps path lookup, export and test invocation in one shell command.
+- `8244933231a887f4e6c3b3623c6c4a49cb5d7504`: changes the formal Release emulator action to invoke the same test script by absolute `$GITHUB_WORKSPACE` path.
 
 The prior PR #7 head `b18e23f05a9b6db505f0969b2787d7e982910bc0` had CI `47631105583` SUCCESS. Test Builds `47631105588` passed Windows MSI install/launch/uninstall and built Android Universal + ARM64 APKs, but emulator job failed because `find android-apk` used a relative path from the emulator action's execution context. The emulator itself booted and artifact download succeeded. That failure is not an APK build or emulator boot failure.
+
+The successful tag workflow run `47600305078` created annotated `v1.0.0` from the main push SHA `a587fc2d4a31eeb7cca1f22783350061785d1bde` and explicitly dispatched Release. The later rollback deleted that tag.
 
 ## Release run 47600323899 — exact job outcomes
 
@@ -73,7 +76,7 @@ Cloud evidence currently available:
 
 ## Immediate next actions
 
-1. Wait for exact PR #7 CI `47652596584` and Test Builds `47652596627`; inspect every job, especially the emulator job and the new APK lookup.
+1. Wait for exact PR #7 CI `47652998223` and Test Builds `47652998250`; inspect every job, especially the emulator job and the new APK lookup.
 2. If a real failure occurs, inspect its log and fix once in the PR branch; do not repeat old PNG/firewall investigations that already have passing regression evidence.
 3. Merge PR #7 only after exact-head CI and all Test Builds jobs pass. Keep PR #6 separate/obsolete unless review proves a required missing change.
 4. Recreate annotated tag `v1.0.0` against the merged main commit through `.github/workflows/publish-release-tag.yml` (manual workflow_dispatch is required because the prior rollback deleted the tag and no version file changed).

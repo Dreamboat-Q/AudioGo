@@ -11,7 +11,7 @@ Memory branch: `work/audio-go-integration`
 - PR #5 merged at `a587fc2d4a31eeb7cca1f22783350061785d1bde`; this is current main.
 - PR #4 remains Draft and contains USB/ADB-related changes outside the wireless-only product scope.
 - PR #6 is open on `fix/cloud-audit-release`.
-- PR #7 is open on `work/v1.0.0-release-remediation`, latest head `6c64440a36ff232a85fafe35eb443b458f487bb8`.
+- PR #7 is open on `work/v1.0.0-release-remediation`, latest head `8244933231a887f4e6c3b3623c6c4a49cb5d7504`.
 - Main CI `47600305096`: SUCCESS on exact main SHA.
 - PR #7 latest exact-head CI `47652596584` and Test Builds `47652596627`: running; earlier run IDs are superseded and must not be inherited.
 
@@ -28,7 +28,7 @@ The current PR #7 rollback script preserves the committed 1.0.0 baseline when th
 - Prior head `b18e23f05a9b6db505f0969b2787d7e982910bc0`: CI `47631105583` SUCCESS.
 - Test Builds `47631105588`: Windows MSI built and installed; custom and default install, TCP/UDP LocalSubnet rules, app launch, uninstall, cleanup and user-owned firewall rule preservation all PASS. Android Universal + ARM64 debug APK builds PASS. Emulator booted and artifact download succeeded, but the script failed before install because relative `find android-apk` returned no path.
 - Follow-up commit `4d934db3329c84044a7ee86132e42f71d1a2bcf0` changed APK lookup to absolute workspace path.
-- Follow-up commit `6c64440a36ff232a85fafe35eb443b458f487bb8` made the lookup POSIX-shell-safe and kept find/export/test in one shell command.
+- Follow-up commit `6c64440a36ff232a85fafe35eb443b458f487bb8` made the Test Builds lookup POSIX-shell-safe and kept find/export/test in one shell command. Commit `8244933231a887f4e6c3b3623c6c4a49cb5d7504` changed the formal Release emulator script invocation to an absolute workspace path.
 - Latest exact-head CI `47652596584` and Test Builds `47652596627` are running. Only their final results can validate `6c64440`.
 
 PR #7 also regenerates Android icons from canonical `assets/logo.svg`; previous build logs show `tauri icon ../assets/logo.svg` ran before both APK builds, and both debug APK variants were produced. WiX rules are scoped to LocalSubnet and uninstall removes only installer-owned rules. Source changes extend #5 keepalive silence format coverage and #25 WASAPI float64/PCM8/PCM64 conversion coverage.
@@ -63,7 +63,7 @@ The merged main source contains the first-release implementation baseline. PR #7
 - Android signing secrets and GPG private key/passphrase have not yet been tested by a completed release run. Do not infer they are missing: the prior release run skipped GPG because installer gates failed.
 - GPG fingerprint must remain `39CC5E917268B9C8BCDF8808CD07F0895F742E6F`.
 - The tag workflow validates Cargo.toml, Cargo.lock workspace packages, mobile package, Tauri config and release manifest; all currently read 1.0.0.
-- Because rollback deleted the tag and no version file needs changing, run `publish-release-tag.yml` with workflow_dispatch after PR #7 merges, then explicitly dispatch `release.yml`.
+- The prior tag workflow run `47600305078` created `v1.0.0` against main SHA `a587fc2d4a31eeb7cca1f22783350061785d1bde`; rollback later deleted it. Because rollback deleted the tag and no version file needs changing, run `publish-release-tag.yml` with workflow_dispatch after PR #7 merges, then explicitly dispatch `release.yml`.
 - Do not publish unsigned assets or bypass cloud install gates.
 
 ## Local workspace

@@ -11,7 +11,7 @@
 - Installer gate FAILURE; Android APK test SKIPPED; GPG signing SKIPPED; updater generation SKIPPED; announce FAILURE.
 - Rollback FAILURE: Release deleted, tag deleted, but old rollback script attempted 1.0.0→0.0.0 and pushed `rollback-1.0.0`; PR creation denied by GitHub Actions policy. Main remains unchanged.
 - Additional artifacts: plan manifest `15967295374`; global `15967172911`; dist manifest `15966973052`; cargo-dist cache `15966756462`; Windows local archive `15966608941`; MSI `15966803591`.
-- Current tag list is empty; `v1.0.0` Release lookup returns 404. Main version files and Cargo.lock workspace packages all read 1.0.0.
+- Tag workflow run `47600305078` created annotated `v1.0.0` against main SHA `a587fc2d4a31eeb7cca1f22783350061785d1bde`; rollback later deleted it. Current tag list is empty; `v1.0.0` Release lookup returns 404. Main version files and Cargo.lock workspace packages all read 1.0.0.
 
 ### PR #7 prior head — `b18e23f05a9b6db505f0969b2787d7e982910bc0`
 - CI Validation `47631105583`: SUCCESS.
@@ -23,9 +23,10 @@
 ### PR #7 follow-up commits and latest exact-SHA runs
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: changed emulator APK lookup to absolute `GITHUB_WORKSPACE`.
 - `6c64440a36ff232a85fafe35eb443b458f487bb8`: POSIX-safe single-shell lookup/export/test invocation; changed blob `640652b41831e0b695ae5dfb666cefd01319ecf0`.
-- CI Validation `47652596584`: running.
-- Test Builds `47652596627`: running.
-- Earlier intermediate runs `47652311810` / `47652312046` were superseded by the newer commit and must not be treated as final evidence.
+- `8244933231a887f4e6c3b3623c6c4a49cb5d7504`: formal Release workflow now invokes emulator test script via absolute workspace path; changed blob `022f93cd290e134c4296f0d45299eedc80f3b346`.
+- CI Validation `47652998223`: running.
+- Test Builds `47652998250`: running.
+- Earlier intermediate runs `47652311810` / `47652312046` and `47652596584` / `47652596627` were superseded by later commits and must not be treated as final evidence.
 
 ### Physical acceptance
 No physical Windows/Android playback or Xiaomi 13 Ultra / HyperOS 3 test has been performed. Debug APK builds and emulator installation are not physical audio acceptance.

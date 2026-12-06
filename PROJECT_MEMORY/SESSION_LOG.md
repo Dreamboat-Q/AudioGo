@@ -500,3 +500,12 @@ Continue non-microphone work. Verify Wi-Fi/AP/hotspot/cellular transitions on a 
 5. Perform the coordinated physical Windows + Android Wi-Fi acceptance; Xiaomi 13 Ultra / HyperOS 3 remains NOT TESTED.
 
 First-release denominator remains exactly 15. Microphone #8–#17 and #21 remain future backlog only.
+
+
+## 2026-12-06 — formal Release emulator path aligned with Test Builds
+
+- PR #7 head advanced from `6c64440` to `8244933231a887f4e6c3b3623c6c4a49cb5d7504`.
+- During review, the formal Release workflow's Android emulator action still invoked `.github/scripts/test-android-emulator.sh` by a relative path even after Test Builds had been hardened. Updated it to `$GITHUB_WORKSPACE/.github/scripts/test-android-emulator.sh` in commit `8244933`; blob `022f93cd290e134c4296f0d45299eedc80f3b346` verified at the new commit.
+- Latest exact-head CI Validation `47652998223` and Test Builds `47652998250` are running. Prior run IDs were superseded; inspect every job on the latest SHA before merge.
+- Tag workflow `47600305078` had successfully created annotated `v1.0.0` against main SHA `a587fc2d4a31eeb7cca1f22783350061785d1bde` and explicitly dispatched Release. Release rollback later deleted the tag and Release.
+- The repository is a fork, so `prepare-release.yml` intentionally skipped its Release Please job; this is separate from the manually dispatched tag and Release workflows, which use `GITHUB_TOKEN`.

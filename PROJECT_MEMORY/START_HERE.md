@@ -14,7 +14,7 @@ Live main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 - Main CI `47600305096`: SUCCESS on exact main SHA.
 - Release run `47600323899`: FAILURE. Rollback deleted both the v1.0.0 tag and GitHub Release. GitHub tag list is empty and Release API returns 404.
 - Main version files and Cargo.lock workspace packages still consistently say 1.0.0. The failed rollback's 0.0.0 commit exists only on abandoned branch `rollback-1.0.0`; it was not merged to main.
-- PR #7 exact-head CI `47652596584` and Test Builds `47652596627` are currently running. Do not inherit results from earlier SHAs.
+- PR #7 exact-head CI `47652998223` and Test Builds `47652998250` are currently running. Do not inherit results from earlier SHAs.
 
 ## Fast recovery (read in this order)
 
