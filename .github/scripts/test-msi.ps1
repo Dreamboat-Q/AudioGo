@@ -204,6 +204,22 @@ if (Test-Path $startMenu) {
     }
 }
 
+# Add a separately user-owned rule for the same EXE. Uninstall may remove only
+# Audio-Go's two installer-owned rules; it must preserve this custom rule.
+$preservedRuleName = "Audio-Go User Rule Preservation Test $env:GITHUB_RUN_ID"
+$preservedRuleCreated = $false
+if (Test-Path $exePath) {
+    try {
+        New-NetFirewallRule -DisplayName $preservedRuleName -Direction Inbound -Action Allow -Program $exePath -Protocol UDP -Profile Private -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
+        $preservedRuleCreated = $true
+        Write-Host "PASS: created user-owned firewall preservation sentinel"
+    } catch {
+        $errors += "Could not create user-owned firewall preservation sentinel: $($_.Exception.Message)"
+    }
+} else {
+    $errors += "Could not create firewall preservation sentinel because the installed EXE is missing"
+}
+
 # Smoke-test the actual Windows EXE. A failed assertion must not skip uninstall.
 $app = $null
 if (Test-Path $exePath) {
@@ -266,6 +282,21 @@ foreach ($displayName in @("Audio-Go (TCP)", "Audio-Go (UDP)")) {
         Write-Host "PASS: $displayName firewall rule removed"
     } else {
         $errors += "$displayName firewall rule still exists after uninstall"
+    }
+}
+
+if ($preservedRuleCreated) {
+    $preservedRules = @(Get-NetFirewallRule -DisplayName $preservedRuleName -ErrorAction SilentlyContinue)
+    if ($preservedRules.Count -gt 0) {
+        Write-Host "PASS: user-owned firewall rule was preserved by uninstall"
+    } else {
+        $errors += "User-owned firewall rule was removed by MSI uninstall"
+    }
+    $preservedRules | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    if (Get-NetFirewallRule -DisplayName $preservedRuleName -ErrorAction SilentlyContinue) {
+        $errors += "Test firewall preservation sentinel could not be cleaned up"
+    } else {
+        Write-Host "PASS: firewall preservation sentinel cleaned up by test"
     }
 }
 

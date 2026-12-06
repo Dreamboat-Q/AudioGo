@@ -58,10 +58,10 @@
     <!-- Explicitly close the desktop application before upgrading or uninstalling. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
 
-    <!-- Forcefully delete ANY firewall rules associated with the executable on uninstall (catches Windows Defender auto-generated rules).
-         netsh is invoked directly rather than through cmd.exe /c: no shell feature is used, and one fewer process means one fewer
-         chance of a console window. Return="ignore" already tolerates "no rules matched". -->
-    <CustomAction Id="RemoveFirewallRules" Directory="INSTALLFOLDER" ExeCommand="[SystemFolder]netsh.exe advfirewall firewall delete rule name=all program=&quot;[INSTALLFOLDER]gemacast-pc.exe&quot;" Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Remove only the two firewall rules owned by this installer. Never delete every
+         rule that references this executable: a user may have created their own rule. -->
+    <CustomAction Id="RemoveAudioGoFirewallTcp" Directory="INSTALLFOLDER" ExeCommand="[SystemFolder]netsh.exe advfirewall firewall delete rule name=&quot;Audio-Go (TCP)&quot; program=&quot;[INSTALLFOLDER]gemacast-pc.exe&quot;" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RemoveAudioGoFirewallUdp" Directory="INSTALLFOLDER" ExeCommand="[SystemFolder]netsh.exe advfirewall firewall delete rule name=&quot;Audio-Go (UDP)&quot; program=&quot;[INSTALLFOLDER]gemacast-pc.exe&quot;" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!-- Exclude 23555-23559 from ephemeral allocation, so Windows cannot hand one of our
          ports to another program's outbound socket and leave us unable to bind. The block
@@ -83,7 +83,8 @@
            row is virtual, so "override" replaces it instead of clashing with it. The
            _X64 suffix tracks InstallerPlatform in msi.wixproj. -->
       <Custom Action="override Wix4CloseApplications_X64" After="InstallInitialize" />
-      <Custom Action="RemoveFirewallRules" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="RemoveAudioGoFirewallTcp" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="RemoveAudioGoFirewallUdp" After="RemoveAudioGoFirewallTcp" Condition="REMOVE=&quot;ALL&quot;" />
       <!-- Last, so nothing is still bound in the range netsh has to exclude. -->
       <Custom Action="ReservePortsTcp" Before="InstallFinalize" Condition="NOT REMOVE" />
       <Custom Action="ReservePortsUdp" After="ReservePortsTcp" Condition="NOT REMOVE" />
