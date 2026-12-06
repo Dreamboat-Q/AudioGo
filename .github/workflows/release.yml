@@ -10,7 +10,7 @@
 # * uploads those artifacts to temporary workflow zip
 # * on success, uploads the artifacts to a GitHub Release
 # * tests the Windows MSI and Android APK installers
-# * on any failure after release creation, rolls back (deletes tag + release, reverts versions)
+# * on any failure after release creation, removes the unverified tag and release; version files stay intact
 #
 
 name: Release
@@ -588,7 +588,7 @@ jobs:
         with:
           api-level: 31
           arch: x86_64
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-window -no-boot-anim -gpu swiftshader_indirect
           disable-animations: true
           script: bash .github/scripts/test-android-emulator.sh
 
