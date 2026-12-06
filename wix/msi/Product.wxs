@@ -114,24 +114,25 @@
 
     <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
 
-      <!-- Main executable with firewall exception -->
+      <!-- Main executable and explicit local-subnet firewall exceptions. -->
       <Component Id="MainExecutable" Guid="*">
         <File Id="GemacastExe"
               Source="$(var.SourceDir)\gemacast-pc.exe"
-              KeyPath="yes">
-          <fire:FirewallException Id="GemacastFirewallTcp"
-                                  Name="Audio-Go (TCP)"
-                                  Description="Allow Audio-Go inbound TCP control traffic"
-                                  Protocol="tcp"
-                                  Scope="any"
-                                  Profile="all" />
-          <fire:FirewallException Id="GemacastFirewallUdp"
-                                  Name="Audio-Go (UDP)"
-                                  Description="Allow Audio-Go inbound UDP discovery and audio traffic"
-                                  Protocol="udp"
-                                  Scope="any"
-                                  Profile="all" />
-        </File>
+              KeyPath="yes" />
+        <fire:FirewallException Id="GemacastFirewallTcp"
+                                Name="Audio-Go (TCP)"
+                                Description="Allow Audio-Go inbound TCP control traffic from the local subnet"
+                                Program="[#GemacastExe]"
+                                Protocol="tcp"
+                                Scope="localSubnet"
+                                Profile="all" />
+        <fire:FirewallException Id="GemacastFirewallUdp"
+                                Name="Audio-Go (UDP)"
+                                Description="Allow Audio-Go inbound UDP discovery and audio traffic from the local subnet"
+                                Program="[#GemacastExe]"
+                                Protocol="udp"
+                                Scope="localSubnet"
+                                Profile="all" />
       </Component>
 
       <!-- Remove INSTALLFOLDER on uninstall (catches runtime-created files) -->
