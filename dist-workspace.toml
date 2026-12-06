@@ -17,3 +17,11 @@ allow-dirty = ["ci", "msi"]
 # No publish jobs — homebrew formula publishing has been removed
 publish-jobs = []
 
+
+# Keep GitHub Releases private until all Windows/Android installer gates,
+# Android/GPG signatures and updater manifest have passed. The release workflow
+# creates the required Draft before cargo-dist uploads artifacts; the final
+# announce job publishes it with gh release edit --draft=false.
+[dist.hosts.github]
+create = false
+during = "announce"

@@ -231,13 +231,36 @@ jobs:
           pattern: artifacts-*
           path: target/distrib/
           merge-multiple: true
+      - name: Create or restore private Draft Release before asset hosting
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_TITLE: ${{ fromJson(needs.plan.outputs.val).announcement_title }}
+          RELEASE_BODY: ${{ fromJson(needs.plan.outputs.val).announcement_github_body }}
+          PRERELEASE_FLAG: "${{ fromJson(needs.plan.outputs.val).announcement_is_prerelease && '--prerelease' || '' }}"
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$RELEASE_BODY" > "$RUNNER_TEMP/notes.txt"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --draft=true --title "$RELEASE_TITLE" --notes-file "$RUNNER_TEMP/notes.txt"
+          else
+            gh release create "$TAG" --draft $PRERELEASE_FLAG --target "$GITHUB_SHA" --verify-tag --title "$RELEASE_TITLE" --notes-file "$RUNNER_TEMP/notes.txt"
+          fi
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "::error::Refusing to upload assets because $TAG is not a Draft Release."
+            exit 1
+          fi
+          echo "PASS: $TAG exists as a Draft; public publishing is deferred until all installer/signing/updater gates pass."
+
       - id: host
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          dist host ${{ needs.plan.outputs.tag_flag }} --steps=upload --steps=release --output-format=json > dist-manifest.json
-          echo "artifacts uploaded and released successfully"
+          dist host ${{ needs.plan.outputs.tag_flag }} --steps=upload --output-format=json > dist-manifest.json
+          echo "artifacts uploaded to the Draft Release"
           cat dist-manifest.json
           echo "manifest=$(jq -c "." dist-manifest.json)" >> "$GITHUB_OUTPUT"
       - name: "Upload dist-manifest.json"
@@ -255,30 +278,29 @@ jobs:
         run: |
           # Remove the granular manifests
           rm -f artifacts/*-dist-manifest.json
-      - name: Create GitHub Release
+      - name: Keep GitHub Release private and attach remaining artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PRERELEASE_FLAG: "${{ fromJson(steps.host.outputs.manifest).announcement_is_prerelease && '--prerelease' || '' }}"
+          TAG: ${{ needs.plan.outputs.tag }}
           ANNOUNCEMENT_TITLE: "${{ fromJson(steps.host.outputs.manifest).announcement_title }}"
           ANNOUNCEMENT_BODY: "${{ fromJson(steps.host.outputs.manifest).announcement_github_body }}"
-          RELEASE_COMMIT: "${{ github.sha }}"
         run: |
-          # Write and read notes from a file to avoid quoting breaking things
-          echo "$ANNOUNCEMENT_BODY" > $RUNNER_TEMP/notes.txt
-
-          # Check if the release already exists (e.g., created by release-please)
-          if ! gh release view "${{ needs.plan.outputs.tag }}" >/dev/null 2>&1; then
-            echo "Release not found. Creating a new release..."
-            gh release create "${{ needs.plan.outputs.tag }}" $PRERELEASE_FLAG --title "$ANNOUNCEMENT_TITLE" --notes-file $RUNNER_TEMP/notes.txt
-          else
-            echo "Release found. Appending cargo-dist notes to existing changelog..."
-            OLD_BODY=$(gh release view "${{ needs.plan.outputs.tag }}" --json body -q .body)
-            echo -e "$OLD_BODY\n\n$(cat $RUNNER_TEMP/notes.txt)" > $RUNNER_TEMP/combined_notes.txt
-            gh release edit "${{ needs.plan.outputs.tag }}" --notes-file "$RUNNER_TEMP/combined_notes.txt"
+          set -euo pipefail
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "::error::The Draft Release was published during the host phase; refusing to continue."
+            exit 1
           fi
-
-          # Upload artifacts to the release
-          gh release upload "${{ needs.plan.outputs.tag }}" artifacts/* --clobber
+          OLD_BODY="$(gh release view "$TAG" --json body --jq .body)"
+          printf '%s\n\n%s\n' "$OLD_BODY" "$ANNOUNCEMENT_BODY" > "$RUNNER_TEMP/combined_notes.txt"
+          gh release edit "$TAG" --draft=true --title "$ANNOUNCEMENT_TITLE" --notes-file "$RUNNER_TEMP/combined_notes.txt"
+          gh release upload "$TAG" artifacts/* --clobber
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "::error::Release must remain Draft after host artifact uploads."
+            exit 1
+          fi
+          echo "PASS: all cargo-dist artifacts are attached to a private Draft Release."
 
   # ═══════════════════════════════════════════════════════════════════════════
   # Phase 3: Build platform-specific installers
@@ -738,10 +760,25 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
-      - name: Generate and Update Release Notes
+      - name: Verify all release gates passed and publish the Draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash .github/scripts/generate-release-notes.sh
+          TAG: ${{ needs.plan.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "::error::Refusing to publish $TAG because it is not still a Draft."
+            exit 1
+          fi
+          bash .github/scripts/generate-release-notes.sh
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "false" ]]; then
+            echo "::error::Final announce step did not publish $TAG."
+            exit 1
+          fi
+          echo "PASS: $TAG is public only after installer tests, GPG signing and updater generation succeeded."
 
   # ═══════════════════════════════════════════════════════════════════════════
   # Rollback: Runs on failure after release was created
