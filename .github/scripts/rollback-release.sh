@@ -56,12 +56,24 @@ if [[ "$http_code" == "200" ]]; then
   echo "Draft GitHub Release deleted."
 fi
 
-if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-  git push origin ":refs/tags/$TAG"
-  echo "Remote tag deleted."
-else
-  echo "No remote tag exists for $TAG."
-fi
+set +e
+tag_lookup="$(git ls-remote --exit-code --tags origin "refs/tags/$TAG" 2>&1)"
+tag_status=$?
+set -e
+case "$tag_status" in
+  0)
+    git push origin ":refs/tags/$TAG"
+    echo "Remote tag deleted."
+    ;;
+  2)
+    echo "No remote tag exists for $TAG."
+    ;;
+  *)
+    echo "::error::Could not verify remote tag state (git ls-remote exit $tag_status). Refusing to claim cleanup succeeded."
+    printf '%s\n' "$tag_lookup"
+    exit 1
+    ;;
+esac
 
 echo "=== CLEANUP COMPLETE ==="
 echo "Version files were not changed."
