@@ -51,7 +51,7 @@ jobs:
       val: ${{ steps.plan.outputs.manifest }}
       tag: ${{ steps.resolve_tag.outputs.tag }}
       tag_flag: ${{ steps.resolve_tag.outputs.tag_flag }}
-      publishing: "true"
+      publishing: ${{ steps.resolve_tag.outputs.publishing }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -75,6 +75,38 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "tag_flag=--tag=$tag" >> "$GITHUB_OUTPUT"
+          # Default to fail-closed. Only enable the release pipeline after the
+          # API confirms that this tag has no Release or has a private Draft.
+          echo "publishing=false" >> "$GITHUB_OUTPUT"
+          response_file="$RUNNER_TEMP/existing-release.json"
+          http_code="$(curl -sS -o "$response_file" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          case "$http_code" in
+            404)
+              echo "No existing GitHub Release for $tag; a new Draft may be staged."
+              echo "publishing=true" >> "$GITHUB_OUTPUT"
+              ;;
+            200)
+              existing_draft="$(jq -r '.draft' "$response_file")"
+              if [[ "$existing_draft" == "true" ]]; then
+                echo "An existing Draft Release for $tag will be resumed privately."
+                echo "publishing=true" >> "$GITHUB_OUTPUT"
+              elif [[ "$existing_draft" == "false" ]]; then
+                echo "::notice::Release $tag is already public. This dispatch is an idempotent no-op; the public Release and its assets will not be modified."
+              else
+                echo "::error::Could not determine Draft state for existing Release $tag."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::GitHub Release lookup for $tag returned HTTP $http_code; refusing to guess whether a public Release already exists."
+              cat "$response_file"
+              exit 1
+              ;;
+          esac
           echo "Release tag: $tag"
       - name: Install dist
         shell: bash
@@ -103,7 +135,7 @@ jobs:
     name: build-local-artifacts (${{ join(matrix.targets, ', ') }})
     needs:
       - plan
-    if: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix.include != null && (needs.plan.outputs.publishing == 'true' || fromJson(needs.plan.outputs.val).ci.github.pr_run_mode == 'upload') }}
+    if: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix.include != null && needs.plan.outputs.publishing == 'true' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix }}
@@ -807,8 +839,10 @@ jobs:
     if: >-
       always() &&
       (
-        needs.plan.result == 'failure' ||
-        needs.plan.result == 'cancelled' ||
+        (
+          (needs.plan.result == 'failure' || needs.plan.result == 'cancelled') &&
+          needs.plan.outputs.publishing == 'true'
+        ) ||
         (
           needs.plan.result == 'success' &&
           needs.plan.outputs.publishing == 'true' &&

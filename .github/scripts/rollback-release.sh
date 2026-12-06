@@ -16,6 +16,36 @@ fi
 
 CURRENT_VERSION="${TAG#v}"
 
+# A successful public Release must never be removed by a retry/failure path.
+# Verify the Release state independently before deleting either the Release
+# or its tag. If the API is unavailable, fail closed and preserve both.
+release_json="$(mktemp)"
+api_url="${GITHUB_API_URL:-https://api.github.com}/repos/${REPO}/releases/tags/${TAG}"
+http_code="$(curl -sS -o "$release_json" -w '%{http_code}' \
+  -H "Authorization: Bearer ${GH_TOKEN:-}" \
+  -H "Accept: application/vnd.github+json" \
+  -H "X-GitHub-Api-Version: 2022-11-28" \
+  "$api_url")"
+case "$http_code" in
+  404)
+    echo "No GitHub Release exists for $TAG; tag cleanup may continue."
+    ;;
+  200)
+    is_draft="$(jq -r '.draft' "$release_json")"
+    if [[ "$is_draft" != "true" ]]; then
+      echo "::error::Release $TAG is already public. Refusing to delete its Release or tag."
+      exit 1
+    fi
+    echo "Release $TAG is still a Draft; cleanup may continue."
+    ;;
+  *)
+    echo "::error::Could not verify Release state for $TAG (HTTP $http_code). Refusing to delete the Release or tag."
+    cat "$release_json"
+    exit 1
+    ;;
+esac
+rm -f "$release_json"
+
 echo "=== ROLLBACK: Release pipeline failed ==="
 echo "Tag: $TAG"
 echo "Version: $CURRENT_VERSION"
