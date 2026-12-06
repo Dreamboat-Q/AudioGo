@@ -96,3 +96,11 @@ Last reconciled: 2026-12-05
 - Do not mix HKCU per-user resources and HKLM per-machine resources in one WiX component (ICE57).
 - For the Audio-Go per-machine MSI, keep the HKCU `Installed` marker and its cleanup in `CleanupRegistryUser`; keep the HKLM remembered `InstallDir` value and cleanup in `CleanupRegistryMachine`.
 - Preserve the HKLM `InstallDir` keypath because the remembered install-folder search reads it. Validate custom-path install, normal install, remembered path cleanup and full uninstall after splitting.
+
+
+## 2026-12-06 — Android background-service and deferred microphone policy
+
+- A media-playback foreground service may own a separate Wi-Fi MulticastLock for the active session, including PAUSED, so background mDNS discovery/link recovery remains possible after MainActivity releases its visible-screen lock. Release it on STOPPED and service destruction; do not confuse it with the high-performance Wi-Fi lock or promise Doze immunity.
+- Test this lifecycle with a DEBUG-only intent hook, never a user-visible status UI. Signed Release APK smoke tests must use a separate script that does not invoke the debug hook.
+- Keep microphone capture out of v1.0.0: remove dormant prototype files and do not add RECORD_AUDIO or microphone foreground-service permissions.
+- Keep transport documentation aligned with Wi-Fi/LAN-only scope; do not describe USB/ADB as a supported adaptive-codec sender.

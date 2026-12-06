@@ -533,3 +533,12 @@ First-release denominator remains exactly 15. Microphone #8–#17 and #21 remain
 - Test Builds `47654210058`: Windows desktop job `146096892052` SUCCESS; MSI install/launch/uninstall PASS and WiX reports 0 warnings after the HKCU/HKLM component split. Artifacts: MSI `15990081492`, Windows app `15989268749`, Opus benchmark `15989114229`.
 - Android build job `146096892438` SUCCESS; Universal APK `15989333740`, ARM64 APK `15989982175`.
 - Android x86_64 emulator job `146100180581`: checkout and APK download succeeded; combined emulator boot/install/launch/uninstall step remained in progress. Do not mark Android cloud install acceptance complete until this job succeeds.
+
+
+## 2026-12-06 — PR #6 selective Android background and scope port
+
+- Reviewed PR #6 against PR #7 rather than merging it wholesale.
+- Commit `828ee5b78048a9edd04966e66104276c406bb6cc` ports the service-owned multicast lock and DEBUG-only service-state intent hook into `MainActivity.kt` and `GemaCastService.kt`; adds a comprehensive debug emulator lifecycle test and a separate signed-release install smoke script.
+- Commit `ce106acbf132dabbf2bb30cad32663340789a03f` updates Test Builds and Release workflows to use Gradle setup caching, uses the release-only install script for signed APKs, removes `-no-audio` from emulator options, removes dormant microphone prototypes and removes stale USB/ADB wording from the adaptive codec policy comment.
+- This is #26 source/test coverage, not physical audio validation. The emulator test verifies service/lock lifecycle only; it does not prove actual phone-to-PC audio.
+- The earlier simple emulator test run on `c285d6e` was cancelled/superseded by the stronger test. Latest exact-head CI `47656274296` and Test Builds `47656274323` are running.

@@ -13,11 +13,11 @@ Memory branch: `work/audio-go-integration`
 | PR #5 | Merged; merge commit / main `a587fc2d4a31eeb7cca1f22783350061785d1bde` |
 | PR #4 | Open Draft; do not merge wholesale (contains USB/ADB adaptation outside product scope) |
 | PR #6 | Open; alternate remediation branch `fix/cloud-audit-release`, head `a09f3be4786017aedadf356938563e0871f19dd0` |
-| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `c285d6e6a491b20b27118f1580f690346bc1219d` |
+| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `ce106acbf132dabbf2bb30cad32663340789a03f` |
 | Main CI | `47600305096`: SUCCESS on exact main SHA |
 | Failed first Release | `47600323899`: FAILURE; details below |
-| PR #7 latest CI | `47654210068`: SUCCESS |
-| PR #7 latest Test Builds | `47654210058`: Windows + Android APK builds SUCCESS; emulator job running |
+| PR #7 latest CI | `47656274296`: running |
+| PR #7 latest Test Builds | `47656274323`: running |
 
 PR #7's current head includes two focused follow-up commits:
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: emulator APK lookup uses absolute workspace path.
@@ -70,6 +70,10 @@ The rollback script passed `bash -n` plus five local mocked cases: no Release/no
 On prior head `efae21a`, Test Builds `47653581039` completed the Windows desktop job successfully: MSI install/launch/uninstall passed and artifact `15989048694` was uploaded. Its WiX log showed a non-blocking ICE57 warning because HKCU and HKLM resources shared one component. Android build was still running when the branch advanced. The current `c285d6e` commit splits those registry resources; latest CI is green; Test Builds Windows and Android APK build jobs are green; emulator job is running.
 
 Latest exact-head evidence on `c285d6e`: CI `47654210068` SUCCESS. Test Builds `47654210058`: Windows MSI build/install/launch/uninstall PASS with 0 WiX warnings; Android Universal and ARM64 debug APK builds PASS; Android x86_64 emulator job `146100180581` has downloaded the Universal APK and is executing the combined emulator test step. Artifacts: MSI `15990081492`, Windows app `15989268749`, Opus benchmark `15989114229`, Universal APK `15989333740`, ARM64 APK `15989982175`.
+
+PR #6 was reviewed selectively, not merged wholesale. Commits `828ee5b` and `ce106ac` port service-owned multicast-lock lifecycle, a debug-only foreground-service test hook, a stronger emulator test for PLAYING/PAUSED/screen-off/STOPPED lock release, a separate signed-release install smoke script, Gradle dependency caching, and removal of dormant microphone prototype files. The adaptive codec comment no longer suggests USB/ADB transport.
+
+Previous head `c285d6e` had green CI, Windows MSI install PASS with 0 WiX warnings, and Universal/ARM64 APK builds PASS; its simple emulator step was superseded/cancelled when the stronger service lifecycle test was ported. Do not count that old emulator run as PASS.
 
 ## First-release scope and acceptance
 

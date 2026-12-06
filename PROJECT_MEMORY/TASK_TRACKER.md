@@ -2,7 +2,7 @@
 
 - First-release denominator remains **15** (#1–#7, #18–#20, #22–#26). Mic #8–#17 and #21 remain future backlog only.
 - Current main is `a587fc2d4a31eeb7cca1f22783350061785d1bde`; PR #2 and PR #5 are merged. PR #4 remains Draft. PR #6/#7 remain open.
-- PR #7 current head is `c285d6e6a491b20b27118f1580f690346bc1219d`. Exact-head CI `47654210068` is green; Test Builds `47654210058` has Windows and Android APK build jobs green, emulator job in progress; no result may be inherited from earlier SHAs.
+- PR #7 current head is `ce106acbf132dabbf2bb30cad32663340789a03f`. Exact-head CI `47656274296` and Test Builds `47656274323` are running after porting the #26 FGS/multicast lifecycle test and removing dormant microphone prototypes; no result may be inherited from earlier SHAs.
 - Prior PR #7 head `b18e23f`: CI passed; Windows MSI install/launch/uninstall and Android Universal/ARM64 builds passed. Emulator job booted/downloaded artifact but failed at relative APK path lookup before installation. Follow-up changed lookup to absolute `GITHUB_WORKSPACE` and POSIX-safe single-shell invocation.
 - Release run `47600323899` failed before signing: Android AAPT2 damaged icon PNG; Windows firewall test assertion; Android install skipped; GPG/updater skipped. Old rollback deleted Release/tag and incorrectly created isolated 0.0.0 rollback branch; main remains version 1.0.0.
 - Current GitHub tag list is empty; v1.0.0 Release endpoint returns 404. All main version contract files and Cargo.lock workspace packages are 1.0.0.

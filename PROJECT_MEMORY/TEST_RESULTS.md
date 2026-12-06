@@ -24,8 +24,8 @@
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: changed emulator APK lookup to absolute `GITHUB_WORKSPACE`.
 - `6c64440a36ff232a85fafe35eb443b458f487bb8`: POSIX-safe single-shell lookup/export/test invocation; changed blob `640652b41831e0b695ae5dfb666cefd01319ecf0`.
 - `8244933231a887f4e6c3b3623c6c4a49cb5d7504`: formal Release workflow now invokes emulator test script via absolute workspace path; changed blob `022f93cd290e134c4296f0d45299eedc80f3b346`.
-- CI Validation `47654210068`: SUCCESS.
-- Test Builds `47654210058`: Windows + Android APK build jobs SUCCESS; emulator job in progress.
+- CI Validation `47656274296`: running.
+- Test Builds `47656274323`: running.
 - Earlier intermediate runs `47652311810` / `47652312046` and `47652596584` / `47652596627` were superseded by later commits and must not be treated as final evidence.
 
 ### Physical acceptance
@@ -99,3 +99,12 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - Android build job `146096892438`: SUCCESS; Universal debug APK `15989333740` and ARM64 debug APK `15989982175` uploaded.
 - Android x86_64 emulator job `146100180581`: checkout and Universal APK download SUCCESS; combined emulator install/launch/uninstall step still IN_PROGRESS at this entry.
 - The emulator step combines emulator boot and APK install/launch checks; do not claim boot or install success until the job logs conclude.
+
+
+### PR #6 selective port into PR #7 — #26 and microphone deferral
+- Commits `828ee5b78048a9edd04966e66104276c406bb6cc` and `ce106acbf132dabbf2bb30cad32663340789a03f` port service-owned `GemaCast::StreamingMulticastLock` held across PLAYING/PAUSED and screen-off, released on STOPPED/onDestroy.
+- Debug-only `BuildConfig.DEBUG` intent hook drives service state transitions in emulator tests; signed Release APK uses separate install/launch/uninstall smoke script and does not rely on the debug hook.
+- Emulator script checks foreground service and multicast lock while screen-on playing, screen-on paused, screen-off paused, then confirms FGS/lock release and uninstalls APK. It does not prove real audio streaming or Xiaomi physical-device behavior.
+- Removed dormant microphone prototypes: `MicrophoneDsp.kt`, its test, `reverse_mic_output.rs`, and `reverse_mic_server.rs`; no mic permission or capture UI was added.
+- Removed stale USB/ADB wording from adaptive codec policy documentation. Added `gradle/actions/setup-gradle@v4` to Test Builds and Release builds.
+- Latest exact-head CI `47656274296` and Test Builds `47656274323` are running. Previous simple emulator run was superseded and cancelled; do not count it as a pass.
