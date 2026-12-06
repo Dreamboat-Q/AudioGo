@@ -4,8 +4,6 @@ pub mod capture;
 pub mod error_notifier;
 pub mod output_volume;
 pub mod process_lister;
-#[cfg(target_os = "windows")]
-pub mod reverse_mic_output;
 pub mod transport;
 
 #[cfg(target_os = "windows")]
