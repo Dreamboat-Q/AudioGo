@@ -102,6 +102,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Setup Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
       - name: Install Android SDK components
         if: matrix.target == 'android'
         run: |

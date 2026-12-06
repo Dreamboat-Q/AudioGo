@@ -116,19 +116,57 @@ if (-not (Test-Path "$installDir\gemacast-pc.exe")) {
     Write-Host "PASS: gemacast-pc.exe exists"
 }
 
-# Check firewall rules
-$tcpRule = netsh advfirewall firewall show rule name="Audio-Go (TCP)" 2>&1
-if ($tcpRule -match "Gemacast") {
-    Write-Host "PASS: TCP firewall rule exists"
-} else {
-    $errors += "TCP firewall rule 'Audio-Go (TCP)' not found"
+# Query the firewall API, not localized netsh display text. WiX creates
+# application-scoped inbound rules; verify their real filters and target path.
+function Test-AudioGoFirewallRule($displayName, $protocol, $expectedProgram) {
+    $rules = @(Get-NetFirewallRule -DisplayName $displayName -ErrorAction SilentlyContinue)
+    if ($rules.Count -eq 0) {
+        Write-Host "FAIL: no Windows Firewall rule with DisplayName '$displayName'"
+        $nearMatches = @(Get-NetFirewallRule -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like '*Audio-Go*' })
+        if ($nearMatches.Count -gt 0) {
+            Write-Host "Related Audio-Go rules found:"
+            $nearMatches | Format-Table DisplayName, Name, Enabled, Direction, Action, Profile -AutoSize
+        } else {
+            Write-Host "No Audio-Go display-name rules exist in the Windows Firewall policy."
+        }
+        return $false
+    }
+
+    $expected = [System.IO.Path]::GetFullPath($expectedProgram)
+    foreach ($rule in $rules) {
+        $appFilter = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
+        $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
+        $actualProgram = if ($appFilter) { [string]$appFilter.Program } else { "" }
+        $actualProtocol = if ($portFilter) { [string]$portFilter.Protocol } else { "" }
+        $programMatches = $actualProgram -and
+            ([string]::Equals($actualProgram.Trim('"'), $expected, [System.StringComparison]::OrdinalIgnoreCase))
+        $protocolMatches = $actualProtocol -eq $protocol -or
+            ($protocol -eq "TCP" -and $actualProtocol -eq "6") -or
+            ($protocol -eq "UDP" -and $actualProtocol -eq "17")
+        $ruleIsValid = $rule.Enabled -eq "True" -and
+            $rule.Direction -eq "Inbound" -and
+            $rule.Action -eq "Allow" -and
+            $programMatches -and $protocolMatches
+
+        Write-Host ("Firewall rule '{0}': Enabled={1}, Direction={2}, Action={3}, Program='{4}', Protocol='{5}'" -f
+            $displayName, $rule.Enabled, $rule.Direction, $rule.Action, $actualProgram, $actualProtocol)
+        if ($ruleIsValid) {
+            Write-Host "PASS: $protocol firewall rule exists and targets the installed Audio-Go executable"
+            return $true
+        }
+    }
+
+    Write-Host "FAIL: '$displayName' exists, but no enabled inbound allow rule targets '$expected' with protocol $protocol"
+    return $false
 }
 
-$udpRule = netsh advfirewall firewall show rule name="Audio-Go (UDP)" 2>&1
-if ($udpRule -match "Gemacast") {
-    Write-Host "PASS: UDP firewall rule exists"
-} else {
-    $errors += "UDP firewall rule 'Audio-Go (UDP)' not found"
+$expectedProgram = Join-Path $installDir "gemacast-pc.exe"
+if (-not (Test-AudioGoFirewallRule "Audio-Go (TCP)" "TCP" $expectedProgram)) {
+    $errors += "TCP firewall rule missing or has incorrect filters"
+}
+if (-not (Test-AudioGoFirewallRule "Audio-Go (UDP)" "UDP" $expectedProgram)) {
+    $errors += "UDP firewall rule missing or has incorrect filters"
 }
 
 # Check port reservation
@@ -222,19 +260,15 @@ if (Test-Path $installDir) {
     Write-Host "PASS: Installation directory removed"
 }
 
-# Firewall rules should be cleaned up
-$tcpRule = netsh advfirewall firewall show rule name="Audio-Go (TCP)" 2>&1
-if ($tcpRule -match "No rules match") {
-    Write-Host "PASS: TCP firewall rule removed"
-} else {
-    $errors += "TCP firewall rule still exists after uninstall"
-}
-
-$udpRule = netsh advfirewall firewall show rule name="Audio-Go (UDP)" 2>&1
-if ($udpRule -match "No rules match") {
-    Write-Host "PASS: UDP firewall rule removed"
-} else {
-    $errors += "UDP firewall rule still exists after uninstall"
+# Firewall rules should be cleaned up. Use the same API queried above.
+foreach ($displayName in @("Audio-Go (TCP)", "Audio-Go (UDP)")) {
+    $remainingRules = @(Get-NetFirewallRule -DisplayName $displayName -ErrorAction SilentlyContinue)
+    if ($remainingRules.Count -eq 0) {
+        Write-Host "PASS: firewall rule '$displayName' removed"
+    } else {
+        $errors += "Firewall rule '$displayName' still exists after uninstall"
+        $remainingRules | Format-Table DisplayName, Enabled, Direction, Action -AutoSize
+    }
 }
 
 # The exclusion must not outlive the product - it would keep the block off-limits
