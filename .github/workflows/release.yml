@@ -10,7 +10,7 @@
 # * uploads those artifacts to temporary workflow zip
 # * on success, uploads the artifacts to a GitHub Release
 # * tests the Windows MSI and Android APK installers
-# * on any failure after release creation, rolls back (deletes tag + release, reverts versions)
+# * on any failure after release creation, removes the unverified tag and release; version files stay intact
 #
 
 name: Release
@@ -391,6 +391,9 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install Pinned NDK & Build Tools
         run: |
           echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;25.2.9519653" "cmake;3.22.1" "build-tools;34.0.0"
@@ -585,9 +588,9 @@ jobs:
         with:
           api-level: 31
           arch: x86_64
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-window -no-boot-anim -gpu swiftshader_indirect
           disable-animations: true
-          script: bash .github/scripts/test-android-emulator.sh
+          script: bash .github/scripts/test-android-release-install.sh
 
   # ── Installer tests gate ─────────────────────────────────────────────────
   installer-tests-gate:
@@ -708,9 +711,10 @@ jobs:
     needs:
       - plan
       - host
+      - installer-tests-gate
       - sign-release
       - generate-updater
-    if: ${{ always() && needs.host.result == 'success' && (needs.sign-release.result == 'skipped' || needs.sign-release.result == 'success') && (needs.generate-updater.result == 'skipped' || needs.generate-updater.result == 'success') }}
+    if: ${{ always() && needs.host.result == 'success' && needs.installer-tests-gate.result == 'success' && needs.sign-release.result == 'success' && needs.generate-updater.result == 'success' }}
     runs-on: "ubuntu-24.04"
     environment: Production
     env:
@@ -741,6 +745,8 @@ jobs:
       - test-android-apk
       - installer-tests-gate
       - sign-release
+      - generate-updater
+      - announce
     if: >-
       always() && needs.host.result == 'success' &&
       (needs.build-msi.result == 'failure' ||
@@ -748,7 +754,9 @@ jobs:
        needs.test-msi.result == 'failure' ||
        needs.test-android-apk.result == 'failure' ||
        needs.installer-tests-gate.result == 'failure' ||
-       needs.sign-release.result == 'failure')
+       needs.sign-release.result == 'failure' ||
+       needs.generate-updater.result == 'failure' ||
+       needs.announce.result == 'failure')
     runs-on: ubuntu-24.04
     environment: Production
     env:

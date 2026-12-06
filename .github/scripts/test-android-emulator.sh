@@ -1,55 +1,118 @@
 #!/usr/bin/env bash
-# Android emulator test: install → launch → verify process → uninstall → verify cleanup.
-# Expects env var: APK_PATH (path to the signed APK)
-# Must be run inside the android-emulator-runner action's script context.
+# Debug-build Android emulator acceptance:
+# install -> app-owned FGS start -> multicast lock -> screen-off -> paused-session
+# lock continuity -> stop and lock release -> uninstall.
+# Expects APK_PATH and must run inside android-emulator-runner.
 set -euo pipefail
 
 APK_PATH="${APK_PATH:?APK_PATH is required}"
+PACKAGE="com.apir.gemacast"
+DEBUG_ACTION="$PACKAGE.DEBUG_PLAYBACK_SERVICE"
 
-echo "=== Emulator booted ==="
+service_dump() {
+  adb shell dumpsys activity services "$PACKAGE" 2>/dev/null || true
+}
 
-# Install the APK (debug-signed, --no-streaming to avoid Broken pipe on CI emulators)
+send_debug_service_action() {
+  local action="$1"
+  adb shell am start -W -n "$PACKAGE/.MainActivity" \
+    -a "$DEBUG_ACTION" --es audioGoPlaybackAction "$action"
+}
+
+assert_foreground_service() {
+  local phase="$1"
+  local dump
+  dump="$(service_dump)"
+  if ! printf '%s\n' "$dump" | grep -q "GemaCastService"; then
+    echo "FAIL: GemaCastService not present during $phase"
+    printf '%s\n' "$dump" | tail -80
+    exit 1
+  fi
+  if ! printf '%s\n' "$dump" | grep -Eiq "isForeground=true|foregroundId=1"; then
+    echo "FAIL: playback FGS not active during $phase"
+    printf '%s\n' "$dump" | tail -100
+    exit 1
+  fi
+  echo "PASS: playback foreground service active during $phase"
+}
+
+assert_streaming_multicast_lock() {
+  local phase="$1"
+  local wifi_dump
+  wifi_dump="$(adb shell dumpsys wifi 2>/dev/null || true)"
+  if printf '%s\n' "$wifi_dump" | grep -Fq "GemaCast::StreamingMulticastLock"; then
+    echo "PASS: streaming multicast lock held during $phase"
+  else
+    echo "FAIL: streaming multicast lock missing during $phase"
+    printf '%s\n' "$wifi_dump" | tail -120
+    exit 1
+  fi
+}
+
+cleanup() {
+  adb shell input keyevent 224 >/dev/null 2>&1 || true
+  send_debug_service_action "SYNC_STOPPED" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+echo "=== Android API 31 x86_64 emulator booted ==="
 adb install -t --no-streaming "$APK_PATH"
-echo "PASS: APK installed successfully"
+echo "PASS: debug APK installed"
 
-# Launch the main activity
-adb shell am start -n com.apir.gemacast/.MainActivity
-echo "Activity started"
-
-# Wait for the app to initialize
+# Launch the exported Activity with a DEBUG-only intent. It starts its own
+# non-exported playback service from the application UID; production builds do
+# not contain an active test hook (BuildConfig.DEBUG is false).
+send_debug_service_action "SYNC_PLAYING" >/dev/null
 sleep 10
 
-# Verify the app process is running
-PID=$(adb shell pidof com.apir.gemacast || true)
-if [ -n "$PID" ]; then
-  echo "PASS: App is running (PID $PID)"
-else
-  echo "FAIL: App process not found"
-  adb logcat -d -t 50 '*:E' 2>/dev/null | grep -i "gemacast\|fatal\|crash" || true
+PID="$(adb shell pidof "$PACKAGE" || true)"
+if [ -z "$PID" ]; then
+  echo "FAIL: app process not found"
+  adb logcat -d -t 100 '*:E' 2>/dev/null | grep -i "gemacast\|fatal\|crash" || true
   exit 1
 fi
+echo "PASS: app process alive (PID $PID)"
+assert_foreground_service "screen-on playback"
+assert_streaming_multicast_lock "screen-on playback"
 
-# Verify activity is in the task stack
-ACTIVITY_INFO=$(adb shell dumpsys activity activities 2>/dev/null | grep "com.apir.gemacast" | head -5)
-if [ -n "$ACTIVITY_INFO" ]; then
-  echo "PASS: Activity found in activity stack"
-  echo "$ACTIVITY_INFO"
-else
-  echo "WARN: Activity not found in activity stack (may be expected for background service apps)"
+# Pause while the Activity is still foreground. The service must retain its
+# discovery multicast lock even though CPU/Wi-Fi performance locks are released.
+send_debug_service_action "SYNC_PAUSED" >/dev/null
+sleep 3
+assert_foreground_service "screen-on paused session"
+assert_streaming_multicast_lock "screen-on paused session"
+
+# The Activity now leaves the foreground and releases its own discovery lock.
+adb shell input keyevent 223 # KEYCODE_SLEEP
+sleep 5
+assert_foreground_service "screen-off paused session"
+assert_streaming_multicast_lock "screen-off paused session"
+
+# Wake, then use the same app-owned path to stop the session and release the lock.
+adb shell input keyevent 224 # KEYCODE_WAKEUP
+sleep 2
+send_debug_service_action "SYNC_STOPPED" >/dev/null
+sleep 3
+
+dump="$(service_dump)"
+if printf '%s\n' "$dump" | grep -q "isForeground=true"; then
+  echo "FAIL: playback FGS remained active after stop"
+  printf '%s\n' "$dump" | tail -100
+  exit 1
 fi
+wifi_dump="$(adb shell dumpsys wifi 2>/dev/null || true)"
+if printf '%s\n' "$wifi_dump" | grep -Fq "GemaCast::StreamingMulticastLock"; then
+  echo "FAIL: service multicast lock leaked after stop"
+  printf '%s\n' "$wifi_dump" | tail -120
+  exit 1
+fi
+echo "PASS: FGS and multicast lock stopped cleanly"
 
-# Uninstall
-adb shell pm uninstall com.apir.gemacast
+adb shell pm uninstall "$PACKAGE"
 echo "PASS: APK uninstalled"
-
-# Verify uninstall
-STILL_INSTALLED=$(adb shell pm list packages 2>/dev/null | grep "com.apir.gemacast" || true)
-if [ -z "$STILL_INSTALLED" ]; then
-  echo "PASS: Package fully removed"
-else
-  echo "FAIL: Package still listed after uninstall"
+if adb shell pm list packages 2>/dev/null | grep -q "$PACKAGE"; then
+  echo "FAIL: package remained after uninstall"
   exit 1
 fi
-
-echo ""
-echo "All Android APK checks passed"
+trap - EXIT
+echo "All Android FGS and multicast lifecycle checks passed"
