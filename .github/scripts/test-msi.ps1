@@ -105,30 +105,81 @@ if ($proc.ExitCode -ne 0) {
 Write-Host "MSI installed successfully"
 
 # ── Verify Installation ───────────────────────────────────────────────────
-Write-Host "`n=== Verifying Installation ==="
+Write-Host ""
+Write-Host "=== Verifying Installation ==="
 $installDir = "$env:ProgramFiles\Gemacast"
+$exePath = Join-Path $installDir "gemacast-pc.exe"
 $errors = @()
 
+function Get-AudioGoFirewallRule([string]$displayName, [string]$expectedProtocol, [string]$expectedProgram) {
+    $rules = @(Get-NetFirewallRule -DisplayName $displayName -ErrorAction SilentlyContinue)
+    foreach ($rule in $rules) {
+        $appFilter = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        $addressFilter = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+
+        $protocolNumber = if ($expectedProtocol -eq "TCP") { "6" } else { "17" }
+        $protocolValue = [string]$portFilter.Protocol
+        $protocolMatches = ($protocolValue -ieq $expectedProtocol) -or ($protocolValue -eq $protocolNumber)
+        $remoteAddresses = @($addressFilter.RemoteAddress | ForEach-Object { [string]$_ })
+        $programMatches = [string]$appFilter.Program -ieq $expectedProgram
+        $scopeMatches = $remoteAddresses -contains "LocalSubnet"
+
+        if ([bool]$rule.Enabled -and
+            [string]$rule.Direction -eq "Inbound" -and
+            [string]$rule.Action -eq "Allow" -and
+            $programMatches -and $protocolMatches -and $scopeMatches) {
+            return $rule
+        }
+    }
+
+    Write-Host "Firewall diagnostic for '$displayName':"
+    $service = Get-Service -Name MpsSvc -ErrorAction SilentlyContinue
+    if ($service) {
+        Write-Host "  Windows Defender Firewall service: $($service.Status), startup=$($service.StartType)"
+    } else {
+        Write-Host "  Windows Defender Firewall service: not queryable"
+    }
+    foreach ($rule in $rules) {
+        $app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
+        $port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
+        $address = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue
+        Write-Host "  Candidate: enabled=$($rule.Enabled), direction=$($rule.Direction), action=$($rule.Action), program=$($app.Program), protocol=$($port.Protocol), remote=$($address.RemoteAddress)"
+    }
+    $allRules = netsh advfirewall firewall show rule name=all verbose 2>&1 | Out-String
+    $matchingLines = $allRules -split "\r?\n" | Where-Object { $_ -match "Audio-Go|gemacast-pc.exe" }
+    if ($matchingLines) {
+        Write-Host "  netsh matching lines:"
+        $matchingLines | ForEach-Object { Write-Host "    $_" }
+    } else {
+        Write-Host "  netsh: no Audio-Go / gemacast-pc.exe rule entries"
+    }
+    return $null
+}
+
 # Check main executable
-if (-not (Test-Path "$installDir\gemacast-pc.exe")) {
+if (-not (Test-Path $exePath)) {
     $errors += "gemacast-pc.exe not found in $installDir"
 } else {
     Write-Host "PASS: gemacast-pc.exe exists"
 }
 
-# Check firewall rules
-$tcpRule = netsh advfirewall firewall show rule name="Audio-Go (TCP)" 2>&1
-if ($tcpRule -match "Gemacast") {
-    Write-Host "PASS: TCP firewall rule exists"
+# Check the firewall rules use the installed executable, inbound traffic, and LocalSubnet scope.
+$tcpRule = Get-AudioGoFirewallRule "Audio-Go (TCP)" "TCP" $exePath
+if ($tcpRule) {
+    Write-Host "PASS: TCP firewall rule is enabled for the installed EXE and LocalSubnet"
 } else {
-    $errors += "TCP firewall rule 'Audio-Go (TCP)' not found"
+    $errors += "TCP firewall rule is missing or has an incorrect program/protocol/scope"
 }
 
-$udpRule = netsh advfirewall firewall show rule name="Audio-Go (UDP)" 2>&1
-if ($udpRule -match "Gemacast") {
-    Write-Host "PASS: UDP firewall rule exists"
+$udpRule = Get-AudioGoFirewallRule "Audio-Go (UDP)" "UDP" $exePath
+if ($udpRule) {
+    Write-Host "PASS: UDP firewall rule is enabled for the installed EXE and LocalSubnet"
 } else {
-    $errors += "UDP firewall rule 'Audio-Go (UDP)' not found"
+    $errors += "UDP firewall rule is missing or has an incorrect program/protocol/scope"
 }
 
 # Check port reservation
@@ -145,7 +196,6 @@ $startMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Audio-Go\Au
 if (Test-Path $startMenu) {
     Write-Host "PASS: Start Menu shortcut exists"
 } else {
-    # Try alternative location
     $altMenu = Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Filter "*Audio-Go*" -Recurse -ErrorAction SilentlyContinue
     if ($altMenu) {
         Write-Host "PASS: Start Menu shortcut found at $($altMenu.FullName)"
@@ -154,65 +204,69 @@ if (Test-Path $startMenu) {
     }
 }
 
-# Smoke test: start the app and deliberately leave it running so MSI must close it
-# before uninstalling.
-Write-Host "`nSmoke test: starting gemacast-pc.exe..."
-$app = Start-Process -FilePath "$installDir\gemacast-pc.exe" -PassThru
-
-try {
-    Start-Sleep -Seconds 10
-
-    if ($app.HasExited) {
-        $errors += "gemacast-pc.exe exited prematurely with code $($app.ExitCode)"
-    } else {
-        Write-Host "PASS: gemacast-pc.exe is running (PID $($app.Id))"
+# Add a separately user-owned rule for the same EXE. Uninstall may remove only
+# Audio-Go's two installer-owned rules; it must preserve this custom rule.
+$preservedRuleName = "Audio-Go User Rule Preservation Test $env:GITHUB_RUN_ID"
+$preservedRuleCreated = $false
+if (Test-Path $exePath) {
+    try {
+        New-NetFirewallRule -DisplayName $preservedRuleName -Direction Inbound -Action Allow -Program $exePath -Protocol UDP -Profile Private -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
+        $preservedRuleCreated = $true
+        Write-Host "PASS: created user-owned firewall preservation sentinel"
+    } catch {
+        $errors += "Could not create user-owned firewall preservation sentinel: $($_.Exception.Message)"
     }
-    if ($errors.Count -gt 0) {
-        Write-Host "`n=== INSTALLATION FAILURES ==="
-        $errors | ForEach-Object { Write-Host "FAIL: $_" }
-        exit 1
-    }
-    Write-Host "`nAll installation checks passed"
+} else {
+    $errors += "Could not create firewall preservation sentinel because the installed EXE is missing"
+}
 
-    # ── Uninstall, with the app still running ─────────────────────────────
-    Write-Host "`n=== Uninstalling MSI (app still running) ==="
-    $proc = Start-Process msiexec -ArgumentList "/x", "`"$msiPath`"", "/qn", "/norestart" -Wait -PassThru
-    # Exactly 0. 3010 means a reboot was requested, which is what a failed close
-    # looks like from out here.
-    if ($proc.ExitCode -ne 0) {
-        Write-Error "MSI uninstall failed with exit code $($proc.ExitCode)"
-        exit 1
-    }
-    Write-Host "MSI uninstalled successfully"
-
-    # Checked here rather than below, because the cleanup in `finally` would make
-    # the assertion pass on its own.
-    $survivors = @()
-    foreach ($name in @("gemacast-pc")) {
-        if (Get-Process $name -ErrorAction SilentlyContinue) {
-            $survivors += $name
+# Smoke-test the actual Windows EXE. A failed assertion must not skip uninstall.
+$app = $null
+if (Test-Path $exePath) {
+    Write-Host ""
+    Write-Host "Smoke test: starting gemacast-pc.exe..."
+    try {
+        $app = Start-Process -FilePath $exePath -PassThru
+        Start-Sleep -Seconds 10
+        if ($app.HasExited) {
+            $errors += "gemacast-pc.exe exited prematurely with code $($app.ExitCode)"
         } else {
-            Write-Host "PASS: no $name process survived the uninstall"
+            Write-Host "PASS: gemacast-pc.exe is running (PID $($app.Id))"
         }
+    } catch {
+        $errors += "Could not start gemacast-pc.exe: $($_.Exception.Message)"
     }
-    if ($survivors.Count -gt 0) {
-        Write-Host "`n=== UNINSTALL FAILURES ==="
-        $survivors | ForEach-Object { Write-Host "FAIL: $_ is still running after uninstall" }
-        exit 1
+} else {
+    $errors += "Smoke test skipped because gemacast-pc.exe is missing"
+}
+
+# Always attempt MSI uninstall even when the firewall or smoke-test assertions fail.
+Write-Host ""
+Write-Host "=== Uninstalling MSI (app may still be running) ==="
+try {
+    $uninstall = Start-Process msiexec -ArgumentList "/x", "`"$msiPath`"", "/qn", "/norestart" -Wait -PassThru
+    if ($uninstall.ExitCode -eq 0) {
+        Write-Host "PASS: MSI uninstall completed"
+    } else {
+        $errors += "MSI uninstall failed with exit code $($uninstall.ExitCode)"
     }
+} catch {
+    $errors += "Could not execute MSI uninstall: $($_.Exception.Message)"
 }
-finally {
-    # A failed assertion above must not leave processes behind for the rest of the job.
-    Get-Process gemacast-pc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+if (Get-Process gemacast-pc -ErrorAction SilentlyContinue) {
+    $errors += "gemacast-pc process survived MSI uninstall"
+} else {
+    Write-Host "PASS: no gemacast-pc process survived the uninstall"
 }
+Get-Process gemacast-pc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # ── Verify Uninstall ──────────────────────────────────────────────────────
-Write-Host "`n=== Verifying Uninstall Cleanup ==="
-$errors = @()
+Write-Host ""
+Write-Host "=== Verifying Uninstall Cleanup ==="
 
-# Installation directory should be removed
 if (Test-Path $installDir) {
-    $remaining = Get-ChildItem $installDir -Recurse
+    $remaining = @(Get-ChildItem $installDir -Recurse -ErrorAction SilentlyContinue)
     if ($remaining.Count -gt 0) {
         $errors += "Installation directory still contains files: $($remaining.Name -join ', ')"
     } else {
@@ -222,19 +276,28 @@ if (Test-Path $installDir) {
     Write-Host "PASS: Installation directory removed"
 }
 
-# Firewall rules should be cleaned up
-$tcpRule = netsh advfirewall firewall show rule name="Audio-Go (TCP)" 2>&1
-if ($tcpRule -match "No rules match") {
-    Write-Host "PASS: TCP firewall rule removed"
-} else {
-    $errors += "TCP firewall rule still exists after uninstall"
+foreach ($displayName in @("Audio-Go (TCP)", "Audio-Go (UDP)")) {
+    $remainingRules = @(Get-NetFirewallRule -DisplayName $displayName -ErrorAction SilentlyContinue)
+    if ($remainingRules.Count -eq 0) {
+        Write-Host "PASS: $displayName firewall rule removed"
+    } else {
+        $errors += "$displayName firewall rule still exists after uninstall"
+    }
 }
 
-$udpRule = netsh advfirewall firewall show rule name="Audio-Go (UDP)" 2>&1
-if ($udpRule -match "No rules match") {
-    Write-Host "PASS: UDP firewall rule removed"
-} else {
-    $errors += "UDP firewall rule still exists after uninstall"
+if ($preservedRuleCreated) {
+    $preservedRules = @(Get-NetFirewallRule -DisplayName $preservedRuleName -ErrorAction SilentlyContinue)
+    if ($preservedRules.Count -gt 0) {
+        Write-Host "PASS: user-owned firewall rule was preserved by uninstall"
+    } else {
+        $errors += "User-owned firewall rule was removed by MSI uninstall"
+    }
+    $preservedRules | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    if (Get-NetFirewallRule -DisplayName $preservedRuleName -ErrorAction SilentlyContinue) {
+        $errors += "Test firewall preservation sentinel could not be cleaned up"
+    } else {
+        Write-Host "PASS: firewall preservation sentinel cleaned up by test"
+    }
 }
 
 # The exclusion must not outlive the product - it would keep the block off-limits
@@ -248,11 +311,11 @@ foreach ($proto in @("tcp", "udp")) {
 }
 
 if ($errors.Count -gt 0) {
-    Write-Host "`n=== UNINSTALL FAILURES ==="
+    Write-Host ""
+    Write-Host "=== MSI INSTALLER TEST FAILURES ==="
     $errors | ForEach-Object { Write-Host "FAIL: $_" }
     exit 1
 }
-Write-Host "`nAll uninstall checks passed"
-# Explicit, because the last thing above is netsh reporting "No rules match" with
-# exit code 1. Without this the script inherits it and a clean run fails the job.
+Write-Host ""
+Write-Host "All MSI installer checks passed"
 exit 0

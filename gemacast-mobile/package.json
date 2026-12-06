@@ -5,14 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "bun run icons:generate && tsc && vite build",
     "preview": "vite preview",
     "test": "bun test",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "icons:generate": "tauri icon ../assets/logo.svg"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",

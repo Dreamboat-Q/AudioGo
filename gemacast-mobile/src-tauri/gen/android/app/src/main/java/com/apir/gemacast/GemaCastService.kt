@@ -63,6 +63,7 @@ class GemaCastService : Service() {
     private var outputDeviceCallback: AudioDeviceCallback? = null
     private var outputDeviceCheck: Runnable? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
     private var highPerfWifiLock: WifiManager.WifiLock? = null
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -191,6 +192,26 @@ class GemaCastService : Service() {
         }
     }
 
+    // MainActivity holds the discovery lock only while visible. Keep a separate
+    // service-owned lock for the lifetime of an active session (including PAUSED),
+    // because the Rust discovery listener and link-recovery path remain active
+    // while the media-playback foreground service is alive.
+    private fun acquireMulticastLock() {
+        if (multicastLock?.isHeld == true) return
+        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        multicastLock = wifiManager.createMulticastLock(
+            "GemaCast::StreamingMulticastLock"
+        ).also {
+            it.setReferenceCounted(false)
+            it.acquire()
+        }
+    }
+
+    private fun releaseMulticastLock() {
+        multicastLock?.let { if (it.isHeld) it.release() }
+        multicastLock = null
+    }
+
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld != true) {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -205,6 +226,7 @@ class GemaCastService : Service() {
         }
 
         val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        acquireMulticastLock()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (lowLatencyWifiLock?.isHeld != true) {
@@ -402,7 +424,10 @@ class GemaCastService : Service() {
 
         when (transition.state) {
             PlaybackState.PAUSED -> {
+                // Playback stops, but discovery/link recovery must still work in
+                // the background while this session remains connected and resumable.
                 releasePlaybackLocks()
+                if (isRunning) acquireMulticastLock()
                 updatePlaybackState(false)
             }
             PlaybackState.PLAYING -> {
@@ -447,6 +472,7 @@ class GemaCastService : Service() {
         }
         releaseMediaSession()
         releasePlaybackLocks()
+        releaseMulticastLock()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         } else {
@@ -483,6 +509,7 @@ class GemaCastService : Service() {
         super.onDestroy()
         isRunning = false
         releasePlaybackLocks()
+        releaseMulticastLock()
         releaseMediaSession()
         scope.cancel()
     }

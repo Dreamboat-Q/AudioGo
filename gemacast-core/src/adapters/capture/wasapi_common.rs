@@ -202,7 +202,7 @@ pub unsafe fn parse_mix_format(
 
 /// Decode raw WASAPI capture buffer bytes into f32 samples.
 ///
-/// Supports IEEE Float 32-bit, PCM 16-bit, PCM 24-bit packed, and PCM 32-bit.
+/// Supports IEEE Float 32/64-bit, unsigned PCM 8-bit, signed PCM 16/24/32/64-bit.
 /// Unknown formats produce silence, counted in `unknown_format_buffers` and logged
 /// once — silence that is indistinguishable from real silence is the reason a format
 /// mismatch here has been undiagnosable from a field capture.
@@ -241,6 +241,17 @@ pub unsafe fn decode_samples_to_f32(
             let float_ptr = buffer_ptr as *const f32;
             let float_slice = std::slice::from_raw_parts(float_ptr, total_samples);
             output.extend_from_slice(float_slice);
+        } else if format.is_float && format.bits_per_sample == 64 {
+            let float_ptr = buffer_ptr as *const f64;
+            let float_slice = std::slice::from_raw_parts(float_ptr, total_samples);
+            output.extend(float_slice.iter().map(|&sample| sample as f32));
+        } else if !format.is_float && format.bits_per_sample == 8 {
+            // WAVE_FORMAT_PCM uses unsigned 8-bit samples with 128 as digital zero.
+            let u8_ptr = buffer_ptr;
+            let u8_slice = std::slice::from_raw_parts(u8_ptr, total_samples);
+            for &sample in u8_slice {
+                output.push((sample as f32 - 128.0) / 128.0);
+            }
         } else if !format.is_float && format.bits_per_sample == 16 {
             let i16_ptr = buffer_ptr as *const i16;
             let i16_slice = std::slice::from_raw_parts(i16_ptr, total_samples);
@@ -289,6 +300,13 @@ pub unsafe fn decode_samples_to_f32(
             let i32_slice = std::slice::from_raw_parts(i32_ptr, total_samples);
             for &s in i32_slice {
                 output.push(s as f32 / 2147483648.0);
+            }
+        } else if !format.is_float && format.bits_per_sample == 64 {
+            let i64_ptr = buffer_ptr as *const i64;
+            let i64_slice = std::slice::from_raw_parts(i64_ptr, total_samples);
+            const I64_SCALE: f64 = 9_223_372_036_854_775_808.0;
+            for &s in i64_slice {
+                output.push((s as f64 / I64_SCALE) as f32);
             }
         } else {
             // Unknown format — push silence.
@@ -939,6 +957,74 @@ mod tests {
                 counters.all_clear(),
                 "a supported format must count nothing"
             );
+        }
+
+        #[test]
+        fn should_decode_a_float64_buffer_to_f32() {
+            let samples = [0.25_f64, -0.5, 0.75, -1.0];
+            let mut format = float_format(2);
+            format.bits_per_sample = 64;
+            format.block_align = 16;
+            let mut output = Vec::new();
+            let counters = CaptureCounters::default();
+
+            unsafe {
+                decode_samples_to_f32(
+                    samples.as_ptr() as *const u8,
+                    &format,
+                    2,
+                    &mut output,
+                    &counters,
+                );
+            }
+
+            assert_eq!(output, samples.map(|sample| sample as f32));
+            assert!(counters.all_clear());
+        }
+
+        #[test]
+        fn should_decode_unsigned_pcm8_with_128_as_digital_zero() {
+            let samples = [0_u8, 128, 255, 64];
+            let mut format = float_format(2);
+            format.bits_per_sample = 8;
+            format.block_align = 2;
+            format.is_float = false;
+            let mut output = Vec::new();
+            let counters = CaptureCounters::default();
+
+            unsafe {
+                decode_samples_to_f32(samples.as_ptr(), &format, 2, &mut output, &counters);
+            }
+
+            assert_eq!(output, vec![-1.0, 0.0, 127.0 / 128.0, -0.5]);
+            assert!(counters.all_clear());
+        }
+
+        #[test]
+        fn should_decode_signed_pcm64_to_normalized_f32() {
+            let samples = [i64::MIN, 0, i64::MAX, -4_611_686_018_427_387_904];
+            let mut format = float_format(2);
+            format.bits_per_sample = 64;
+            format.block_align = 16;
+            format.is_float = false;
+            let mut output = Vec::new();
+            let counters = CaptureCounters::default();
+
+            unsafe {
+                decode_samples_to_f32(
+                    samples.as_ptr() as *const u8,
+                    &format,
+                    2,
+                    &mut output,
+                    &counters,
+                );
+            }
+
+            assert_eq!(output[0], -1.0);
+            assert_eq!(output[1], 0.0);
+            assert_eq!(output[2], 1.0);
+            assert_eq!(output[3], -0.5);
+            assert!(counters.all_clear());
         }
 
         #[test]
