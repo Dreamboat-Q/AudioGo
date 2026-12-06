@@ -292,7 +292,13 @@ jobs:
             exit 1
           fi
           OLD_BODY="$(gh release view "$TAG" --json body --jq .body)"
-          printf '%s\n\n%s\n' "$OLD_BODY" "$ANNOUNCEMENT_BODY" > "$RUNNER_TEMP/combined_notes.txt"
+          # The pre-created Draft already contains the plan announcement body.
+          # Append only if a pre-existing release body did not already include it.
+          if [[ "$OLD_BODY" == *"$ANNOUNCEMENT_BODY"* ]]; then
+            printf '%s\n' "$OLD_BODY" > "$RUNNER_TEMP/combined_notes.txt"
+          else
+            printf '%s\n\n%s\n' "$OLD_BODY" "$ANNOUNCEMENT_BODY" > "$RUNNER_TEMP/combined_notes.txt"
+          fi
           gh release edit "$TAG" --draft=true --title "$ANNOUNCEMENT_TITLE" --notes-file "$RUNNER_TEMP/combined_notes.txt"
           gh release upload "$TAG" artifacts/* --clobber
           is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
