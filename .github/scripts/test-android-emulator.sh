@@ -89,6 +89,14 @@ adb shell input keyevent 223 # KEYCODE_SLEEP
 sleep 5
 assert_foreground_service "screen-off playback"
 assert_streaming_multicast_lock "screen-off playback"
+
+# Pausing releases CPU and performance locks but must preserve multicast reception
+# so an offline/readdressed PC can still be discovered while the session is resumable.
+adb shell am start-foreground-service -n "$SERVICE" -a SYNC_PAUSED
+sleep 3
+assert_foreground_service "screen-off paused session"
+assert_streaming_multicast_lock "screen-off paused session"
+
 adb shell input keyevent 224 # KEYCODE_WAKEUP
 sleep 2
 
@@ -101,7 +109,13 @@ if printf '%s\n' "$dump" | grep -q "isForeground=true"; then
   printf '%s\n' "$dump" | tail -100
   exit 1
 fi
-echo "PASS: playback foreground service stopped cleanly"
+WIFI_DUMP="$(adb shell dumpsys wifi 2>/dev/null || true)"
+if printf '%s\n' "$WIFI_DUMP" | grep -Fq "GemaCast::StreamingMulticastLock"; then
+  echo "FAIL: playback service leaked its multicast lock after SYNC_STOPPED"
+  printf '%s\n' "$WIFI_DUMP" | tail -120
+  exit 1
+fi
+echo "PASS: foreground service and its multicast lock stopped cleanly"
 trap - EXIT
 
 adb shell pm uninstall "$PACKAGE"
