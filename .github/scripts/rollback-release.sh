@@ -34,11 +34,15 @@ git fetch --tags origin
 PREV_TAG=$(git tag --sort=-version:refname | grep -v "^${TAG}$" | head -1 || true)
 
 if [ -z "$PREV_TAG" ]; then
-  PREV_VERSION="0.0.0"
-  echo "No previous tag found — treating $TAG as the first release."
-  echo "Previous version: $PREV_VERSION (release-please baseline; no tag to read)"
+  # This repository's first-release baseline is already 1.0.0 on main before
+  # the v1.0.0 tag is created. With no earlier tag there is no older version
+  # to restore; preserve the committed baseline rather than inventing 0.0.0.
+  PREV_VERSION="$CURRENT_VERSION"
+  RESTORE_VERSION_FILES=false
+  echo "No previous release tag found — preserving the existing first-release baseline $PREV_VERSION."
 else
   PREV_VERSION="${PREV_TAG#v}"
+  RESTORE_VERSION_FILES=true
   echo "Previous version: $PREV_VERSION (from tag $PREV_TAG)"
 fi
 
@@ -52,25 +56,24 @@ git config user.email "github-actions[bot]@users.noreply.github.com"
 git fetch origin main
 git checkout -B main origin/main
 
-# Update Cargo.toml workspace version
-sed -i "s/version = \"$CURRENT_VERSION\"/version = \"$PREV_VERSION\"/" Cargo.toml
+if [[ "$RESTORE_VERSION_FILES" == "true" ]]; then
+  # Restore the last tagged release's version.
+  sed -i "s/version = \"$CURRENT_VERSION\"/version = \"$PREV_VERSION\"/" Cargo.toml
+  echo "$PREV_VERSION" > version.txt
 
-# Update version.txt
-echo "$PREV_VERSION" > version.txt
+  if [ -f gemacast-mobile/package.json ]; then
+    jq --arg v "$PREV_VERSION" '.version = $v' gemacast-mobile/package.json > tmp.json && mv tmp.json gemacast-mobile/package.json
+  fi
 
-# Update package.json
-if [ -f gemacast-mobile/package.json ]; then
-  jq --arg v "$PREV_VERSION" '.version = $v' gemacast-mobile/package.json > tmp.json && mv tmp.json gemacast-mobile/package.json
-fi
+  if [ -f gemacast-mobile/src-tauri/tauri.conf.json ]; then
+    jq --arg v "$PREV_VERSION" '.version = $v' gemacast-mobile/src-tauri/tauri.conf.json > tmp.json && mv tmp.json gemacast-mobile/src-tauri/tauri.conf.json
+  fi
 
-# Update tauri.conf.json
-if [ -f gemacast-mobile/src-tauri/tauri.conf.json ]; then
-  jq --arg v "$PREV_VERSION" '.version = $v' gemacast-mobile/src-tauri/tauri.conf.json > tmp.json && mv tmp.json gemacast-mobile/src-tauri/tauri.conf.json
-fi
-
-# Update release-please manifest
-if [ -f .release-please-manifest.json ]; then
-  jq --arg v "$PREV_VERSION" '.["."] = $v' .release-please-manifest.json > tmp.json && mv tmp.json .release-please-manifest.json
+  if [ -f .release-please-manifest.json ]; then
+    jq --arg v "$PREV_VERSION" '.["."] = $v' .release-please-manifest.json > tmp.json && mv tmp.json .release-please-manifest.json
+  fi
+else
+  echo "First release has no earlier version tag; keeping all committed version files at $CURRENT_VERSION."
 fi
 
 # ── Step 5: Commit and push ───────────────────────────────────────────────
@@ -118,6 +121,10 @@ echo ""
 echo "=== ROLLBACK COMPLETE ==="
 echo "  - GitHub release for $TAG: DELETED"
 echo "  - Remote tag $TAG: DELETED"
-echo "  - Version reverted: $CURRENT_VERSION → $PREV_VERSION"
+if [[ "$RESTORE_VERSION_FILES" == "true" ]]; then
+  echo "  - Version reverted: $CURRENT_VERSION → $PREV_VERSION"
+else
+  echo "  - Version baseline preserved: $CURRENT_VERSION (no previous release tag exists)"
+fi
 echo ""
 echo "The next release-please run will re-create the version bump PR."
