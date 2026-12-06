@@ -541,9 +541,9 @@ jobs:
 
       - name: Download Universal and ARM64 APKs from release
         run: |
-          gh release download "$TAG" \\
-            -p "gemacast-mobile-universal.apk" \\
-            -p "gemacast-mobile.apk" \\
+          gh release download "$TAG" \
+            -p "gemacast-mobile-universal.apk" \
+            -p "gemacast-mobile.apk" \
             --dir .
           echo "APK_PATH=$(pwd)/gemacast-mobile-universal.apk" >> $GITHUB_ENV
           echo "ARM64_APK_PATH=$(pwd)/gemacast-mobile.apk" >> $GITHUB_ENV
