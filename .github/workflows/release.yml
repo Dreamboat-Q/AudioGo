@@ -592,10 +592,16 @@ jobs:
 
       - name: Install and launch APK on emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
+        # GitHub-hosted Ubuntu runners have no KVM. Opt into QEMU TCG instead
+        # of letting the emulator exit with "Software CPU emulation is not supported".
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 31
           arch: x86_64
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
+          disable-linux-hw-accel: true
           disable-animations: true
           script: bash .github/scripts/test-android-emulator.sh
 
