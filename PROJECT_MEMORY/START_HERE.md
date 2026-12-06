@@ -10,7 +10,7 @@ Live main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 - PR #2 merged; merge commit `af4bc60ba5b61268535b22d4f58df3b22ff1e2bf`.
 - PR #5 merged; merge commit / current main `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
 - PR #4 remains Draft and is not approved for wholesale merge.
-- PR #6 and PR #7 are open. PR #7 is the current release-remediation candidate; head `6c64440a36ff232a85fafe35eb443b458f487bb8`.
+- PR #6 and PR #7 are open. PR #7 is the current release-remediation candidate; head `8244933231a887f4e6c3b3623c6c4a49cb5d7504`.
 - Main CI `47600305096`: SUCCESS on exact main SHA.
 - Release run `47600323899`: FAILURE. Rollback deleted both the v1.0.0 tag and GitHub Release. GitHub tag list is empty and Release API returns 404.
 - Main version files and Cargo.lock workspace packages still consistently say 1.0.0. The failed rollback's 0.0.0 commit exists only on abandoned branch `rollback-1.0.0`; it was not merged to main.

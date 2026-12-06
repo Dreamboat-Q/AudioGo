@@ -13,7 +13,7 @@ Memory branch: `work/audio-go-integration`
 - PR #6 is open on `fix/cloud-audit-release`.
 - PR #7 is open on `work/v1.0.0-release-remediation`, latest head `8244933231a887f4e6c3b3623c6c4a49cb5d7504`.
 - Main CI `47600305096`: SUCCESS on exact main SHA.
-- PR #7 latest exact-head CI `47652596584` and Test Builds `47652596627`: running; earlier run IDs are superseded and must not be inherited.
+- PR #7 latest exact-head CI `47652998223` and Test Builds `47652998250`: running; earlier run IDs are superseded and must not be inherited.
 
 ## Release state and failure analysis
 
@@ -29,7 +29,7 @@ The current PR #7 rollback script preserves the committed 1.0.0 baseline when th
 - Test Builds `47631105588`: Windows MSI built and installed; custom and default install, TCP/UDP LocalSubnet rules, app launch, uninstall, cleanup and user-owned firewall rule preservation all PASS. Android Universal + ARM64 debug APK builds PASS. Emulator booted and artifact download succeeded, but the script failed before install because relative `find android-apk` returned no path.
 - Follow-up commit `4d934db3329c84044a7ee86132e42f71d1a2bcf0` changed APK lookup to absolute workspace path.
 - Follow-up commit `6c64440a36ff232a85fafe35eb443b458f487bb8` made the Test Builds lookup POSIX-shell-safe and kept find/export/test in one shell command. Commit `8244933231a887f4e6c3b3623c6c4a49cb5d7504` changed the formal Release emulator script invocation to an absolute workspace path.
-- Latest exact-head CI `47652596584` and Test Builds `47652596627` are running. Only their final results can validate `6c64440`.
+- Latest exact-head CI `47652998223` and Test Builds `47652998250` are running. Only their final results can validate `6c64440`.
 
 PR #7 also regenerates Android icons from canonical `assets/logo.svg`; previous build logs show `tauri icon ../assets/logo.svg` ran before both APK builds, and both debug APK variants were produced. WiX rules are scoped to LocalSubnet and uninstall removes only installer-owned rules. Source changes extend #5 keepalive silence format coverage and #25 WASAPI float64/PCM8/PCM64 conversion coverage.
 
@@ -72,7 +72,7 @@ GitHub tools cannot see the local workstation checkout. Local working-tree state
 
 ## Next actions
 
-1. Inspect every job in CI `47652596584` and Test Builds `47652596627` until terminal.
+1. Inspect every job in CI `47652998223` and Test Builds `47652998250` until terminal.
 2. If all exact-head jobs pass, merge PR #7 via protected PR flow; do not merge PR #6 as a second overlapping patch without a specific need.
 3. Recreate annotated v1.0.0 tag on the merged main SHA through the tag workflow, then explicitly dispatch Release.
 4. Check Windows MSI, Android Universal/ARM64 signed APKs, aapt metadata/no-microphone permissions, cloud installs, GPG fingerprint/signatures, updater.json, release notes and public state.
