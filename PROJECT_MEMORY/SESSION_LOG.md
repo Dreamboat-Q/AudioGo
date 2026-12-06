@@ -509,3 +509,11 @@ First-release denominator remains exactly 15. Microphone #8–#17 and #21 remain
 - Latest exact-head CI Validation `47652998223` and Test Builds `47652998250` are running. Prior run IDs were superseded; inspect every job on the latest SHA before merge.
 - Tag workflow `47600305078` had successfully created annotated `v1.0.0` against main SHA `a587fc2d4a31eeb7cca1f22783350061785d1bde` and explicitly dispatched Release. Release rollback later deleted the tag and Release.
 - The repository is a fork, so `prepare-release.yml` intentionally skipped its Release Please job; this is separate from the manually dispatched tag and Release workflows, which use `GITHUB_TOKEN`.
+
+
+## 2026-12-06 — rollback safety correction
+
+- PR #7 commit `e10219e78484cc7635295502e906f4af97776f44` removed the old rollback behaviour that reverted version files, pushed a `rollback-*` branch and attempted an unauthorized PR. It now deletes only a Draft Release and its tag; it preserves version files so the same version can be retried.
+- Commit `efae21ab41761ad1ea69e19635cef53656d8ea4c` distinguishes `git ls-remote` exit 2 (tag absent) from network/other errors; unexpected errors fail closed.
+- Local validation: `bash -n` PASS; five mocked cases PASS (no release/no tag, draft+tag cleanup, public release refusal, API error refusal, tag lookup network error refusal). No live rollback execution was performed.
+- Latest exact-head CI Validation `47653580999` and Test Builds `47653581039` are running on PR #7 head `efae21a`.

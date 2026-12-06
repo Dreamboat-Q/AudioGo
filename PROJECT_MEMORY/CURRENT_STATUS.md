@@ -11,9 +11,9 @@ Memory branch: `work/audio-go-integration`
 - PR #5 merged at `a587fc2d4a31eeb7cca1f22783350061785d1bde`; this is current main.
 - PR #4 remains Draft and contains USB/ADB-related changes outside the wireless-only product scope.
 - PR #6 is open on `fix/cloud-audit-release`.
-- PR #7 is open on `work/v1.0.0-release-remediation`, latest head `8244933231a887f4e6c3b3623c6c4a49cb5d7504`.
+- PR #7 is open on `work/v1.0.0-release-remediation`, latest head `efae21ab41761ad1ea69e19635cef53656d8ea4c`.
 - Main CI `47600305096`: SUCCESS on exact main SHA.
-- PR #7 latest exact-head CI `47652998223` and Test Builds `47652998250`: running; earlier run IDs are superseded and must not be inherited.
+- PR #7 latest exact-head CI `47653580999` and Test Builds `47653581039`: running; earlier run IDs are superseded and must not be inherited.
 
 ## Release state and failure analysis
 
@@ -21,7 +21,7 @@ Release run `47600323899` failed. Plan, cargo-dist Windows archive, global artif
 
 Old rollback successfully deleted the GitHub Release and remote `v1.0.0` tag, then incorrectly treated the first release as a 0.0.0 baseline. It pushed commit `04c0afc9200c86153ac1f3010463f7da1e89da53` to isolated branch `rollback-1.0.0`; PR creation was denied by repository policy. Main remains at version 1.0.0. Current tag list is empty and the v1.0.0 Release endpoint returns 404. No false/public release remains.
 
-The current PR #7 rollback script preserves the committed 1.0.0 baseline when there is no earlier release tag, refuses to delete a public Release, and stages only explicit version files if a true prior version exists. The old rollback branch is not merged.
+The current PR #7 rollback script refuses to delete a public Release, deletes only an unverified Draft Release/tag, preserves all version files, and never creates a rollback branch or PR. It fails closed on Release API and remote-tag lookup errors. The old rollback branch is not merged.
 
 ## PR #7 exact validation history
 
@@ -29,7 +29,7 @@ The current PR #7 rollback script preserves the committed 1.0.0 baseline when th
 - Test Builds `47631105588`: Windows MSI built and installed; custom and default install, TCP/UDP LocalSubnet rules, app launch, uninstall, cleanup and user-owned firewall rule preservation all PASS. Android Universal + ARM64 debug APK builds PASS. Emulator booted and artifact download succeeded, but the script failed before install because relative `find android-apk` returned no path.
 - Follow-up commit `4d934db3329c84044a7ee86132e42f71d1a2bcf0` changed APK lookup to absolute workspace path.
 - Follow-up commit `6c64440a36ff232a85fafe35eb443b458f487bb8` made the Test Builds lookup POSIX-shell-safe and kept find/export/test in one shell command. Commit `8244933231a887f4e6c3b3623c6c4a49cb5d7504` changed the formal Release emulator script invocation to an absolute workspace path.
-- Latest exact-head CI `47652998223` and Test Builds `47652998250` are running. Only their final results can validate `6c64440`.
+- Latest exact-head CI `47652998223` and Test Builds `47652998250` are running. Only their final results can validate `efae21a`.
 
 PR #7 also regenerates Android icons from canonical `assets/logo.svg`; previous build logs show `tauri icon ../assets/logo.svg` ran before both APK builds, and both debug APK variants were produced. WiX rules are scoped to LocalSubnet and uninstall removes only installer-owned rules. Source changes extend #5 keepalive silence format coverage and #25 WASAPI float64/PCM8/PCM64 conversion coverage.
 

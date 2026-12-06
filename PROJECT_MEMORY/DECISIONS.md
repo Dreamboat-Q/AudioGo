@@ -81,3 +81,11 @@ Last reconciled: 2026-12-05
 - On API 34+, do not acquire HIGH_PERF because Android aliases it to LOW_LATENCY, which retains screen-on/foreground restrictions. This avoids a redundant lock without falsely promising screen-off low latency.
 - Both locks are released with playback locks on pause/stop/destroy. HIGH_PERF is limited to active playback and older API levels.
 - This is an evidence-based platform policy, not Xiaomi-specific proof. Xiaomi 13 Ultra / HyperOS 3 screen-off network stability must be physically measured.
+
+
+## 2026-12-06 — Failed-release rollback policy
+
+- Preserve the committed version bump on release failure. A failed release does not invalidate the target version; it should remain retryable after the failed gate is fixed.
+- Rollback may delete only an unverified Draft Release and its corresponding tag. It must independently verify the Release is still a Draft; if the Release is public or API state cannot be determined, fail closed and preserve it.
+- Do not create a rollback branch or PR with `GITHUB_TOKEN` when repository policy disallows Actions-created PRs. Do not mutate main or version files from the rollback job.
+- Treat `git ls-remote` exit 2 as “tag absent”; any other non-zero status is a lookup error and must not be reported as successful cleanup.
