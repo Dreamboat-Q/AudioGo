@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# A new commit on the same PR supersedes the previous install-test build.
+# Cancel stale Windows/Android builds so the exact latest SHA gets the runners.
+concurrency:
+  group: test-builds-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
 
   windows-desktop:
