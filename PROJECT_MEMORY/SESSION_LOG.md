@@ -524,3 +524,12 @@ First-release denominator remains exactly 15. Microphone #8–#17 and #21 remain
 - Test Builds `47653581039` on PR #7 head `efae21a` passed the Windows MSI install/launch/uninstall test and uploaded MSI test artifact `15989048694`.
 - Installer log review found non-blocking ICE57: HKCU and HKLM registry resources were placed in the same WiX component.
 - Commit `c285d6e6a491b20b27118f1580f690346bc1219d` split the registry resources into `CleanupRegistryUser` and `CleanupRegistryMachine`, each with a matching-scope keypath. Latest CI `47654210068` and Test Builds `47654210058` are running to verify the fix.
+
+
+## 2026-12-06 — exact-head CI and dual-platform cloud build evidence
+
+- PR #7 head `c285d6e6a491b20b27118f1580f690346bc1219d`.
+- CI Validation `47654210068`: SUCCESS, all jobs green.
+- Test Builds `47654210058`: Windows desktop job `146096892052` SUCCESS; MSI install/launch/uninstall PASS and WiX reports 0 warnings after the HKCU/HKLM component split. Artifacts: MSI `15990081492`, Windows app `15989268749`, Opus benchmark `15989114229`.
+- Android build job `146096892438` SUCCESS; Universal APK `15989333740`, ARM64 APK `15989982175`.
+- Android x86_64 emulator job `146100180581`: checkout and APK download succeeded; combined emulator boot/install/launch/uninstall step remained in progress. Do not mark Android cloud install acceptance complete until this job succeeds.

@@ -16,8 +16,8 @@ Memory branch: `work/audio-go-integration`
 | PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `c285d6e6a491b20b27118f1580f690346bc1219d` |
 | Main CI | `47600305096`: SUCCESS on exact main SHA |
 | Failed first Release | `47600323899`: FAILURE; details below |
-| PR #7 latest CI | `47654210068`: running |
-| PR #7 latest Test Builds | `47654210058`: running |
+| PR #7 latest CI | `47654210068`: SUCCESS |
+| PR #7 latest Test Builds | `47654210058`: Windows + Android APK builds SUCCESS; emulator job running |
 
 PR #7's current head includes two focused follow-up commits:
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: emulator APK lookup uses absolute workspace path.
@@ -67,7 +67,9 @@ PR #6 is a divergent alternative and also removes dormant microphone prototype f
 
 The rollback script passed `bash -n` plus five local mocked cases: no Release/no tag, Draft+tag cleanup, public Release refusal, API-error refusal and remote-tag lookup network-error refusal. These are local mocked tests, not a live GitHub rollback run.
 
-On prior head `efae21a`, Test Builds `47653581039` completed the Windows desktop job successfully: MSI install/launch/uninstall passed and artifact `15989048694` was uploaded. Its WiX log showed a non-blocking ICE57 warning because HKCU and HKLM resources shared one component. Android build was still running when the branch advanced. The current `c285d6e` commit splits those registry resources; latest CI/Test Builds reruns are pending.
+On prior head `efae21a`, Test Builds `47653581039` completed the Windows desktop job successfully: MSI install/launch/uninstall passed and artifact `15989048694` was uploaded. Its WiX log showed a non-blocking ICE57 warning because HKCU and HKLM resources shared one component. Android build was still running when the branch advanced. The current `c285d6e` commit splits those registry resources; latest CI is green; Test Builds Windows and Android APK build jobs are green; emulator job is running.
+
+Latest exact-head evidence on `c285d6e`: CI `47654210068` SUCCESS. Test Builds `47654210058`: Windows MSI build/install/launch/uninstall PASS with 0 WiX warnings; Android Universal and ARM64 debug APK builds PASS; Android x86_64 emulator job `146100180581` has downloaded the Universal APK and is executing the combined emulator test step. Artifacts: MSI `15990081492`, Windows app `15989268749`, Opus benchmark `15989114229`, Universal APK `15989333740`, ARM64 APK `15989982175`.
 
 ## First-release scope and acceptance
 

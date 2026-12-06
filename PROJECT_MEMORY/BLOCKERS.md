@@ -11,7 +11,7 @@
 - Android icons regenerate from canonical `assets/logo.svg`; prior PR #7 Test Builds log confirmed icon generation and both Universal/ARM64 APK builds succeeded.
 - Windows MSI install/launch/uninstall passed on prior PR #7 head, including LocalSubnet TCP/UDP firewall rules and preserving a user-created rule.
 - Prior emulator test failed only because it searched a relative path after emulator action context changed. Follow-up commits use absolute workspace path and a POSIX-safe single-shell command; formal Release action now uses an absolute script path too.
-- Exact latest PR #7 CI `47654210068` and Test Builds `47654210058` are running; wait for every job before merge.
+- Exact latest PR #7 CI `47654210068` is SUCCESS; Test Builds `47654210058` Windows and APK builds PASS, emulator job in progress; wait for every job before merge.
 - PR #6 is a divergent alternative and should not be merged together with PR #7 without reviewing its extra changes.
 
 ### Remaining hard gates
