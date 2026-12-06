@@ -590,7 +590,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -no-boot-anim -gpu swiftshader_indirect
           disable-animations: true
-          script: bash .github/scripts/test-android-emulator.sh
+          script: bash .github/scripts/test-android-release-install.sh
 
   # ── Installer tests gate ─────────────────────────────────────────────────
   installer-tests-gate:

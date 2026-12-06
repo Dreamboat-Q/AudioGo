@@ -39,6 +39,8 @@ class MainActivity : TauriActivity() {
         private const val TRUSTED_PC_PREFERENCES = "gemacast_trusted_pcs_v1"
         private const val APP_STATE_PREFERENCES = "gemacast_app_state_v1"
         private const val BATTERY_PROMPT_SUPPRESSED_KEY = "battery_prompt_suppressed"
+        private const val DEBUG_PLAYBACK_SERVICE_ACTION = "com.apir.gemacast.DEBUG_PLAYBACK_SERVICE"
+        private const val DEBUG_PLAYBACK_ACTION_EXTRA = "audioGoPlaybackAction"
     }
     private var gemaCastService: GemaCastService? = null
     private var webViewSystemBars: WebViewSystemBars? = null
@@ -444,6 +446,19 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    /**
+     * Private test entry point used only by debuggable builds. The Android emulator
+     * test launches the exported Activity (not the non-exported playback Service)
+     * and lets the app start its own Service under its own UID. R8 removes this
+     * branch from the signed release build because BuildConfig.DEBUG is false.
+     */
+    private fun handleDebugPlaybackServiceIntent(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) return
+        val action = intent.getStringExtra(DEBUG_PLAYBACK_ACTION_EXTRA) ?: return
+        if (action !in setOf("SYNC_PLAYING", "SYNC_PAUSED", "SYNC_STOPPED")) return
+        syncServiceState(action, isExclusive = false)
+    }
+
     @Keep
     fun syncServiceState(action: String, isExclusive: Boolean) {
         try {
@@ -581,7 +596,12 @@ class MainActivity : TauriActivity() {
         super.onCreate(savedInstanceState)
         webViewSystemBars = WebViewSystemBars(findViewById(android.R.id.content)).also { it.install() }
 
-        promptBatteryOptimization()
+        handleDebugPlaybackServiceIntent(intent)
+        if (BuildConfig.DEBUG && intent?.action == DEBUG_PLAYBACK_SERVICE_ACTION) {
+            // The cloud emulator test must not display the battery-optimization prompt.
+        } else {
+            promptBatteryOptimization()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -618,6 +638,8 @@ class MainActivity : TauriActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        handleDebugPlaybackServiceIntent(intent)
     }
 
     override fun onDestroy() {

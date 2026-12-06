@@ -77,8 +77,8 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ steps.rust.outputs.version }}
-      - name: Add Android Rust target
-        run: rustup target add aarch64-linux-android
+      - name: Add Android Rust targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-java@v4
         with:
@@ -96,15 +96,7 @@ jobs:
           echo "BUILD_TOOLS_VERSION=34.0.0" >> "$GITHUB_ENV"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --force
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gemacast-mobile/src-tauri/gen/android/**/*.gradle*', 'gemacast-mobile/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
-      - name: Build Android debug APK
+      - name: Build Android arm64 + x86_64 debug APKs
         working-directory: gemacast-mobile
         env:
           TAURI_ANDROID_PROJECT_PATH: ${{ github.workspace }}/gemacast-mobile/src-tauri/gen/android
@@ -113,20 +105,56 @@ jobs:
           WRY_ANDROID_KOTLIN_FILES_OUT_DIR: ${{ github.workspace }}/gemacast-mobile/src-tauri/gen/android/app/src/main/java/com/apir/gemacast/generated
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
-          for attempt in 1 2 3; do
-            if bun run tauri android build --apk --debug --target aarch64 --ci; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Android build failed; retrying after a short dependency-server cooldown ($attempt/3)"
-              sleep 25
-            fi
-          done
-          exit 1
-      - name: Upload Android APK
+
+          build_debug_apk() {
+            local target="$1"
+            local output_dir="$GITHUB_WORKSPACE/target/android-$target"
+            mkdir -p "$output_dir"
+            for attempt in 1 2 3; do
+              rm -rf src-tauri/gen/android/app/build/outputs/apk
+              if bun run tauri android build --apk --debug --target "$target" --ci; then
+                mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
+                if [ "${#apks[@]}" -ne 1 ]; then
+                  echo "::error::Expected one $target APK, found ${#apks[@]}"
+                  printf '%s\n' "${apks[@]}"
+                  return 1
+                fi
+                cp "${apks[0]}" "$output_dir/"
+                echo "Built $target test APK: $output_dir/$(basename "${apks[0]}")"
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "Android $target build failed; retrying after dependency-server cooldown ($attempt/3)"
+                sleep 25
+              fi
+            done
+            return 1
+          }
+
+          build_debug_apk aarch64
+          build_debug_apk x86_64
+          APK_PATH="$(find "$GITHUB_WORKSPACE/target/android-x86_64" -type f -name '*.apk' | head -1)"
+          test -n "$APK_PATH"
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+      - name: Test Android foreground service on x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 31
+          arch: x86_64
+          emulator-options: -no-window -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: bash .github/scripts/test-android-emulator.sh
+      - name: Upload Android ARM64 debug test APK
         uses: actions/upload-artifact@v7
         with:
           name: Audio-Go-Android-arm64-debug-test
           if-no-files-found: error
-          path: gemacast-mobile/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: target/android-aarch64/*.apk
+      - name: Upload Android x86_64 emulator test APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Audio-Go-Android-x86_64-emulator-test
+          if-no-files-found: error
+          path: target/android-x86_64/*.apk
