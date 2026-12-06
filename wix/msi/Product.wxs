@@ -145,20 +145,22 @@
                        Type="integer" Value="1" KeyPath="yes" />
       </Component>
 
-      <!-- Clean up the registry key tree on uninstall -->
-      <Component Id="CleanupRegistry" Guid="*">
+      <!-- Keep per-user and per-machine registry resources in separate components (ICE57). -->
+      <Component Id="CleanupRegistryUser" Guid="*">
         <RegistryValue Root="HKCU"
                        Key="Software\EchaApriliyanto\Gemacast"
                        Name="Installed"
                        Type="integer" Value="1" KeyPath="yes" />
+        <RemoveRegistryKey Id="RemoveGemacastKey" Root="HKCU" Key="Software\EchaApriliyanto\Gemacast" Action="removeOnUninstall" />
+        <RemoveRegistryKey Id="RemoveVendorKey" Root="HKCU" Key="Software\EchaApriliyanto" Action="removeOnUninstall" />
+      </Component>
+      <Component Id="CleanupRegistryMachine" Guid="*">
         <!-- HKLM, not HKCU: a per-machine install must not remember its location per-user.
              Read back by the RememberedInstallFolder search above. -->
         <RegistryValue Root="HKLM"
                        Key="Software\EchaApriliyanto\Gemacast"
                        Name="InstallDir"
-                       Type="string" Value="[INSTALLFOLDER]" />
-        <RemoveRegistryKey Id="RemoveGemacastKey" Root="HKCU" Key="Software\EchaApriliyanto\Gemacast" Action="removeOnUninstall" />
-        <RemoveRegistryKey Id="RemoveVendorKey" Root="HKCU" Key="Software\EchaApriliyanto" Action="removeOnUninstall" />
+                       Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
         <RemoveRegistryKey Id="RemoveGemacastKeyMachine" Root="HKLM" Key="Software\EchaApriliyanto\Gemacast" Action="removeOnUninstall" />
         <RemoveRegistryKey Id="RemoveVendorKeyMachine" Root="HKLM" Key="Software\EchaApriliyanto" Action="removeOnUninstall" />
       </Component>
