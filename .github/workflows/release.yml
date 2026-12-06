@@ -669,9 +669,10 @@ jobs:
   installer-tests-gate:
     name: Windows and Android Installer Tests Passed
     needs:
+      - plan
       - test-msi
       - test-android-apk
-    if: always()
+    if: ${{ always() && needs.plan.outputs.publishing == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check results
