@@ -665,7 +665,6 @@ jobs:
           arch: x86_64
           emulator-boot-timeout: 1200
           emulator-options: -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
-          disable-linux-hw-accel: true
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/.github/scripts/test-android-release-install.sh"
 
