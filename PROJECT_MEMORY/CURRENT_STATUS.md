@@ -11,7 +11,7 @@ Memory branch: `work/audio-go-integration`
 - PR #5 merged at `a587fc2d4a31eeb7cca1f22783350061785d1bde`; this is current main.
 - PR #4 remains Draft and contains USB/ADB-related changes outside the wireless-only product scope.
 - PR #6 is open on `fix/cloud-audit-release`.
-- PR #7 is open on `work/v1.0.0-release-remediation`, latest head `ce106acbf132dabbf2bb30cad32663340789a03f`.
+- PR #7 is open on `work/v1.0.0-release-remediation`, latest head `480d02cd2b398f19d3accb49905eda08c39d6295`.
 - Main CI `47600305096`: SUCCESS on exact main SHA.
 - PR #7 latest exact-head CI `47654210068` and Test Builds `47654210058`: running; earlier run IDs are superseded and must not be inherited.
 

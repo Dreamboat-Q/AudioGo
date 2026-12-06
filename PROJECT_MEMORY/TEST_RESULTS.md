@@ -24,8 +24,8 @@
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: changed emulator APK lookup to absolute `GITHUB_WORKSPACE`.
 - `6c64440a36ff232a85fafe35eb443b458f487bb8`: POSIX-safe single-shell lookup/export/test invocation; changed blob `640652b41831e0b695ae5dfb666cefd01319ecf0`.
 - `8244933231a887f4e6c3b3623c6c4a49cb5d7504`: formal Release workflow now invokes emulator test script via absolute workspace path; changed blob `022f93cd290e134c4296f0d45299eedc80f3b346`.
-- CI Validation `47656274296`: running.
-- Test Builds `47656274323`: running.
+- CI Validation `47656718234`: running.
+- Test Builds `47656718186`: running.
 - Earlier intermediate runs `47652311810` / `47652312046` and `47652596584` / `47652596627` were superseded by later commits and must not be treated as final evidence.
 
 ### Physical acceptance
@@ -108,3 +108,9 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - Removed dormant microphone prototypes: `MicrophoneDsp.kt`, its test, `reverse_mic_output.rs`, and `reverse_mic_server.rs`; no mic permission or capture UI was added.
 - Removed stale USB/ADB wording from adaptive codec policy documentation. Added `gradle/actions/setup-gradle@v4` to Test Builds and Release builds.
 - Latest exact-head CI `47656274296` and Test Builds `47656274323` are running. Previous simple emulator run was superseded and cancelled; do not count it as a pass.
+
+
+### Android emulator boot failure root cause and fix
+- PR #6 Test Builds `47608748756` failed before APK install: the emulator runner command included `-accel off` while the environment also set `ANDROID_I_WANT_MY_TCG=yes`. Logs explicitly reported “Software CPU emulation (-accel off) is not supported”; ADB never saw `emulator-5554`, then the action timed out.
+- PR #7 commit `480d02cd2b398f19d3accb49905eda08c39d6295` removes `disable-linux-hw-accel: true` from both Test Builds and Release emulator steps while keeping the TCG opt-in. New exact-head CI `47656718234` and Test Builds `47656718186` are running.
+- The service lifecycle test itself remains unvalidated until the new emulator job succeeds; do not count PR #6's failed emulator run or superseded PR #7 emulator runs as PASS.

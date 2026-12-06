@@ -542,3 +542,10 @@ First-release denominator remains exactly 15. Microphone #8–#17 and #21 remain
 - Commit `ce106acbf132dabbf2bb30cad32663340789a03f` updates Test Builds and Release workflows to use Gradle setup caching, uses the release-only install script for signed APKs, removes `-no-audio` from emulator options, removes dormant microphone prototypes and removes stale USB/ADB wording from the adaptive codec policy comment.
 - This is #26 source/test coverage, not physical audio validation. The emulator test verifies service/lock lifecycle only; it does not prove actual phone-to-PC audio.
 - The earlier simple emulator test run on `c285d6e` was cancelled/superseded by the stronger test. Latest exact-head CI `47656274296` and Test Builds `47656274323` are running.
+
+
+## 2026-12-06 — Android emulator TCG conflict
+
+- Inspected PR #6 Test Builds run `47608748756` logs. Root cause was explicit: `disable-linux-hw-accel: true` caused the action to launch emulator with `-accel off`, which conflicts with `ANDROID_I_WANT_MY_TCG=yes`; the emulator exited before registering ADB device `emulator-5554`.
+- PR #7 commit `480d02cd2b398f19d3accb49905eda08c39d6295` removes that conflicting input from both Test Builds and Release workflows, retaining the TCG environment opt-in.
+- Latest exact-head CI `47656718234` and Test Builds `47656718186` are running. The new debug FGS/multicast-lock lifecycle emulator test is not yet validated.

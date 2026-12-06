@@ -104,3 +104,9 @@ Last reconciled: 2026-12-05
 - Test this lifecycle with a DEBUG-only intent hook, never a user-visible status UI. Signed Release APK smoke tests must use a separate script that does not invoke the debug hook.
 - Keep microphone capture out of v1.0.0: remove dormant prototype files and do not add RECORD_AUDIO or microphone foreground-service permissions.
 - Keep transport documentation aligned with Wi-Fi/LAN-only scope; do not describe USB/ADB as a supported adaptive-codec sender.
+
+
+## 2026-12-06 — Android emulator acceleration policy
+
+- On GitHub-hosted Linux runners without KVM, use the emulator action's `ANDROID_I_WANT_MY_TCG=yes` opt-in for QEMU TCG.
+- Do not also set `disable-linux-hw-accel: true`: that forces `-accel off` and prevents the emulator from starting. Verify actual launch logs show a TCG path and ADB device registration before treating emulator tests as running.

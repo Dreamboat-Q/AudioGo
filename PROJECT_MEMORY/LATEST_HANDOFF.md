@@ -13,11 +13,11 @@ Memory branch: `work/audio-go-integration`
 | PR #5 | Merged; merge commit / main `a587fc2d4a31eeb7cca1f22783350061785d1bde` |
 | PR #4 | Open Draft; do not merge wholesale (contains USB/ADB adaptation outside product scope) |
 | PR #6 | Open; alternate remediation branch `fix/cloud-audit-release`, head `a09f3be4786017aedadf356938563e0871f19dd0` |
-| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `ce106acbf132dabbf2bb30cad32663340789a03f` |
+| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `480d02cd2b398f19d3accb49905eda08c39d6295` |
 | Main CI | `47600305096`: SUCCESS on exact main SHA |
 | Failed first Release | `47600323899`: FAILURE; details below |
-| PR #7 latest CI | `47656274296`: running |
-| PR #7 latest Test Builds | `47656274323`: running |
+| PR #7 latest CI | `47656718234`: running |
+| PR #7 latest Test Builds | `47656718186`: running |
 
 PR #7's current head includes two focused follow-up commits:
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: emulator APK lookup uses absolute workspace path.
@@ -74,6 +74,8 @@ Latest exact-head evidence on `c285d6e`: CI `47654210068` SUCCESS. Test Builds `
 PR #6 was reviewed selectively, not merged wholesale. Commits `828ee5b` and `ce106ac` port service-owned multicast-lock lifecycle, a debug-only foreground-service test hook, a stronger emulator test for PLAYING/PAUSED/screen-off/STOPPED lock release, a separate signed-release install smoke script, Gradle dependency caching, and removal of dormant microphone prototype files. The adaptive codec comment no longer suggests USB/ADB transport.
 
 Previous head `c285d6e` had green CI, Windows MSI install PASS with 0 WiX warnings, and Universal/ARM64 APK builds PASS; its simple emulator step was superseded/cancelled when the stronger service lifecycle test was ported. Do not count that old emulator run as PASS.
+
+PR #6 Test Builds run `47608748756` failed in emulator boot, not APK compilation or service code: the action invoked `emulator ... -accel off` because `disable-linux-hw-accel: true` conflicted with `ANDROID_I_WANT_MY_TCG=yes`; ADB repeatedly reported `emulator-5554` not found, ending in `Timeout waiting for emulator to boot`. Commit `480d02c` removes the conflicting `disable-linux-hw-accel: true` input from both Test Builds and Release workflows while retaining the TCG opt-in. New exact-head CI `47656718234` and Test Builds `47656718186` are running.
 
 ## First-release scope and acceptance
 

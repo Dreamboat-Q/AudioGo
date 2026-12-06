@@ -14,7 +14,7 @@ Live main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 - Main CI `47600305096`: SUCCESS on exact main SHA.
 - Release run `47600323899`: FAILURE. Rollback deleted both the v1.0.0 tag and GitHub Release. GitHub tag list is empty and Release API returns 404.
 - Main version files and Cargo.lock workspace packages still consistently say 1.0.0. The failed rollback's 0.0.0 commit exists only on abandoned branch `rollback-1.0.0`; it was not merged to main.
-- PR #7 head `ce106acbf132dabbf2bb30cad32663340789a03f`: CI `47656274296` and Test Builds `47656274323` are running after porting the Android foreground-service lifecycle test and removing dormant microphone prototypes. Do not inherit results from earlier SHAs.
+- PR #7 head `480d02cd2b398f19d3accb49905eda08c39d6295`: CI `47656718234` and Test Builds `47656718186` are running after fixing the emulator TCG configuration. Do not inherit results from earlier SHAs.
 
 ## Fast recovery (read in this order)
 
