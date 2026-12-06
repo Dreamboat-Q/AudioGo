@@ -50,7 +50,7 @@ git config user.name "github-actions[bot]"
 git config user.email "github-actions[bot]@users.noreply.github.com"
 
 git fetch origin main
-git checkout main
+git checkout -B main origin/main
 
 # Update Cargo.toml workspace version
 sed -i "s/version = \"$CURRENT_VERSION\"/version = \"$PREV_VERSION\"/" Cargo.toml
@@ -76,19 +76,41 @@ fi
 # ── Step 5: Commit and push ───────────────────────────────────────────────
 echo ""
 echo "Step 5: Committing and pushing revert..."
-git add -A
-# Same trap as step 3: `git commit` with nothing staged exits 1, aborting the
-# rollback after the release and tag are already gone.
+# Stage only files this rollback deliberately edits. Do not accidentally commit
+# dist archives, MSI staging files, Android build output, or downloaded assets.
+for file in \
+  Cargo.toml \
+  Cargo.lock \
+  version.txt \
+  gemacast-mobile/package.json \
+  gemacast-mobile/src-tauri/tauri.conf.json \
+  .release-please-manifest.json; do
+  if [ -f "$file" ]; then
+    git add -- "$file"
+  fi
+done
+
 if git diff --cached --quiet; then
   echo "Version files already at $PREV_VERSION — nothing to commit."
 else
   git commit -m "chore: revert version ${CURRENT_VERSION} → ${PREV_VERSION} (release pipeline failed)"
-  git checkout -b rollback-${CURRENT_VERSION}
-  git push origin rollback-${CURRENT_VERSION}
-  gh pr create \
+
+  # A unique name avoids collisions with a branch left by an earlier failed
+  # release attempt or a rerun of this workflow.
+  RUN_SUFFIX="${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}"
+  ROLLBACK_BRANCH="rollback-${CURRENT_VERSION}-${RUN_SUFFIX}"
+  git checkout -b "$ROLLBACK_BRANCH"
+  git push origin "$ROLLBACK_BRANCH"
+
+  if ! gh pr create \
     --title "chore: revert version ${CURRENT_VERSION} → ${PREV_VERSION}" \
-    --body "Automated rollback because the release pipeline failed." \
-    --base main
+    --body "Automated rollback because the release pipeline failed.\n\nRollback branch: `$ROLLBACK_BRANCH`." \
+    --base main; then
+    echo "::error::Rollback files were pushed to '$ROLLBACK_BRANCH', but GitHub Actions could not create the PR."
+    echo "::error::The repository setting 'Allow GitHub Actions to create and approve pull requests' may be disabled."
+    echo "Create the rollback PR manually: ${GITHUB_SERVER_URL:-https://github.com}/${REPO}/pull/new/${ROLLBACK_BRANCH}"
+    exit 1
+  fi
 fi
 
 echo ""
