@@ -1,3 +1,34 @@
+## 2026-12-06 — live Release and PR #7 validation
+
+### Main
+- Main SHA: `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI Validation `47600305096`: SUCCESS on exact main SHA; all job groups passed.
+
+### First Release attempt — run 47600323899
+- plan SUCCESS; Windows x64 cargo-dist artifact SUCCESS (`15966608941`); global artifacts SUCCESS (`15967172911`); host SUCCESS; MSI build SUCCESS (artifact `15966803591`).
+- Android APK build FAILURE: AAPT2 rejected damaged xxxhdpi PNG icons.
+- MSI install test FAILURE: firewall rule check did not match the installed TCP/UDP rules.
+- Installer gate FAILURE; Android APK test SKIPPED; GPG signing SKIPPED; updater generation SKIPPED; announce FAILURE.
+- Rollback FAILURE: Release deleted, tag deleted, but old rollback script attempted 1.0.0→0.0.0 and pushed `rollback-1.0.0`; PR creation denied by GitHub Actions policy. Main remains unchanged.
+- Additional artifacts: plan manifest `15967295374`; global `15967172911`; dist manifest `15966973052`; cargo-dist cache `15966756462`; Windows local archive `15966608941`; MSI `15966803591`.
+- Current tag list is empty; `v1.0.0` Release lookup returns 404. Main version files and Cargo.lock workspace packages all read 1.0.0.
+
+### PR #7 prior head — `b18e23f05a9b6db505f0969b2787d7e982910bc0`
+- CI Validation `47631105583`: SUCCESS.
+- Test Builds `47631105588`: Windows MSI build/install/launch/uninstall PASS; firewall TCP/UDP LocalSubnet checks PASS; user-owned firewall rule preserved; install cleanup PASS.
+- Android Universal + ARM64 debug APK builds PASS; icon generation from `assets/logo.svg` was observed in logs.
+- Emulator boot PASS and artifact download PASS, but APK lookup failed before install because `find android-apk` used a relative path. This is not an APK build failure or emulator boot failure.
+- Artifacts: Windows MSI install test `15980066822`; Windows app `15979453417`; Android ARM64 `15980595887`; Android Universal `15980407307`; Opus benchmark `15978944946`.
+
+### PR #7 follow-up commits and latest exact-SHA runs
+- `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: changed emulator APK lookup to absolute `GITHUB_WORKSPACE`.
+- `6c64440a36ff232a85fafe35eb443b458f487bb8`: POSIX-safe single-shell lookup/export/test invocation; changed blob `640652b41831e0b695ae5dfb666cefd01319ecf0`.
+- CI Validation `47652596584`: running.
+- Test Builds `47652596627`: running.
+- Earlier intermediate runs `47652311810` / `47652312046` were superseded by the newer commit and must not be treated as final evidence.
+
+### Physical acceptance
+No physical Windows/Android playback or Xiaomi 13 Ultra / HyperOS 3 test has been performed. Debug APK builds and emulator installation are not physical audio acceptance.
 # Test and build evidence
 
 ## Current application checkpoint — `b66ba1873ecfcb77caf65f92445a4b7776e24977` (2026-12-05)

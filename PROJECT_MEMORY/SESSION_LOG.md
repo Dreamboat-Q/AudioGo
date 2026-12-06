@@ -466,3 +466,37 @@ Continue non-microphone work. Verify Wi-Fi/AP/hotspot/cellular transitions on a 
 - No physical device test performed. Xiaomi 13 Ultra / HyperOS 3 is compatible at ABI level only; screen-off/reconnect/OEM policy must be measured.
 - The repository requirement confirms latency UI only. Audio-reactive flashing/spectrum was not specified in project memory or implemented. No mute/status flash was introduced.
 - PR #2 remains Draft, no merge, no GitHub release. The only remaining product gate is physical acceptance and, later, a properly signed/optimized release package.
+
+
+## 2026-12-06 — GitHub recovery, Release diagnosis and PR #7 remediation
+
+### Live repository state
+- Recovered project memory from `work/audio-go-integration`; corrected stale claims that PR #2 remained Draft and that no Release workflow had run.
+- Live main `a587fc2d4a31eeb7cca1f22783350061785d1bde`; PR #2 merged at `af4bc60ba5b61268535b22d4f58df3b22ff1e2bf`; PR #5 merged at main; PR #4 remains Draft; PR #6 and #7 open.
+- Main CI `47600305096` SUCCESS on exact main SHA.
+- PR #7 current head `6c64440a36ff232a85fafe35eb443b458f487bb8`; exact CI `47652596584` and Test Builds `47652596627` were in progress at the time of this entry.
+
+### Release run 47600323899 diagnosis
+- Plan, Windows cargo-dist build, global artifacts, host staging and MSI build succeeded.
+- Android release APK build failed at AAPT2 due damaged xxxhdpi PNG icons.
+- Windows MSI install test failed its firewall rule assertion.
+- Installer gate failed; Android APK install test, GPG signing and updater generation skipped; announce failed.
+- Rollback deleted the Release and remote v1.0.0 tag, then incorrectly assumed 0.0.0 was the previous baseline, committed 1.0.0→0.0.0 as `04c0afc9200c86153ac1f3010463f7da1e89da53` on branch `rollback-1.0.0`, and failed to create a PR because Actions lacks createPullRequest permission. Main was not changed.
+- Rechecked public state: tag list empty, Release endpoint 404; Cargo.toml, version.txt, package.json, Tauri config, release-please manifest and Cargo.lock workspace packages all remain 1.0.0.
+
+### PR #7 review and test evidence
+- PR #7 is the preferred remediation branch; PR #6 is divergent and should not be merged in addition without a specific missing requirement.
+- PR #7 prior head `b18e23f05a9b6db505f0969b2787d7e982910bc0`: CI `47631105583` SUCCESS. Test Builds `47631105588`: Windows MSI build and full install/launch/uninstall checks PASS; Android Universal/ARM64 debug APK builds PASS; emulator boot and artifact download PASS, but relative APK lookup failed before install.
+- Windows MSI logs confirmed custom install path, default install, correct TCP/UDP LocalSubnet rules, app launch, uninstall, firewall cleanup and preservation of a separate user-owned firewall rule.
+- Android build logs confirmed `bun run icons:generate` -> `tauri icon ../assets/logo.svg` ran before both APK builds.
+- Added `4d934db` absolute workspace path lookup, then `6c64440` POSIX-safe single-shell command to avoid action working-directory and shell-scope issues. The latest exact-SHA CI/Test Builds are `47652596584` / `47652596627`; do not claim success until terminal results and every job is inspected.
+- Source review of PR #7 includes LocalSubnet firewall scoping and installer-owned-rule cleanup, stricter GPG fingerprint/signature/updater gates, first-release baseline-preserving rollback, CPAL digital silence coverage across sample formats, and WASAPI float64/PCM8/PCM64 decode coverage.
+
+### Next work
+1. Finish exact-head CI and Test Builds; inspect every job, especially emulator install/launch/uninstall.
+2. If green, merge PR #7 through protected PR flow; do not merge PR #6 wholesale.
+3. Recreate annotated v1.0.0 tag against merged main using the existing tag workflow's explicit workflow_dispatch, then dispatch Release.
+4. Inspect signed Windows MSI, Android Universal/ARM64 APKs, APK metadata/permissions, cloud install gates, GPG signature fingerprint, updater.json, notes and public Release.
+5. Perform the coordinated physical Windows + Android Wi-Fi acceptance; Xiaomi 13 Ultra / HyperOS 3 remains NOT TESTED.
+
+First-release denominator remains exactly 15. Microphone #8–#17 and #21 remain future backlog only.

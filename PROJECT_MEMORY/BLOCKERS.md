@@ -1,6 +1,29 @@
+## 2026-12-06 — v1.0.0 release blockers (live)
+
+### Release run 47600323899 — failed; cleanup completed but rollback job failed
+- Android release APK build failed because damaged xxxhdpi PNG icon inputs reached AAPT2.
+- Windows MSI build passed; MSI installation test failed because the old firewall-rule assertion did not recognize the installed rules.
+- Installer gate failed; Android APK install test, GPG signing and updater generation were skipped. Do not infer Android/GPG secrets are missing; those steps were not reached.
+- Old rollback deleted the draft/public Release and v1.0.0 tag, then incorrectly reverted the first-release baseline to 0.0.0 on isolated branch `rollback-1.0.0`. PR creation was denied. Main remains 1.0.0 and the rollback branch is not merged.
+- Current GitHub tag list is empty; Release lookup for v1.0.0 returns 404.
+
+### Current remediation path: PR #7
+- Android icons regenerate from canonical `assets/logo.svg`; prior PR #7 Test Builds log confirmed icon generation and both Universal/ARM64 APK builds succeeded.
+- Windows MSI install/launch/uninstall passed on prior PR #7 head, including LocalSubnet TCP/UDP firewall rules and preserving a user-created rule.
+- Prior emulator test failed only because it searched a relative path after emulator action context changed. Follow-up commits use absolute workspace path and a POSIX-safe single-shell command.
+- Exact latest PR #7 CI `47652596584` and Test Builds `47652596627` are running; wait for every job before merge.
+- PR #6 is a divergent alternative and should not be merged together with PR #7 without reviewing its extra changes.
+
+### Remaining hard gates
+1. Exact PR #7 CI and all Test Builds jobs green, including Android emulator install/launch/uninstall.
+2. Merge PR #7 via protected PR flow.
+3. Recreate annotated v1.0.0 tag against merged main through `publish-release-tag.yml` workflow_dispatch; then dispatch `release.yml`.
+4. Verify signed Windows MSI, signed Android Universal + ARM64 APKs, package/version/permissions, Windows and emulator installs, GPG fingerprint/signatures, updater.json, release notes and public Release.
+5. Physical Windows + Android Wi-Fi audio acceptance; Xiaomi 13 Ultra / HyperOS 3 remains NOT TESTED.
+
 # Active blockers and next actions
 
-Last reconciled: 2026-12-06 · Latest application-code SHA: `cd8da28debc7aacc36d8d2a61bd81fdcd435e205`
+Last reconciled: 2026-12-06 · Main SHA: `a587fc2d4a31eeb7cca1f22783350061785d1bde` · Current remediation PR #7 head: `6c64440a36ff232a85fafe35eb443b458f487bb8`
 
 ## #22 — Network discovery worker lifecycle
 

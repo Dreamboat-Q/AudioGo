@@ -1,61 +1,85 @@
 # Latest Audio-Go handoff
 
 Updated: 2026-12-06  
-Repo: `Dreamboat-Q/AudioGo`  
-Branch: `work/audio-go-integration` · PR #2 (open Draft, base `main`)  
-PR head: `1c8c0c0892d14bff2794907661365d14d379d157`  
-Latest application-code SHA: `cd8da28debc7aacc36d8d2a61bd81fdcd435e205` (PR head contains docs-only changes after this source SHA)
+Repository: `Dreamboat-Q/AudioGo`  
+Current main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`  
+Memory branch: `work/audio-go-integration`
 
-## Recovery
+## Live PR and workflow state
 
-- `PROJECT_MEMORY/START_HERE.md` is on `work/audio-go-integration`, not `main`.
-- On next recovery, read START_HERE first, then this file, CURRENT_STATUS, REQUIREMENTS, TASK_TRACKER, DECISIONS, CHANGELOG, TEST_RESULTS, BLOCKERS and recent SESSION_LOG.
-- Always re-query PR head / workflow runs; docs-only commits can advance head.
-- Local workstation uncommitted state is not visible through GitHub tools; do not claim clean.
+| Item | Current state |
+|---|---|
+| PR #2 | Merged; merge commit `af4bc60ba5b61268535b22d4f58df3b22ff1e2bf` |
+| PR #5 | Merged; merge commit / main `a587fc2d4a31eeb7cca1f22783350061785d1bde` |
+| PR #4 | Open Draft; do not merge wholesale (contains USB/ADB adaptation outside product scope) |
+| PR #6 | Open; alternate remediation branch `fix/cloud-audit-release`, head `a09f3be4786017aedadf356938563e0871f19dd0` |
+| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `6c64440a36ff232a85fafe35eb443b458f487bb8` |
+| Main CI | `47600305096`: SUCCESS on exact main SHA |
+| Failed first Release | `47600323899`: FAILURE; details below |
+| PR #7 latest CI | `47652596584`: running |
+| PR #7 latest Test Builds | `47652596627`: running |
 
-## First-release scope
+PR #7's current head includes two focused follow-up commits:
+- `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: emulator APK lookup uses absolute workspace path.
+- `6c64440a36ff232a85fafe35eb443b458f487bb8`: makes the emulator script POSIX-shell-safe and keeps path lookup, export and test invocation in one shell command.
 
-**15 tasks:** #1–#7, #18–#20, #22–#26. Mic #8–#17 and #21 deferred and excluded from progress and acceptance. No USB/ADB/wired fallback. Windows + Android only.
+The prior PR #7 head `b18e23f05a9b6db505f0969b2787d7e982910bc0` had CI `47631105583` SUCCESS. Test Builds `47631105588` passed Windows MSI install/launch/uninstall and built Android Universal + ARM64 APKs, but emulator job failed because `find android-apk` used a relative path from the emulator action's execution context. The emulator itself booted and artifact download succeeded. That failure is not an APK build or emulator boot failure.
 
-## What was actually fixed in this session
+## Release run 47600323899 — exact job outcomes
 
-- `99e38adc`: removed PhoneMicrophone from AppShell; stubbed mic Tauri commands as deferred; disabled Windows reverse-mic listener startup/module; removed Android recording and microphone FGS permissions/type.
-- `62296432`: fixed Rustfmt differences identified by the initial CI attempt.
-- `ad5b2e6`: corrected Windows test package README (PC→Android playback only; mic deferred).
-- `cd8da28`: Android Wi-Fi lock strategy: API 29–33 acquires LOW_LATENCY + HIGH_PERF; API 34+ LOW_LATENCY only because HIGH_PERF aliases to it.
-- UI remains latency estimate, recent-history sparkline and expandable breakdown. No custom mute/playback state light, flashing indicator or status notification added.
+| Job | Result | Evidence |
+|---|---|---|
+| plan | SUCCESS | cargo-dist release plan created |
+| build-local-artifacts (Windows x64) | SUCCESS | artifact `15966608941` |
+| build-global-artifacts | SUCCESS | artifact `15967172911` |
+| host | SUCCESS | temporary GitHub Release/assets staged |
+| Build Android APK | FAILURE | AAPT2 rejected damaged xxxhdpi PNG icon inputs |
+| Build Windows MSI Installer | SUCCESS | MSI artifact `15966803591` |
+| Test MSI Installer | FAILURE | firewall-rule check did not match installed TCP/UDP rules |
+| Windows and Android Installer Tests Passed | FAILURE | MSI failed; Android test skipped |
+| Test Android APK | SKIPPED | gated on Android build |
+| Sign Release Assets (GPG) | SKIPPED | installer gate failed; GPG secret/fingerprint was not tested |
+| Generate updater.json | SKIPPED | signing prerequisite not met |
+| announce | FAILURE | final publish gate not met |
+| Rollback Failed Release | FAILURE | cleanup succeeded, but old script tried to revert first-release baseline to 0.0.0, pushed `rollback-1.0.0`, then PR creation was denied |
 
-The mic prototype source is dormant, not exposed or activated in this first-release build.
+Rollback log confirms: GitHub Release deleted; remote `v1.0.0` tag deleted; attempted rollback commit `04c0afc9200c86153ac1f3010463f7da1e89da53` exists only on branch `rollback-1.0.0`; PR creation failed because GitHub Actions is not permitted to create/approve PRs. Main was not changed.
 
-## Exact-SHA validation and artifacts
+Current public state was independently rechecked: GitHub tag list is empty; `/releases/tags/v1.0.0` returns 404. Main `Cargo.toml`, `version.txt`, mobile package version, Tauri config, release-please manifest and Cargo.lock workspace packages all remain 1.0.0.
 
-- CI Validation run `47545465366`: **SUCCESS**, exact PR head `1c8c0c0`.
-- Test Builds run `47545459429`: **SUCCESS**, exact same PR head.
-- Windows x64 artifact `15943247497` — ZIP 5,405,260 bytes; contains EXE + README.
-- Android arm64 artifact `15943815112` — ZIP 72,134,452 bytes; APK inside 305,745,443 bytes (~292 MiB).
-- Opus benchmark artifact `15943477033` — 910 bytes.
-- APK package ID `com.apir.gemacast`, version 0.6.0 / code 6000, ABI arm64-v8a, minSdk 26, targetSdk/compileSdk 36. Compiled manifest inspected: no RECORD_AUDIO / FOREGROUND_SERVICE_MICROPHONE; playback FGS mediaPlayback only.
-- APK's Rust native .so is ~278 MiB due debug symbols intentionally retained; do not treat as production package size or final latency benchmark.
-- No public Release. Windows package is portable x64 EXE, not MSI. APK is debug/test, not a signed release. Release APK signing requires a project keystore; none was provided.
-- No physical Windows/Android/Xiaomi 13 Ultra acceptance has been performed.
+## PR #7 remediation review
 
-## Xiaomi 13 Ultra / HyperOS 3
+PR #7 is preferred over merging PR #6 wholesale. Its 12 changed files cover:
+- Draft-only Release staging, installer gates, GPG fingerprint enforcement, required signatures, strict updater manifest and rollback safeguards.
+- Canonical SVG icon generation via `bun run icons:generate`; Android build logs confirmed `tauri icon ../assets/logo.svg` ran before both APK builds, and both APK variants built.
+- WiX TCP/UDP rules scoped to LocalSubnet and tied to the installed executable; uninstall deletes only Audio-Go-owned rules.
+- Windows MSI test verifies custom install path, normal install, firewall rules, app launch, uninstall cleanup and preservation of a separately user-created firewall rule.
+- SessionKeepalive silence coverage for CPAL signed/unsigned integer and float formats.
+- WASAPI decoding support for float64, unsigned PCM8 and signed PCM64 with regression tests.
 
-- Snapdragon 8 Gen 2 64-bit CPU matches arm64-v8a. This confirms ABI fit only, not handset acceptance.
-- Test screen-on and screen-off separately, record exact HyperOS build/API level, AP band, reconnect delay and audible gap.
-- LOW_LATENCY Wi-Fi lock is not a screen-off guarantee. API 29–33 additionally request HIGH_PERF; Android 14+ maps HIGH_PERF to LOW_LATENCY.
-- If screen-off playback/network interruptions occur, inspect Audio-Go battery policy and consider "No restrictions" only when test behaviour requires it; HyperOS menu labels can vary.
-- Standard Android mediaPlayback foreground notification is an OS media control while playing, not a custom app status prompt.
+PR #6 is a divergent alternative and also removes dormant microphone prototype files / adds a broader Android service test. Do not merge it in addition to #7 without a specific missing requirement; microphone implementation remains out of scope.
 
-## Open specification gap
+## First-release scope and acceptance
 
-The persisted first-release scope only identifies latency visualization (main estimate, sparkline/history, expandable component breakdown). No audio-reactive spectrum/equalizer/"sound-flashing" behaviour is specified or present in this validated build. Do not add a mute/playback status flash as a substitute: that is expressly prohibited. If audio-reactive visualization is intended, define it as a separate product requirement after this playback validation.
+**15 tasks only:** #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are future iteration and excluded.
 
-## Next actions
+Cloud evidence currently available:
+- Windows MSI install/launch/uninstall: PASS on PR #7 prior head `b18e23f`; exact latest head `6c64440` rerun is pending.
+- Android Universal/ARM64 debug APK build: PASS on prior head `b18e23f`; latest head rerun pending.
+- Android x86_64 emulator install/launch/uninstall: NOT YET PASSED; prior failure was only path lookup. Latest rerun pending.
+- Production signed Release APK, GPG signatures, updater and public Release: NOT TESTED because release installer gate failed before signing.
+- Physical Windows + Android Wi-Fi audio: NOT TESTED.
+- Xiaomi 13 Ultra / HyperOS 3: NOT TESTED.
 
-1. Coordinate one physical Windows + Android acceptance pass using `docs/FIRST_RELEASE_ACCEPTANCE.md`; include Xiaomi 13 Ultra / HyperOS 3.
-2. Record PASS / FAIL / NOT TESTED per task group, source SHA, app/OS build and test observations.
-3. To create a production APK, configure signing keystore, run optimized release build, inspect APK size/permissions/manifest and test on device.
-4. Keep PR #2 Draft until all 15 groups pass physical acceptance. Do not publish stable release before that.
+## Immediate next actions
 
-Never infer device acceptance from source review, CI success or artifact existence.
+1. Wait for exact PR #7 CI `47652596584` and Test Builds `47652596627`; inspect every job, especially the emulator job and the new APK lookup.
+2. If a real failure occurs, inspect its log and fix once in the PR branch; do not repeat old PNG/firewall investigations that already have passing regression evidence.
+3. Merge PR #7 only after exact-head CI and all Test Builds jobs pass. Keep PR #6 separate/obsolete unless review proves a required missing change.
+4. Recreate annotated tag `v1.0.0` against the merged main commit through `.github/workflows/publish-release-tag.yml` (manual workflow_dispatch is required because the prior rollback deleted the tag and no version file changed).
+5. Dispatch `release.yml`; inspect every job. Do not publish unsigned assets or bypass Windows/Android install gates.
+6. After successful public Release, run the single coordinated physical acceptance in `docs/FIRST_RELEASE_ACCEPTANCE.md`.
+
+## Hard constraints
+
+Windows + Android only; wireless Wi-Fi/LAN only; no USB/ADB/wired path; no custom status/mute flash/toast/tray indicator; production Opus frame remains 10 ms; latency is an estimate, not acoustic ear-to-ear calibration; API 37+ same-config AAudio route callback remains a known parked limit; `START_NOT_STICKY` does not promise process-death restart.

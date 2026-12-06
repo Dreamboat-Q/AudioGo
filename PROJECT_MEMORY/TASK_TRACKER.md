@@ -1,3 +1,14 @@
+## 2026-12-06 — live release and remediation reconciliation
+
+- First-release denominator remains **15** (#1–#7, #18–#20, #22–#26). Mic #8–#17 and #21 remain future backlog only.
+- Current main is `a587fc2d4a31eeb7cca1f22783350061785d1bde`; PR #2 and PR #5 are merged. PR #4 remains Draft. PR #6/#7 remain open.
+- PR #7 current head is `6c64440a36ff232a85fafe35eb443b458f487bb8`. Exact-head CI `47652596584` and Test Builds `47652596627` are running; no result may be inherited from earlier SHAs.
+- Prior PR #7 head `b18e23f`: CI passed; Windows MSI install/launch/uninstall and Android Universal/ARM64 builds passed. Emulator job booted/downloaded artifact but failed at relative APK path lookup before installation. Follow-up changed lookup to absolute `GITHUB_WORKSPACE` and POSIX-safe single-shell invocation.
+- Release run `47600323899` failed before signing: Android AAPT2 damaged icon PNG; Windows firewall test assertion; Android install skipped; GPG/updater skipped. Old rollback deleted Release/tag and incorrectly created isolated 0.0.0 rollback branch; main remains version 1.0.0.
+- Current GitHub tag list is empty; v1.0.0 Release endpoint returns 404. All main version contract files and Cargo.lock workspace packages are 1.0.0.
+- PR #7 addresses Android icons via canonical SVG generation, LocalSubnet installer firewall rules and user-rule-preserving uninstall, Release draft/signature/updater/rollback gates, and additional #5/#25 format coverage. PR #6 is divergent; do not merge both wholesale.
+- Physical Windows/Android acceptance and Xiaomi 13 Ultra / HyperOS 3 remain NOT TESTED. Source, CI, cloud install and physical audio acceptance are separate statuses.
+
 # Audio-Go task tracker
 
 Last reconciled: 2026-12-06 · **First-release denominator: 15 tasks** (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 are future backlog only and excluded from progress/workload.
