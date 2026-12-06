@@ -222,10 +222,16 @@ jobs:
           path: android-apk
       - name: Install and launch on Android emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
+        # GitHub-hosted Ubuntu runners have no KVM. The emulator exits unless
+        # QEMU TCG software CPU emulation is explicitly opted into.
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 31
           arch: x86_64
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
+          disable-linux-hw-accel: true
           disable-animations: true
           script: |
             export APK_PATH="$(find android-apk -type f -name '*.apk' -print -quit)"
