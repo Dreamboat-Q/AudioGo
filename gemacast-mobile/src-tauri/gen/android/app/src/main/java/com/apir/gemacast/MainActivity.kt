@@ -597,9 +597,7 @@ class MainActivity : TauriActivity() {
         webViewSystemBars = WebViewSystemBars(findViewById(android.R.id.content)).also { it.install() }
 
         handleDebugPlaybackServiceIntent(intent)
-        if (BuildConfig.DEBUG && intent?.action == DEBUG_PLAYBACK_SERVICE_ACTION) {
-            // The cloud emulator test must not display the battery-optimization prompt.
-        } else {
+        if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) {
             promptBatteryOptimization()
         }
     }
