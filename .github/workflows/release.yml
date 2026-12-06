@@ -8,9 +8,9 @@
 # * checks for a Git Tag that looks like a release
 # * builds artifacts with dist (archives, installers, hashes)
 # * uploads those artifacts to temporary workflow zip
-# * on success, uploads the artifacts to a GitHub Release
-# * tests the Windows MSI and Android APK installers
-# * on any failure after release creation, rolls back (deletes tag + release, reverts versions)
+# * creates a private Draft Release and stages all release assets there
+# * tests Windows/Android installers, signs assets and prepares updater metadata
+# * publishes the Draft only after every gate succeeds; any pipeline failure rolls back
 #
 
 name: Release
@@ -282,8 +282,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.plan.outputs.tag }}
-          ANNOUNCEMENT_TITLE: "${{ fromJson(steps.host.outputs.manifest).announcement_title }}"
-          ANNOUNCEMENT_BODY: "${{ fromJson(steps.host.outputs.manifest).announcement_github_body }}"
+          ANNOUNCEMENT_TITLE: "${{ fromJson(needs.plan.outputs.val).announcement_title }}"
+          ANNOUNCEMENT_BODY: "${{ fromJson(needs.plan.outputs.val).announcement_github_body }}"
         run: |
           set -euo pipefail
           is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
@@ -793,6 +793,8 @@ jobs:
     name: "⚠️ Rollback Failed Release"
     needs:
       - plan
+      - build-local-artifacts
+      - build-global-artifacts
       - host
       - build-msi
       - build-android
@@ -803,19 +805,31 @@ jobs:
       - generate-updater
       - announce
     if: >-
-      always() && needs.host.result == 'success' &&
-      (needs.build-msi.result == 'failure' ||
-       needs.build-android.result == 'failure' ||
-       needs.test-msi.result == 'failure' ||
-       needs.test-android-apk.result == 'failure' ||
-       needs.installer-tests-gate.result == 'failure' ||
-       needs.sign-release.result == 'failure' ||
-       needs.generate-updater.result == 'failure' ||
-       needs.announce.result == 'failure')
+      always() &&
+      (
+        needs.plan.result == 'failure' ||
+        (
+          needs.plan.result == 'success' &&
+          needs.plan.outputs.publishing == 'true' &&
+          (
+            needs.build-local-artifacts.result == 'failure' ||
+            needs.build-global-artifacts.result == 'failure' ||
+            needs.host.result == 'failure' ||
+            needs.build-msi.result == 'failure' ||
+            needs.build-android.result == 'failure' ||
+            needs.test-msi.result == 'failure' ||
+            needs.test-android-apk.result == 'failure' ||
+            needs.installer-tests-gate.result == 'failure' ||
+            needs.sign-release.result == 'failure' ||
+            needs.generate-updater.result == 'failure' ||
+            needs.announce.result == 'failure'
+          )
+        )
+      )
     runs-on: ubuntu-24.04
     environment: Production
     env:
-      TAG: ${{ needs.plan.outputs.tag }}
+      TAG: ${{ needs.plan.outputs.tag || inputs.tag || github.ref_name }}
       REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
