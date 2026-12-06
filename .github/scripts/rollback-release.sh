@@ -102,7 +102,7 @@ else
   git checkout -b "$ROLLBACK_BRANCH"
   git push origin "$ROLLBACK_BRANCH"
 
-  PR_BODY="$(printf 'Automated rollback because the release pipeline failed.\\n\\nRollback branch: `%s`.' "$ROLLBACK_BRANCH")"
+  PR_BODY="$(printf 'Automated rollback because the release pipeline failed.\n\nRollback branch: `%s`.' "$ROLLBACK_BRANCH")"
   if ! gh pr create \
     --title "chore: revert version ${CURRENT_VERSION} → ${PREV_VERSION}" \
     --body "$PR_BODY" \
