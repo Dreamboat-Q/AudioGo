@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [work/audio-go-integration]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -82,6 +84,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Setup Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
       - name: Install Android SDK components
         shell: bash
         run: |

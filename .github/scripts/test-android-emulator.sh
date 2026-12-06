@@ -70,19 +70,25 @@ assert_foreground_service "screen-on playback"
 # MainActivity releases its discovery multicast lock when it pauses. While the
 # foreground playback service is active it must own a separate lock, so mDNS
 # and presence multicast are still receivable after the app leaves the screen.
-WIFI_DUMP="$(adb shell dumpsys wifi 2>/dev/null || true)"
-if printf '%s\n' "$WIFI_DUMP" | grep -Fq "GemaCast::StreamingMulticastLock"; then
-  echo "PASS: playback service holds the Wi-Fi multicast lock"
-else
-  echo "FAIL: playback service multicast lock not present in Wi-Fi service dump"
-  printf '%s\n' "$WIFI_DUMP" | tail -120
-  exit 1
-fi
+assert_streaming_multicast_lock() {
+  local phase="$1"
+  local wifi_dump
+  wifi_dump="$(adb shell dumpsys wifi 2>/dev/null || true)"
+  if printf '%s\n' "$wifi_dump" | grep -Fq "GemaCast::StreamingMulticastLock"; then
+    echo "PASS: playback service holds Wi-Fi multicast lock during $phase"
+  else
+    echo "FAIL: playback service multicast lock not present during $phase"
+    printf '%s\n' "$wifi_dump" | tail -120
+    exit 1
+  fi
+}
+assert_streaming_multicast_lock "screen-on playback"
 
 # A service that only survives while the Activity is visible is not sufficient.
 adb shell input keyevent 223 # KEYCODE_SLEEP
 sleep 5
 assert_foreground_service "screen-off playback"
+assert_streaming_multicast_lock "screen-off playback"
 adb shell input keyevent 224 # KEYCODE_WAKEUP
 sleep 2
 
