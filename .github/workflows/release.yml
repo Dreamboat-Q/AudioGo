@@ -664,7 +664,7 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
           disable-linux-hw-accel: true
           disable-animations: true
-          script: bash .github/scripts/test-android-emulator.sh
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/test-android-emulator.sh"
 
   # ── Installer tests gate ─────────────────────────────────────────────────
   installer-tests-gate:
