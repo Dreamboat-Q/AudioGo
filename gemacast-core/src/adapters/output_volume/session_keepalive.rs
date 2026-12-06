@@ -138,25 +138,35 @@ fn build_keepalive_stream(
         let _ = events.send(KeepaliveEvent::StreamError);
     };
 
+    macro_rules! build_silence_stream {
+        ($sample:ty, $silence:expr) => {{
+            let silence: $sample = $silence;
+            device.build_output_stream(
+                &config,
+                move |output: &mut [$sample], _| output.fill(silence),
+                stream_error,
+                Some(Duration::from_millis(100)),
+            )
+        }};
+    }
+
     let stream = match supported.sample_format() {
-        cpal::SampleFormat::F32 => device.build_output_stream(
-            &config,
-            move |output: &mut [f32], _| fill_silence(output),
-            stream_error,
-            Some(Duration::from_millis(100)),
-        ),
-        cpal::SampleFormat::I16 => device.build_output_stream(
-            &config,
-            move |output: &mut [i16], _| fill_silence_i16(output),
-            stream_error,
-            Some(Duration::from_millis(100)),
-        ),
-        cpal::SampleFormat::U16 => device.build_output_stream(
-            &config,
-            move |output: &mut [u16], _| fill_silence_u16(output),
-            stream_error,
-            Some(Duration::from_millis(100)),
-        ),
+        cpal::SampleFormat::F32 => build_silence_stream!(f32, 0.0),
+        cpal::SampleFormat::F64 => build_silence_stream!(f64, 0.0),
+        cpal::SampleFormat::I8 => build_silence_stream!(i8, 0),
+        cpal::SampleFormat::I16 => build_silence_stream!(i16, 0),
+        cpal::SampleFormat::I24 => {
+            build_silence_stream!(cpal::I24, cpal::I24::new(0).expect("zero is a valid I24 sample"))
+        }
+        cpal::SampleFormat::I32 => build_silence_stream!(i32, 0),
+        cpal::SampleFormat::I64 => build_silence_stream!(i64, 0),
+        cpal::SampleFormat::U8 => build_silence_stream!(u8, 1u8 << 7),
+        cpal::SampleFormat::U16 => build_silence_stream!(u16, 1u16 << 15),
+        cpal::SampleFormat::U24 => {
+            build_silence_stream!(cpal::U24, cpal::U24::new(1u32 << 23).expect("midpoint is a valid U24 sample"))
+        }
+        cpal::SampleFormat::U32 => build_silence_stream!(u32, 1u32 << 31),
+        cpal::SampleFormat::U64 => build_silence_stream!(u64, 1u64 << 63),
         format => {
             return Err(format!(
                 "Unsupported default render sample format: {format:?}"
@@ -168,16 +178,12 @@ fn build_keepalive_stream(
     Ok(stream)
 }
 
-fn fill_silence(output: &mut [f32]) {
-    output.fill(0.0);
+fn fill_silence<T: Copy + Default>(output: &mut [T]) {
+    output.fill(T::default());
 }
 
-fn fill_silence_i16(output: &mut [i16]) {
-    output.fill(0);
-}
-
-fn fill_silence_u16(output: &mut [u16]) {
-    output.fill(1u16 << 15);
+fn fill_unsigned_silence<T: Copy>(output: &mut [T], midpoint: T) {
+    output.fill(midpoint);
 }
 
 #[cfg(test)]
@@ -185,24 +191,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn f32_keepalive_writes_digital_silence() {
-        let mut samples = vec![1.0; 960];
-        fill_silence(&mut samples);
-        assert!(samples.iter().all(|sample| *sample == 0.0));
+    fn signed_integer_and_float_keepalive_formats_write_digital_zero() {
+        let mut f32_samples = vec![1.0_f32; 16];
+        let mut f64_samples = vec![1.0_f64; 16];
+        let mut i8_samples = vec![i8::MAX; 16];
+        let mut i16_samples = vec![i16::MAX; 16];
+        let mut i24_samples = vec![cpal::I24::new(1).unwrap(); 16];
+        let mut i32_samples = vec![i32::MAX; 16];
+        let mut i64_samples = vec![i64::MAX; 16];
+
+        fill_silence(&mut f32_samples);
+        fill_silence(&mut f64_samples);
+        fill_silence(&mut i8_samples);
+        fill_silence(&mut i16_samples);
+        fill_silence(&mut i24_samples);
+        fill_silence(&mut i32_samples);
+        fill_silence(&mut i64_samples);
+
+        assert!(f32_samples.iter().all(|sample| *sample == 0.0));
+        assert!(f64_samples.iter().all(|sample| *sample == 0.0));
+        assert!(i8_samples.iter().all(|sample| *sample == 0));
+        assert!(i16_samples.iter().all(|sample| *sample == 0));
+        assert!(i24_samples.iter().all(|sample| sample.inner() == 0));
+        assert!(i32_samples.iter().all(|sample| *sample == 0));
+        assert!(i64_samples.iter().all(|sample| *sample == 0));
     }
 
     #[test]
-    fn i16_keepalive_writes_digital_silence() {
-        let mut samples = vec![i16::MAX; 960];
-        fill_silence_i16(&mut samples);
-        assert!(samples.iter().all(|sample| *sample == 0));
-    }
+    fn unsigned_integer_keepalive_formats_write_their_exact_midpoint_silence() {
+        let mut u8_samples = vec![u8::MAX; 16];
+        let mut u16_samples = vec![u16::MAX; 16];
+        let mut u24_samples = vec![cpal::U24::new(1).unwrap(); 16];
+        let mut u32_samples = vec![u32::MAX; 16];
+        let mut u64_samples = vec![u64::MAX; 16];
 
-    #[test]
-    fn u16_keepalive_writes_exact_digital_silence() {
-        let mut samples = vec![u16::MAX; 960];
-        fill_silence_u16(&mut samples);
-        assert!(samples.iter().all(|sample| *sample == 32_768));
+        fill_unsigned_silence(&mut u8_samples, 1u8 << 7);
+        fill_unsigned_silence(&mut u16_samples, 1u16 << 15);
+        fill_unsigned_silence(
+            &mut u24_samples,
+            cpal::U24::new(1u32 << 23).expect("midpoint is a valid U24 sample"),
+        );
+        fill_unsigned_silence(&mut u32_samples, 1u32 << 31);
+        fill_unsigned_silence(&mut u64_samples, 1u64 << 63);
+
+        assert!(u8_samples.iter().all(|sample| *sample == 128));
+        assert!(u16_samples.iter().all(|sample| *sample == 32_768));
+        assert!(u24_samples.iter().all(|sample| sample.inner() == 1 << 23));
+        assert!(u32_samples.iter().all(|sample| *sample == 1u32 << 31));
+        assert!(u64_samples.iter().all(|sample| *sample == 1u64 << 63));
     }
 
     #[test]
