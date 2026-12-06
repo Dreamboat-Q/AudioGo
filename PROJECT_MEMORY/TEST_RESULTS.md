@@ -24,8 +24,8 @@
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: changed emulator APK lookup to absolute `GITHUB_WORKSPACE`.
 - `6c64440a36ff232a85fafe35eb443b458f487bb8`: POSIX-safe single-shell lookup/export/test invocation; changed blob `640652b41831e0b695ae5dfb666cefd01319ecf0`.
 - `8244933231a887f4e6c3b3623c6c4a49cb5d7504`: formal Release workflow now invokes emulator test script via absolute workspace path; changed blob `022f93cd290e134c4296f0d45299eedc80f3b346`.
-- CI Validation `47653580999`: running.
-- Test Builds `47653581039`: running.
+- CI Validation `47654210068`: running.
+- Test Builds `47654210058`: running.
 - Earlier intermediate runs `47652311810` / `47652312046` and `47652596584` / `47652596627` were superseded by later commits and must not be treated as final evidence.
 
 ### Physical acceptance
@@ -85,3 +85,9 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - Commit `efae21ab41761ad1ea69e19635cef53656d8ea4c` distinguishes `git ls-remote` no-match (exit 2) from network/other errors; only no-match is treated as absent tag.
 - `bash -n` passed. Five mocked cases passed: (1) no Release/no tag; (2) Draft Release + tag deletes both; (3) public Release refuses cleanup; (4) Release API error refuses cleanup; (5) remote tag lookup network error refuses to claim success.
 - Latest exact-head CI `47653580999` and Test Builds `47653581039` are running. Mock tests are not a substitute for a live Actions rollback.
+
+
+### WiX ICE57 follow-up
+- On PR #7 head `efae21a`, Windows MSI install/launch/uninstall passed in Test Builds `47653581039` and artifact `15989048694` was uploaded.
+- The MSI log also contained a non-blocking WiX ICE57 warning: HKCU and HKLM resources were authored in one component.
+- Commit `c285d6e6a491b20b27118f1580f690346bc1219d` splits these into `CleanupRegistryUser` (HKCU keypath/removals) and `CleanupRegistryMachine` (HKLM keypath/removals). Current CI `47654210068` and Test Builds `47654210058` are running; verify the warning is gone and MSI tests still pass.

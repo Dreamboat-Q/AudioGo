@@ -13,11 +13,11 @@ Memory branch: `work/audio-go-integration`
 | PR #5 | Merged; merge commit / main `a587fc2d4a31eeb7cca1f22783350061785d1bde` |
 | PR #4 | Open Draft; do not merge wholesale (contains USB/ADB adaptation outside product scope) |
 | PR #6 | Open; alternate remediation branch `fix/cloud-audit-release`, head `a09f3be4786017aedadf356938563e0871f19dd0` |
-| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `efae21ab41761ad1ea69e19635cef53656d8ea4c` |
+| PR #7 | Open; current remediation candidate `work/v1.0.0-release-remediation`, head `c285d6e6a491b20b27118f1580f690346bc1219d` |
 | Main CI | `47600305096`: SUCCESS on exact main SHA |
 | Failed first Release | `47600323899`: FAILURE; details below |
-| PR #7 latest CI | `47653580999`: running |
-| PR #7 latest Test Builds | `47653581039`: running |
+| PR #7 latest CI | `47654210068`: running |
+| PR #7 latest Test Builds | `47654210058`: running |
 
 PR #7's current head includes two focused follow-up commits:
 - `4d934db3329c84044a7ee86132e42f71d1a2bcf0`: emulator APK lookup uses absolute workspace path.
@@ -25,6 +25,7 @@ PR #7's current head includes two focused follow-up commits:
 - `8244933231a887f4e6c3b3623c6c4a49cb5d7504`: changes the formal Release emulator action to invoke the same test script by absolute `$GITHUB_WORKSPACE` path.
 - `e10219e78484cc7635295502e906f4af97776f44`: replaces the rollback flow with Draft Release/tag cleanup only; preserves version files and creates no branch/PR.
 - `efae21ab41761ad1ea69e19635cef53656d8ea4c`: makes remote-tag lookup fail closed on network/API errors rather than falsely reporting a missing tag.
+- `c285d6e6a491b20b27118f1580f690346bc1219d`: splits HKCU and HKLM registry resources into separate WiX components to eliminate ICE57.
 
 The prior PR #7 head `b18e23f05a9b6db505f0969b2787d7e982910bc0` had CI `47631105583` SUCCESS. Test Builds `47631105588` passed Windows MSI install/launch/uninstall and built Android Universal + ARM64 APKs, but emulator job failed because `find android-apk` used a relative path from the emulator action's execution context. The emulator itself booted and artifact download succeeded. That failure is not an APK build or emulator boot failure.
 
@@ -66,6 +67,8 @@ PR #6 is a divergent alternative and also removes dormant microphone prototype f
 
 The rollback script passed `bash -n` plus five local mocked cases: no Release/no tag, Draft+tag cleanup, public Release refusal, API-error refusal and remote-tag lookup network-error refusal. These are local mocked tests, not a live GitHub rollback run.
 
+On prior head `efae21a`, Test Builds `47653581039` completed the Windows desktop job successfully: MSI install/launch/uninstall passed and artifact `15989048694` was uploaded. Its WiX log showed a non-blocking ICE57 warning because HKCU and HKLM resources shared one component. Android build was still running when the branch advanced. The current `c285d6e` commit splits those registry resources; latest CI/Test Builds reruns are pending.
+
 ## First-release scope and acceptance
 
 **15 tasks only:** #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are future iteration and excluded.
@@ -80,7 +83,7 @@ Cloud evidence currently available:
 
 ## Immediate next actions
 
-1. Wait for exact PR #7 CI `47653580999` and Test Builds `47653581039`; inspect every job, especially the emulator job and the new APK lookup.
+1. Wait for exact PR #7 CI `47654210068` and Test Builds `47654210058`; inspect every job, especially the emulator job and the new APK lookup.
 2. If a real failure occurs, inspect its log and fix once in the PR branch; do not repeat old PNG/firewall investigations that already have passing regression evidence.
 3. Merge PR #7 only after exact-head CI and all Test Builds jobs pass. Keep PR #6 separate/obsolete unless review proves a required missing change.
 4. Recreate annotated tag `v1.0.0` against the merged main commit through `.github/workflows/publish-release-tag.yml` (manual workflow_dispatch is required because the prior rollback deleted the tag and no version file changed).

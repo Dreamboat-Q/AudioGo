@@ -11,7 +11,7 @@
 - Android icons regenerate from canonical `assets/logo.svg`; prior PR #7 Test Builds log confirmed icon generation and both Universal/ARM64 APK builds succeeded.
 - Windows MSI install/launch/uninstall passed on prior PR #7 head, including LocalSubnet TCP/UDP firewall rules and preserving a user-created rule.
 - Prior emulator test failed only because it searched a relative path after emulator action context changed. Follow-up commits use absolute workspace path and a POSIX-safe single-shell command; formal Release action now uses an absolute script path too.
-- Exact latest PR #7 CI `47653580999` and Test Builds `47653581039` are running; wait for every job before merge.
+- Exact latest PR #7 CI `47654210068` and Test Builds `47654210058` are running; wait for every job before merge.
 - PR #6 is a divergent alternative and should not be merged together with PR #7 without reviewing its extra changes.
 
 ### Remaining hard gates
@@ -23,7 +23,7 @@
 
 # Active blockers and next actions
 
-Last reconciled: 2026-12-06 · Main SHA: `a587fc2d4a31eeb7cca1f22783350061785d1bde` · Current remediation PR #7 head: `efae21ab41761ad1ea69e19635cef53656d8ea4c`
+Last reconciled: 2026-12-06 · Main SHA: `a587fc2d4a31eeb7cca1f22783350061785d1bde` · Current remediation PR #7 head: `c285d6e6a491b20b27118f1580f690346bc1219d`
 
 ## #22 — Network discovery worker lifecycle
 

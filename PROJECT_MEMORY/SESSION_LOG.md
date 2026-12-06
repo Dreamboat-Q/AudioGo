@@ -517,3 +517,10 @@ First-release denominator remains exactly 15. Microphone #8–#17 and #21 remain
 - Commit `efae21ab41761ad1ea69e19635cef53656d8ea4c` distinguishes `git ls-remote` exit 2 (tag absent) from network/other errors; unexpected errors fail closed.
 - Local validation: `bash -n` PASS; five mocked cases PASS (no release/no tag, draft+tag cleanup, public release refusal, API error refusal, tag lookup network error refusal). No live rollback execution was performed.
 - Latest exact-head CI Validation `47653580999` and Test Builds `47653581039` are running on PR #7 head `efae21a`.
+
+
+## 2026-12-06 — WiX installer warning cleanup
+
+- Test Builds `47653581039` on PR #7 head `efae21a` passed the Windows MSI install/launch/uninstall test and uploaded MSI test artifact `15989048694`.
+- Installer log review found non-blocking ICE57: HKCU and HKLM registry resources were placed in the same WiX component.
+- Commit `c285d6e6a491b20b27118f1580f690346bc1219d` split the registry resources into `CleanupRegistryUser` and `CleanupRegistryMachine`, each with a matching-scope keypath. Latest CI `47654210068` and Test Builds `47654210058` are running to verify the fix.

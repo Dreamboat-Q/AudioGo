@@ -89,3 +89,10 @@ Last reconciled: 2026-12-05
 - Rollback may delete only an unverified Draft Release and its corresponding tag. It must independently verify the Release is still a Draft; if the Release is public or API state cannot be determined, fail closed and preserve it.
 - Do not create a rollback branch or PR with `GITHUB_TOKEN` when repository policy disallows Actions-created PRs. Do not mutate main or version files from the rollback job.
 - Treat `git ls-remote` exit 2 as “tag absent”; any other non-zero status is a lookup error and must not be reported as successful cleanup.
+
+
+## 2026-12-06 — MSI registry component scope
+
+- Do not mix HKCU per-user resources and HKLM per-machine resources in one WiX component (ICE57).
+- For the Audio-Go per-machine MSI, keep the HKCU `Installed` marker and its cleanup in `CleanupRegistryUser`; keep the HKLM remembered `InstallDir` value and cleanup in `CleanupRegistryMachine`.
+- Preserve the HKLM `InstallDir` keypath because the remembered install-folder search reads it. Validate custom-path install, normal install, remembered path cleanup and full uninstall after splitting.
