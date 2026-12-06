@@ -7,6 +7,13 @@ set -euo pipefail
 TAG="${TAG:?TAG is required}"
 REPO="${REPO:?REPO is required}"
 
+# This script is only allowed to delete version tags. In particular, a typo in
+# workflow_dispatch input must never delete an arbitrary ref/release name.
+if [[ ! "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ ]]; then
+  echo "::error::Refusing rollback for non-semantic release tag: $TAG"
+  exit 1
+fi
+
 CURRENT_VERSION="${TAG#v}"
 
 echo "=== ROLLBACK: Release pipeline failed ==="
