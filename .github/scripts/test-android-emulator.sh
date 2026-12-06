@@ -1,55 +1,67 @@
 #!/usr/bin/env bash
-# Android emulator test: install → launch → verify process → uninstall → verify cleanup.
-# Expects env var: APK_PATH (path to the signed APK)
-# Must be run inside the android-emulator-runner action's script context.
 set -euo pipefail
 
-APK_PATH="${APK_PATH:?APK_PATH is required}"
+APK_PATH="${APK_PATH:?APK_PATH must point to the Universal APK}"
+PACKAGE="com.apir.gemacast"
+COMPONENT="${PACKAGE}/.MainActivity"
+INSTALLED=0
 
-echo "=== Emulator booted ==="
+cleanup() {
+  if [[ "$INSTALLED" == "1" ]]; then
+    adb shell pm uninstall "$PACKAGE" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
 
-# Install the APK (debug-signed, --no-streaming to avoid Broken pipe on CI emulators)
-adb install -t --no-streaming "$APK_PATH"
-echo "PASS: APK installed successfully"
+if [[ ! -f "$APK_PATH" ]]; then
+  echo "::error::APK not found: $APK_PATH"
+  exit 1
+fi
 
-# Launch the main activity
-adb shell am start -n com.apir.gemacast/.MainActivity
-echo "Activity started"
+adb wait-for-device
+echo "Installing Android debug APK: $APK_PATH"
+if ! adb install -t --no-streaming "$APK_PATH"; then
+  echo "::error::adb install failed"
+  adb logcat -d -t 200 || true
+  exit 1
+fi
+INSTALLED=1
 
-# Wait for the app to initialize
+echo "Launching $COMPONENT"
+START_OUTPUT="$(adb shell am start -W -n "$COMPONENT" 2>&1 || true)"
+printf '%s\n' "$START_OUTPUT"
+if ! printf '%s\n' "$START_OUTPUT" | tr -d '\r' | grep -q "Status: ok"; then
+  echo "::error::MainActivity did not report a successful launch"
+  adb logcat -d -t 200 || true
+  exit 1
+fi
+
 sleep 10
 
-# Verify the app process is running
-PID=$(adb shell pidof com.apir.gemacast || true)
-if [ -n "$PID" ]; then
-  echo "PASS: App is running (PID $PID)"
-else
-  echo "FAIL: App process not found"
-  adb logcat -d -t 50 '*:E' 2>/dev/null | grep -i "gemacast\|fatal\|crash" || true
+PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)"
+if [[ -z "$PID" ]]; then
+  echo "::error::Android app process is not running after launch"
+  adb logcat -d -t 200 || true
   exit 1
 fi
+echo "PASS: Android app process is running (PID $PID)"
 
-# Verify activity is in the task stack
-ACTIVITY_INFO=$(adb shell dumpsys activity activities 2>/dev/null | grep "com.apir.gemacast" | head -5)
-if [ -n "$ACTIVITY_INFO" ]; then
-  echo "PASS: Activity found in activity stack"
-  echo "$ACTIVITY_INFO"
-else
-  echo "WARN: Activity not found in activity stack (may be expected for background service apps)"
-fi
-
-# Uninstall
-adb shell pm uninstall com.apir.gemacast
-echo "PASS: APK uninstalled"
-
-# Verify uninstall
-STILL_INSTALLED=$(adb shell pm list packages 2>/dev/null | grep "com.apir.gemacast" || true)
-if [ -z "$STILL_INSTALLED" ]; then
-  echo "PASS: Package fully removed"
-else
-  echo "FAIL: Package still listed after uninstall"
+ACTIVITY_INFO="$(adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -F "$COMPONENT" || true)"
+if [[ -z "$ACTIVITY_INFO" ]]; then
+  echo "::error::MainActivity was not found in the Android activity stack"
+  adb shell dumpsys activity activities || true
+  adb logcat -d -t 200 || true
   exit 1
 fi
+echo "PASS: MainActivity is present in the Android activity stack"
+printf '%s\n' "$ACTIVITY_INFO" | head -5
 
-echo ""
-echo "All Android APK checks passed"
+echo "Uninstalling test APK"
+adb uninstall "$PACKAGE"
+INSTALLED=0
+trap - EXIT
+if adb shell pm list packages | tr -d '\r' | grep -Fxq "package:$PACKAGE"; then
+  echo "::error::Android package remains installed after uninstall"
+  exit 1
+fi
+echo "PASS: Android APK uninstall and package cleanup verified"

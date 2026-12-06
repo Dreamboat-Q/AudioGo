@@ -129,7 +129,20 @@ jobs:
       - name: Android JVM Unit Tests
         if: matrix.target == 'android'
         working-directory: ./gemacast-mobile/src-tauri/gen/android
-        run: bash ./gradlew :app:testUniversalDebugUnitTest --no-daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if bash ./gradlew :app:testUniversalDebugUnitTest --no-daemon; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Android JVM unit tests failed after 3 attempts"
+              exit 1
+            fi
+            echo "Gradle dependency/test run failed; retrying after Maven Central cooldown ($attempt/3)"
+            sleep 30
+          done
       - name: Cargo Test (Windows)
         if: matrix.target == 'pc'
         run: cargo test --workspace

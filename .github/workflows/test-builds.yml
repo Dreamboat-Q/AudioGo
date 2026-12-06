@@ -28,6 +28,31 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build Windows desktop app
         run: cargo build --release -p gemacast-pc
+      - name: Stage Windows executable for MSI
+        shell: pwsh
+        run: |
+          $staging = Join-Path $env:RUNNER_TEMP "Audio-Go-Dist"
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          Copy-Item "target\\release\\gemacast-pc.exe" $staging
+          $env:DIST_EXTRACTED = $staging
+          pwsh -File .github/scripts/stage-wix-binaries.ps1
+      - name: Install WiX v6
+        run: dotnet tool install --global wix --version 6.0.2
+      - name: Build Windows MSI installer
+        shell: pwsh
+        run: |
+          $env:VERSION = (Get-Content version.txt -Raw).Trim()
+          pwsh -File .github/scripts/build-msi.ps1
+      - name: Test Windows MSI install, launch, and uninstall
+        shell: pwsh
+        run: pwsh -File .github/scripts/test-msi.ps1
+      - name: Upload tested Windows MSI artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Audio-Go-Windows-x64-MSI-Install-Test
+          path: ${{ env.MSI_PATH }}
+          if-no-files-found: error
+          retention-days: 3
       - name: Benchmark Opus frame durations
         shell: pwsh
         run: |
@@ -102,7 +127,7 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('gemacast-mobile/src-tauri/gen/android/**/*.gradle*', 'gemacast-mobile/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
-      - name: Build Android debug APK
+      - name: Build Universal Android debug APK
         working-directory: gemacast-mobile
         env:
           TAURI_ANDROID_PROJECT_PATH: ${{ github.workspace }}/gemacast-mobile/src-tauri/gen/android
@@ -111,20 +136,92 @@ jobs:
           WRY_ANDROID_KOTLIN_FILES_OUT_DIR: ${{ github.workspace }}/gemacast-mobile/src-tauri/gen/android/app/src/main/java/com/apir/gemacast/generated
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
+          apk_root="src-tauri/gen/android/app/build/outputs/apk"
+          out_dir="target/test-apks/universal"
+          rm -rf "$apk_root" "$out_dir"
+          mkdir -p "$out_dir"
+          for attempt in 1 2 3; do
+            if bun run tauri android build --apk --debug --ci; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Universal Android debug build failed after 3 attempts"
+              exit 1
+            fi
+            echo "Universal Android build failed; waiting before retry ($attempt/3)"
+            sleep 25
+          done
+          mapfile -t apks < <(find "$apk_root" -type f -name '*.apk')
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error::Universal Android build produced no APK"
+            exit 1
+          fi
+          cp "${apks[@]}" "$out_dir/"
+      - name: Upload Universal Android debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Audio-Go-Android-universal-debug-test
+          if-no-files-found: error
+          path: gemacast-mobile/target/test-apks/universal/*.apk
+      - name: Build Android ARM64 debug APK
+        working-directory: gemacast-mobile
+        env:
+          TAURI_ANDROID_PROJECT_PATH: ${{ github.workspace }}/gemacast-mobile/src-tauri/gen/android
+          WRY_ANDROID_PACKAGE: com.apir.gemacast
+          WRY_ANDROID_LIBRARY: gemacast_mobile_lib
+          WRY_ANDROID_KOTLIN_FILES_OUT_DIR: ${{ github.workspace }}/gemacast-mobile/src-tauri/gen/android/app/src/main/java/com/apir/gemacast/generated
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_root="src-tauri/gen/android/app/build/outputs/apk"
+          out_dir="target/test-apks/arm64"
+          rm -rf "$apk_root" "$out_dir"
+          mkdir -p "$out_dir"
           for attempt in 1 2 3; do
             if bun run tauri android build --apk --debug --target aarch64 --ci; then
-              exit 0
+              break
             fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Android build failed; retrying after a short dependency-server cooldown ($attempt/3)"
-              sleep 25
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Android ARM64 debug build failed after 3 attempts"
+              exit 1
             fi
+            echo "Android ARM64 build failed; waiting before retry ($attempt/3)"
+            sleep 25
           done
-          exit 1
-      - name: Upload Android APK
+          mapfile -t apks < <(find "$apk_root" -type f -name '*.apk')
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error::Android ARM64 build produced no APK"
+            exit 1
+          fi
+          cp "${apks[@]}" "$out_dir/"
+      - name: Upload Android ARM64 debug APK
         uses: actions/upload-artifact@v7
         with:
           name: Audio-Go-Android-arm64-debug-test
           if-no-files-found: error
-          path: gemacast-mobile/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: gemacast-mobile/target/test-apks/arm64/*.apk
+
+  android-emulator:
+    name: Android x86_64 emulator install, launch, and uninstall
+    needs: android-apk
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download Universal Android debug APK
+        uses: actions/download-artifact@v7
+        with:
+          name: Audio-Go-Android-universal-debug-test
+          path: android-apk
+      - name: Install and launch on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 31
+          arch: x86_64
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            export APK_PATH="$(find android-apk -type f -name '*.apk' -print -quit)"
+            test -n "$APK_PATH"
+            bash .github/scripts/test-android-emulator.sh
