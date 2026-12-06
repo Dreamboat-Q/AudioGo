@@ -63,6 +63,7 @@ class GemaCastService : Service() {
     private var outputDeviceCallback: AudioDeviceCallback? = null
     private var outputDeviceCheck: Runnable? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
     private var highPerfWifiLock: WifiManager.WifiLock? = null
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -206,6 +207,19 @@ class GemaCastService : Service() {
 
         val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
 
+        // MainActivity releases its discovery MulticastLock in onPause(). The
+        // media-playback foreground service must take over while audio continues
+        // in the background, otherwise Android's Wi-Fi multicast filter can
+        // suppress mDNS and presence packets during network recovery.
+        if (multicastLock?.isHeld != true) {
+            multicastLock = wifiManager.createMulticastLock(
+                "GemaCast::StreamingMulticastLock"
+            ).also {
+                it.setReferenceCounted(false)
+                it.acquire()
+            }
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (lowLatencyWifiLock?.isHeld != true) {
                 lowLatencyWifiLock = wifiManager.createWifiLock(
@@ -236,6 +250,8 @@ class GemaCastService : Service() {
     private fun releasePlaybackLocks() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
+        multicastLock?.let { if (it.isHeld) it.release() }
+        multicastLock = null
         highPerfWifiLock?.let { if (it.isHeld) it.release() }
         highPerfWifiLock = null
         lowLatencyWifiLock?.let { if (it.isHeld) it.release() }

@@ -69,6 +69,7 @@ class MainActivity : TauriActivity() {
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
     private fun acquireMulticastLock() {
+        if (multicastLock?.isHeld == true) return
         try {
             val wifiManager =
                     applicationContext.getSystemService(Context.WIFI_SERVICE) as
@@ -620,6 +621,7 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onDestroy() {
+        releaseMulticastLock()
         pcIdentityConfirmationState.cancelAll()
         pcIdentityConfirmationDialog?.dismiss()
         pcIdentityConfirmationDialog = null
