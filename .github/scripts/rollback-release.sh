@@ -102,9 +102,10 @@ else
   git checkout -b "$ROLLBACK_BRANCH"
   git push origin "$ROLLBACK_BRANCH"
 
+  PR_BODY="$(printf 'Automated rollback because the release pipeline failed.\\n\\nRollback branch: `%s`.' "$ROLLBACK_BRANCH")"
   if ! gh pr create \
     --title "chore: revert version ${CURRENT_VERSION} → ${PREV_VERSION}" \
-    --body "Automated rollback because the release pipeline failed.\n\nRollback branch: `$ROLLBACK_BRANCH`." \
+    --body "$PR_BODY" \
     --base main; then
     echo "::error::Rollback files were pushed to '$ROLLBACK_BRANCH', but GitHub Actions could not create the PR."
     echo "::error::The repository setting 'Allow GitHub Actions to create and approve pull requests' may be disabled."
