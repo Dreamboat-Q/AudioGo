@@ -234,17 +234,4 @@ jobs:
           disable-linux-hw-accel: true
           disable-animations: true
           script: |
-            APK_DIR="${GITHUB_WORKSPACE:?}/android-apk"
-            if [[ ! -d "$APK_DIR" ]]; then
-              echo "::error::Downloaded Android APK directory is missing: $APK_DIR"
-              ls -la "$GITHUB_WORKSPACE"
-              exit 1
-            fi
-            APK_PATH="$(find "$APK_DIR" -type f -name '*.apk' -print -quit)"
-            if [[ -z "$APK_PATH" ]]; then
-              echo "::error::No APK found under $APK_DIR"
-              find "$APK_DIR" -maxdepth 5 -type f -print || true
-              exit 1
-            fi
-            export APK_PATH
-            bash "$GITHUB_WORKSPACE/.github/scripts/test-android-emulator.sh"
+            APK_DIR="${GITHUB_WORKSPACE:?}/android-apk"; [ -d "$APK_DIR" ] || { echo "::error::Downloaded Android APK directory is missing: $APK_DIR"; ls -la "$GITHUB_WORKSPACE" || true; exit 1; }; APK_PATH="$(find "$APK_DIR" -type f -name '*.apk' -print -quit)"; [ -n "$APK_PATH" ] || { echo "::error::No APK found under $APK_DIR"; find "$APK_DIR" -maxdepth 5 -type f -print || true; exit 1; }; export APK_PATH; bash "$GITHUB_WORKSPACE/.github/scripts/test-android-emulator.sh"
