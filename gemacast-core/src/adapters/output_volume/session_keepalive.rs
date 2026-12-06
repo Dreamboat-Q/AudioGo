@@ -173,7 +173,7 @@ fn build_keepalive_stream(
         cpal::SampleFormat::U24 => {
             build_unsigned_silence_stream!(
                 cpal::U24,
-                cpal::U24::new(1u32 << 23).expect("midpoint is a valid U24 sample")
+                cpal::U24::new(1_i32 << 23).expect("midpoint is a valid U24 sample")
             )
         }
         cpal::SampleFormat::U32 => build_unsigned_silence_stream!(u32, 1u32 << 31),
@@ -240,7 +240,7 @@ mod tests {
         fill_unsigned_silence(&mut u16_samples, 1u16 << 15);
         fill_unsigned_silence(
             &mut u24_samples,
-            cpal::U24::new(1u32 << 23).expect("midpoint is a valid U24 sample"),
+            cpal::U24::new(1_i32 << 23).expect("midpoint is a valid U24 sample"),
         );
         fill_unsigned_silence(&mut u32_samples, 1u32 << 31);
         fill_unsigned_silence(&mut u64_samples, 1u64 << 63);
