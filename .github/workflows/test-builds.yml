@@ -125,14 +125,8 @@ jobs:
           echo "BUILD_TOOLS_VERSION=34.0.0" >> "$GITHUB_ENV"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --force
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gemacast-mobile/src-tauri/gen/android/**/*.gradle*', 'gemacast-mobile/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
       - name: Build Universal Android debug APK
         working-directory: gemacast-mobile
         env:
@@ -230,7 +224,7 @@ jobs:
           api-level: 31
           arch: x86_64
           emulator-boot-timeout: 1200
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
+          emulator-options: -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
           disable-linux-hw-accel: true
           disable-animations: true
           script: |

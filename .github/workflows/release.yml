@@ -452,6 +452,9 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install Pinned NDK & Build Tools
         run: |
           echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;25.2.9519653" "cmake;3.22.1" "build-tools;34.0.0"
@@ -661,10 +664,10 @@ jobs:
           api-level: 31
           arch: x86_64
           emulator-boot-timeout: 1200
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
+          emulator-options: -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
           disable-linux-hw-accel: true
           disable-animations: true
-          script: bash "$GITHUB_WORKSPACE/.github/scripts/test-android-emulator.sh"
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/test-android-release-install.sh"
 
   # ── Installer tests gate ─────────────────────────────────────────────────
   installer-tests-gate:
