@@ -138,12 +138,22 @@ fn build_keepalive_stream(
         let _ = events.send(KeepaliveEvent::StreamError);
     };
 
-    macro_rules! build_silence_stream {
-        ($sample:ty, $silence:expr) => {{
-            let silence: $sample = $silence;
+    macro_rules! build_zero_stream {
+        ($sample:ty) => {
             device.build_output_stream(
                 &config,
-                move |output: &mut [$sample], _| output.fill(silence),
+                move |output: &mut [$sample], _| fill_silence(output),
+                stream_error,
+                Some(Duration::from_millis(100)),
+            )
+        };
+    }
+    macro_rules! build_unsigned_silence_stream {
+        ($sample:ty, $midpoint:expr) => {{
+            let midpoint: $sample = $midpoint;
+            device.build_output_stream(
+                &config,
+                move |output: &mut [$sample], _| fill_unsigned_silence(output, midpoint),
                 stream_error,
                 Some(Duration::from_millis(100)),
             )
@@ -151,22 +161,20 @@ fn build_keepalive_stream(
     }
 
     let stream = match supported.sample_format() {
-        cpal::SampleFormat::F32 => build_silence_stream!(f32, 0.0),
-        cpal::SampleFormat::F64 => build_silence_stream!(f64, 0.0),
-        cpal::SampleFormat::I8 => build_silence_stream!(i8, 0),
-        cpal::SampleFormat::I16 => build_silence_stream!(i16, 0),
-        cpal::SampleFormat::I24 => {
-            build_silence_stream!(cpal::I24, cpal::I24::new(0).expect("zero is a valid I24 sample"))
-        }
-        cpal::SampleFormat::I32 => build_silence_stream!(i32, 0),
-        cpal::SampleFormat::I64 => build_silence_stream!(i64, 0),
-        cpal::SampleFormat::U8 => build_silence_stream!(u8, 1u8 << 7),
-        cpal::SampleFormat::U16 => build_silence_stream!(u16, 1u16 << 15),
+        cpal::SampleFormat::F32 => build_zero_stream!(f32),
+        cpal::SampleFormat::F64 => build_zero_stream!(f64),
+        cpal::SampleFormat::I8 => build_zero_stream!(i8),
+        cpal::SampleFormat::I16 => build_zero_stream!(i16),
+        cpal::SampleFormat::I24 => build_zero_stream!(cpal::I24),
+        cpal::SampleFormat::I32 => build_zero_stream!(i32),
+        cpal::SampleFormat::I64 => build_zero_stream!(i64),
+        cpal::SampleFormat::U8 => build_unsigned_silence_stream!(u8, 1u8 << 7),
+        cpal::SampleFormat::U16 => build_unsigned_silence_stream!(u16, 1u16 << 15),
         cpal::SampleFormat::U24 => {
-            build_silence_stream!(cpal::U24, cpal::U24::new(1u32 << 23).expect("midpoint is a valid U24 sample"))
+            build_unsigned_silence_stream!(cpal::U24, cpal::U24::new(1u32 << 23).expect("midpoint is a valid U24 sample"))
         }
-        cpal::SampleFormat::U32 => build_silence_stream!(u32, 1u32 << 31),
-        cpal::SampleFormat::U64 => build_silence_stream!(u64, 1u64 << 63),
+        cpal::SampleFormat::U32 => build_unsigned_silence_stream!(u32, 1u32 << 31),
+        cpal::SampleFormat::U64 => build_unsigned_silence_stream!(u64, 1u64 << 63),
         format => {
             return Err(format!(
                 "Unsupported default render sample format: {format:?}"
