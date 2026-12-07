@@ -93,3 +93,11 @@ When a reported defect is fixed, record the fix and matching regression test and
 - #25: packed signed PCM24 decoding now sign-extends bit 23 before normalization. Regression `should_decode_packed_signed_pcm24_with_sign_extension` passed in Windows Cargo tests.
 - Exact current head CI `47748041504` and Test Builds `47748041421` both SUCCESS. Physical acceptance remains NOT TESTED.
 
+## 2026-12-07 — multi-server auto-selection implementation
+
+- #22 source update: app-open discovery and DHCP rediscovery are present. New code in `415a544` batches initial presence, filters candidates using the phone's already-paired PC ID list, measures HTTPS control-probe RTT, selects the fastest usable candidate, and tries the next candidate if the first disappears. First-time unknown-PC pairing remains explicit.
+- #22 tests added: lowest-RTT paired candidate, fallback after probe/connect race, and rejection of unpaired discovered PCs. These tests compile under the Tauri build but have not yet executed because frontend CI stops at formatting.
+- Probe timeout is bounded at 2 seconds.
+- #25 packed signed PCM24 regression passed on earlier code SHA `a763370`; do not treat it as a new test on `415a544`.
+- Current code SHA `415a544`: Windows backend checks PASS; Android backend checks PASS; dependency audit PASS; website PASS; frontend formatting check FAIL; Windows MSI install/launch/uninstall PASS; Android Universal APK build still in progress at last check.
+

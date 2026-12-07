@@ -494,3 +494,16 @@ Morning comparison baseline PR head: `480d02cd2b398f19d3accb49905eda08c39d6295`.
 2. Verify signing prerequisites and finish release gates.
 3. Perform one coordinated physical Windows + Android acceptance pass.
 
+## 2026-12-07 — current progress reconciliation and automatic server selection
+
+- Morning baseline: PR #7 head `480d02cd2b398f19d3accb49905eda08c39d6295`; CI run `47656718234` green; Test Builds `47656718186` had Windows desktop and Android ARM64 builds pass but Android emulator install/launch/uninstall failed.
+- Compare from morning head to current code SHA `415a54430f288ae9bf5b9c839adb122fa92db61d`: 21 commits ahead, 0 behind, 24 files changed.
+- Current PR #7 remains open; main remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- Auto discovery: automatic startup discovery; mDNS live interface address refresh; DHCP reconnect using fresh address and stable PC ID; new lowest-RTT selection among already-paired PCs; fallback to next measured candidate. New tests exist but have not run on latest SHA.
+- Probe uses HTTPS control RTT, not calibrated acoustic end-to-end latency; probe timeout 2 seconds.
+- Microphone code files are removed in PR #7; AndroidManifest has no RECORD_AUDIO or FOREGROUND_SERVICE_MICROPHONE permission string.
+- Current SHA `415a544`: Windows and Android backend checks pass; dependency audit and website pass; frontend formatting gate fails; Windows MSI install/launch/uninstall passes; Android APK build still running at last check.
+- PR #6 open and diverged from PR #7 (8 commits unique to #6, 54 unique to #7); PR #4 remains Draft. Do not merge PR #6 blindly.
+- No public Release/tag; Android signing and GPG secret availability unconfirmed; physical acceptance 0/15.
+- Next: resolve frontend formatting gate, run frontend tests, finish Android build/emulator, verify signing prerequisites, perform physical acceptance.
+

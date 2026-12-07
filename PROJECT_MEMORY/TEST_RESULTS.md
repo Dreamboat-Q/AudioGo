@@ -58,3 +58,12 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - Windows job `146361865936` on ancestor `a763370` executed `should_decode_packed_signed_pcm24_with_sign_extension`; test passed. Main Cargo test group reported 473 passed, 0 failed; additional test groups passed.
 - No physical device acceptance. No signed stable Release. Build artifacts are debug/test artifacts.
 
+## 2026-12-07 — latest auto-selection code checkpoint
+
+- Code SHA `415a54430f288ae9bf5b9c839adb122fa92db61d`.
+- CI Validation `47776013103`: aggregate FAILURE because frontend format check failed. Website, Windows backend, Android backend and Rust dependency audit passed. Frontend unit tests were not reached.
+- Test Builds `47776013086`: Windows desktop/MSI build and install/launch/uninstall passed. Android Universal APK build was still in progress; ARM64 and emulator stages had not completed at last check.
+- Android Tauri build reached Gradle Universal APK step, proving `bun run build` and TypeScript compilation passed on this SHA. It does not prove frontend unit tests.
+- New auto-selection tests are present but not yet executed.
+- Earlier exact code SHA `20646548`: CI `47748041504` and Test Builds `47748041421` both SUCCESS, including Android emulator lifecycle.
+

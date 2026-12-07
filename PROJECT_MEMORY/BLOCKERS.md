@@ -99,3 +99,18 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - #24 API 37+ same-configuration AAudio routing callback remains parked; #18 production frame duration stays 10 ms pending full-path evidence.
 - Current exact PR head CI and Test Builds are green; do not confuse this with physical acceptance.
 
+## 2026-12-07 — current blockers
+
+### Frontend formatting gate
+- Latest code SHA `415a544`, CI run `47776013103`: Frontend Checks fail at `bun run format:check` on `src/controllers/connection-controller.ts`.
+- TypeScript compile did pass as part of the Android Tauri build (the job reached Gradle), but frontend unit tests were not executed.
+- Do not mark new multi-server selection tests as passed until the format gate is fixed and test suite runs.
+
+### Android build still running
+- Test Builds run `47776013086`: Windows MSI install/launch/uninstall passed; Android Universal/ARM64 job remained in progress at last check. Emulator gate has not run on this SHA.
+
+### Other release gaps
+- Multi-server selection source exists, but unit-test execution and physical network validation remain.
+- No public v1.0.0 tag/Release. Android keystore and GPG secrets are unconfirmed.
+- Physical Windows + Android acceptance remains 0/15. #24 API 37+ same-configuration AAudio callback remains parked.
+
