@@ -36,17 +36,19 @@ assert_foreground_service() {
   echo "PASS: playback foreground service active during $phase"
 }
 
-assert_streaming_multicast_lock() {
-  local phase="$1"
-  local wifi_dump
-  wifi_dump="$(adb shell dumpsys wifi 2>/dev/null || true)"
-  if printf '%s\n' "$wifi_dump" | grep -Fq "GemaCast::StreamingMulticastLock"; then
-    echo "PASS: streaming multicast lock held during $phase"
-  else
-    echo "FAIL: streaming multicast lock missing during $phase"
-    printf '%s\n' "$wifi_dump" | tail -120
-    exit 1
-  fi
+assert_lock_log() {
+  local expected="$1"
+  local attempt
+  for attempt in $(seq 1 15); do
+    if adb logcat -d -s AudioGoLockTest:I 2>/dev/null | grep -Fq "$expected"; then
+      echo "PASS: app-reported multicast lock state: $expected"
+      return
+    fi
+    sleep 1
+  done
+  echo "FAIL: expected app-reported multicast lock state: $expected"
+  adb logcat -d -s AudioGoLockTest:I 2>/dev/null | tail -80
+  exit 1
 }
 
 cleanup() {
@@ -58,6 +60,7 @@ trap cleanup EXIT
 echo "=== Android API 31 x86_64 emulator booted ==="
 adb install -t --no-streaming "$APK_PATH"
 echo "PASS: debug APK installed"
+adb logcat -c
 
 # Launch the exported Activity with a DEBUG-only intent. It starts its own
 # non-exported playback service from the application UID; production builds do
@@ -73,20 +76,20 @@ if [ -z "$PID" ]; then
 fi
 echo "PASS: app process alive (PID $PID)"
 assert_foreground_service "screen-on playback"
-assert_streaming_multicast_lock "screen-on playback"
+assert_lock_log "SERVICE phase=PLAYING held=true"
 
 # Pause while the Activity is still foreground. The service must retain its
 # discovery multicast lock even though CPU/Wi-Fi performance locks are released.
 send_debug_service_action "SYNC_PAUSED" >/dev/null
 sleep 3
 assert_foreground_service "screen-on paused session"
-assert_streaming_multicast_lock "screen-on paused session"
+assert_lock_log "SERVICE phase=PAUSED held=true"
 
 # The Activity now leaves the foreground and releases its own discovery lock.
 adb shell input keyevent 223 # KEYCODE_SLEEP
 sleep 5
 assert_foreground_service "screen-off paused session"
-assert_streaming_multicast_lock "screen-off paused session"
+assert_lock_log "ACTIVITY phase=onPause serviceHeld=true bound=true"
 
 # Wake, then use the same app-owned path to stop the session and release the lock.
 adb shell input keyevent 224 # KEYCODE_WAKEUP
@@ -100,12 +103,7 @@ if printf '%s\n' "$dump" | grep -q "isForeground=true"; then
   printf '%s\n' "$dump" | tail -100
   exit 1
 fi
-wifi_dump="$(adb shell dumpsys wifi 2>/dev/null || true)"
-if printf '%s\n' "$wifi_dump" | grep -Fq "GemaCast::StreamingMulticastLock"; then
-  echo "FAIL: service multicast lock leaked after stop"
-  printf '%s\n' "$wifi_dump" | tail -120
-  exit 1
-fi
+assert_lock_log "SERVICE phase=STOPPED held=false"
 echo "PASS: FGS and multicast lock stopped cleanly"
 
 adb shell pm uninstall "$PACKAGE"

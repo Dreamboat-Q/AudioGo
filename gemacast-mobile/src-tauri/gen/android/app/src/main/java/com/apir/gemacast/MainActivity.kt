@@ -616,6 +616,12 @@ class MainActivity : TauriActivity() {
 
     override fun onPause() {
         releaseMulticastLock()
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "AudioGoLockTest",
+                "ACTIVITY phase=onPause serviceHeld=${gemaCastService?.debugIsMulticastLockHeld() == true} bound=$serviceBound"
+            )
+        }
         super.onPause() // MUST be called to prevent SuperNotCalledException
     }
 

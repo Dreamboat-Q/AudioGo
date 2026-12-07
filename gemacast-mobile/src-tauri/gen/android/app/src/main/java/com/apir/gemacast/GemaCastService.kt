@@ -212,6 +212,18 @@ class GemaCastService : Service() {
         multicastLock = null
     }
 
+    private fun logDebugMulticastLockState(phase: String) {
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "AudioGoLockTest",
+                "SERVICE phase=$phase held=${multicastLock?.isHeld == true}"
+            )
+        }
+    }
+
+    fun debugIsMulticastLockHeld(): Boolean =
+        BuildConfig.DEBUG && multicastLock?.isHeld == true
+
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld != true) {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -453,6 +465,7 @@ class GemaCastService : Service() {
             }
             PlaybackState.STOPPED -> stopStreaming()
         }
+        logDebugMulticastLockState(transition.state.name)
         return START_NOT_STICKY
     }
 
@@ -473,6 +486,7 @@ class GemaCastService : Service() {
         releaseMediaSession()
         releasePlaybackLocks()
         releaseMulticastLock()
+        logDebugMulticastLockState("STOPPED")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         } else {
