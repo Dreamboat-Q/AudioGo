@@ -13,6 +13,11 @@ service_dump() {
   adb shell dumpsys activity services "$PACKAGE" 2>/dev/null || true
 }
 
+dump_debug_logs() {
+  echo "=== app-owned Android service diagnostics ==="
+  adb logcat -d -s AudioGoLockTest:I 2>/dev/null | tail -100 || true
+}
+
 send_debug_service_action() {
   local action="$1"
   adb shell am start -W -n "$PACKAGE/.MainActivity" \
@@ -26,11 +31,13 @@ assert_foreground_service() {
   if ! printf '%s\n' "$dump" | grep -q "GemaCastService"; then
     echo "FAIL: GemaCastService not present during $phase"
     printf '%s\n' "$dump" | tail -80
+    dump_debug_logs
     exit 1
   fi
   if ! printf '%s\n' "$dump" | grep -Eiq "isForeground=true|foregroundId=1"; then
     echo "FAIL: playback FGS not active during $phase"
     printf '%s\n' "$dump" | tail -100
+    dump_debug_logs
     exit 1
   fi
   echo "PASS: playback foreground service active during $phase"
@@ -62,16 +69,24 @@ adb install -t --no-streaming "$APK_PATH"
 echo "PASS: debug APK installed"
 adb logcat -c
 
-# Launch the exported Activity with a DEBUG-only intent. It starts its own
-# non-exported playback service from the application UID; production builds do
-# not contain an active test hook (BuildConfig.DEBUG is false).
-send_debug_service_action "SYNC_PLAYING" >/dev/null
+# Launch the app normally and let Tauri/Rust/frontend initialization finish
+# before injecting the debug playback action. The Activity is singleTask, so
+# the second am start is delivered through onNewIntent without recreating it.
+# This avoids racing the app's startup cleanup with the test-only SYNC_PLAYING.
+adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
+echo "PASS: app Activity launched"
 sleep 10
+
+# This DEBUG-only action starts the app-owned non-exported playback service from
+# the application UID. Production builds do not contain an active test hook.
+send_debug_service_action "SYNC_PLAYING" >/dev/null
+sleep 3
 
 PID="$(adb shell pidof "$PACKAGE" || true)"
 if [ -z "$PID" ]; then
   echo "FAIL: app process not found"
   adb logcat -d -t 100 '*:E' 2>/dev/null | grep -i "gemacast\|fatal\|crash" || true
+  dump_debug_logs
   exit 1
 fi
 echo "PASS: app process alive (PID $PID)"
