@@ -549,3 +549,27 @@ First-release denominator remains exactly 15. Microphone #8–#17 and #21 remain
 - Inspected PR #6 Test Builds run `47608748756` logs. Root cause was explicit: `disable-linux-hw-accel: true` caused the action to launch emulator with `-accel off`, which conflicts with `ANDROID_I_WANT_MY_TCG=yes`; the emulator exited before registering ADB device `emulator-5554`.
 - PR #7 commit `480d02cd2b398f19d3accb49905eda08c39d6295` removes that conflicting input from both Test Builds and Release workflows, retaining the TCG environment opt-in.
 - Latest exact-head CI `47656718234` and Test Builds `47656718186` are running. The new debug FGS/multicast-lock lifecycle emulator test is not yet validated.
+
+## 2026-12-07 — DHCP-safe discovery, mDNS and exact-head validation
+
+### Work completed
+- Rechecked original GemaCast and current Audio-Go discovery architecture. Confirmed local auto-discovery exists: UDP Presence broadcast, mDNS service browsing, Android subnet probing and stable PC identity.
+- Fixed link-loss recovery so stale cached PC IP is discarded; the same PC is reconnected only after fresh discovery provides its current address.
+- Fixed manual-IP fallback so successful probe_streamer persists the PC's real stable deviceId and name rather than an IP-derived pseudo-ID.
+- Added frontend regression tests for DHCP address changes, stale address recovery, manual pairing identity and intentional reconnect suspension.
+- Found and fixed mDNS responder misconfiguration: mdns-sd 0.19.2 defaults addr_auto=false; the previous 0.0.0.0 argument did not enable interface address tracking. PR #7 now uses an empty initial address set plus enable_addr_auto().
+- mDNS listener now chooses usable private IPv4 and ignores loopback/unspecified addresses, matching the downstream IPv4 connection path.
+- Verified Android Activity acquires multicast lock while resumed and playback service owns its lock while streaming. Existing MSI app-specific UDP LocalSubnet rule covers the app's UDP discovery traffic; no extra broad firewall port rule was added.
+- Fixed packed signed 24-bit WASAPI decode via sign extension and 2^23 normalization.
+- Added KVM permission preflight with TCG fallback for both Test Builds and formal Release emulator workflows.
+
+### Validation
+- Current candidate SHA b9c19af5ea13d581dd6ec1a72cfa95a2922f88b4.
+- CI 47745741131: 6/6 SUCCESS.
+- Windows Cargo workspace: 476 passed; frontend 338 passed; Windows Volume Reader 20 passed; volume watcher 8 passed; Android Clippy/JVM passed.
+- Windows MSI test build: SUCCESS, 0 warnings, install/launch/uninstall and firewall cleanup checks pass.
+- Android APK build and emulator gate still pending at handoff.
+- No PR merge, no public Release, no physical-device test.
+
+### Next
+Finish Android APK build, inspect exact-head emulator job, then update this log with artifact IDs and final job results.

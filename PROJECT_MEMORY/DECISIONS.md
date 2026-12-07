@@ -110,3 +110,12 @@ Last reconciled: 2026-12-05
 
 - On GitHub-hosted Linux runners without KVM, use the emulator action's `ANDROID_I_WANT_MY_TCG=yes` opt-in for QEMU TCG.
 - Do not also set `disable-linux-hw-accel: true`: that forces `-accel off` and prevents the emulator from starting. Verify actual launch logs show a TCG path and ADB device registration before treating emulator tests as running.
+
+## 2026-12-07 — DHCP-safe discovery and stable reconnect
+
+- Auto-connect on app open targets the last paired PC by stable deviceId, not by a saved IPv4 address. This is safer than selecting the lowest-RTT unknown server and avoids silently pairing to an unintended PC.
+- Local discovery combines mDNS, UDP Presence broadcasts and Android subnet probing. PC and phone network changes should refresh discovery; no static IPv4 address is required.
+- Manual-IP entry is a fallback only. A successful probe must persist the actual PC identity returned by the server, so later DHCP changes can be resolved to the same PC.
+- Link-loss recovery must discard stale IP cache and reconnect only from a fresh discovery event. It must not override user-requested pause/suspension.
+- mDNS service registration must use ServiceInfo::enable_addr_auto() with no hard-coded/unspecified address, allowing mdns-sd to update host addresses automatically. The listener selects a usable IPv4 because the downstream connect path is IPv4-based.
+- The app's mDNS discovery is local-link only; VLAN/router boundaries and AP client isolation are outside the automatic discovery guarantee.

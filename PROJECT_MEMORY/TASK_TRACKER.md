@@ -1,17 +1,15 @@
-## 2026-12-06 — live release and remediation reconciliation
+## 2026-12-07 — exact-head reconciliation
 
-- First-release denominator remains **15** (#1–#7, #18–#20, #22–#26). Mic #8–#17 and #21 remain future backlog only.
-- Current main is `a587fc2d4a31eeb7cca1f22783350061785d1bde`; PR #2 and PR #5 are merged. PR #4 remains Draft. PR #6/#7 remain open.
-- PR #7 current head is `480d02cd2b398f19d3accb49905eda08c39d6295`. Exact-head CI `47656718234` and Test Builds `47656718186` are running after porting the #26 FGS/multicast lifecycle test and removing dormant microphone prototypes; no result may be inherited from earlier SHAs.
-- Prior PR #7 head `b18e23f`: CI passed; Windows MSI install/launch/uninstall and Android Universal/ARM64 builds passed. Emulator job booted/downloaded artifact but failed at relative APK path lookup before installation. Follow-up changed lookup to absolute `GITHUB_WORKSPACE` and POSIX-safe single-shell invocation.
-- Release run `47600323899` failed before signing: Android AAPT2 damaged icon PNG; Windows firewall test assertion; Android install skipped; GPG/updater skipped. Old rollback deleted Release/tag and incorrectly created isolated 0.0.0 rollback branch; main remains version 1.0.0.
-- Current GitHub tag list is empty; v1.0.0 Release endpoint returns 404. All main version contract files and Cargo.lock workspace packages are 1.0.0.
-- PR #7 addresses Android icons via canonical SVG generation, LocalSubnet installer firewall rules and user-rule-preserving uninstall, Release draft/signature/updater/rollback gates, and additional #5/#25 format coverage. PR #6 is divergent; do not merge both wholesale.
-- Physical Windows/Android acceptance and Xiaomi 13 Ultra / HyperOS 3 remain NOT TESTED. Source, CI, cloud install and physical audio acceptance are separate statuses.
+- First-release denominator remains 15 (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain deferred.
+- Main remains a587fc2d4a31eeb7cca1f22783350061785d1bde. PR #4 Draft; PR #6 open; PR #7 open/mergeable at b9c19af5ea13d581dd6ec1a72cfa95a2922f88b4.
+- CI 47745741131: 6/6 SUCCESS. Test Builds 47745741134: Windows MSI build/install PASS; Android Universal/ARM64 build still in progress; emulator gate pending.
+- Auto discovery: default autoReconnect true, last paired PC selected by stable deviceId; UDP Presence + mDNS + Android subnet probe; DHCP IP refresh; manual-IP fallback persists real PC identity; stale-IP recovery fixed.
+- mDNS auto-address and IPv4 selection tests are included in Windows Cargo test (476 passed); physical DHCP/AP/hotspot tests remain NOT TESTED.
+- Physical acceptance remains 0/15. Source/CI/package/emulator and physical audio acceptance must be tracked separately.
 
 # Audio-Go task tracker
 
-Last reconciled: 2026-12-06 · **First-release denominator: 15 tasks** (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 are future backlog only and excluded from progress/workload.
+Last reconciled: 2026-12-07 · **First-release denominator: 15 tasks** (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 are future backlog only and excluded from progress/workload.
 
 Status means source state only unless physical acceptance is explicitly recorded.
 
@@ -49,7 +47,7 @@ Latency shown is a partial estimate (phone buffer residence + RTT/2 + granted An
 | 16 | Input meters/clipping | Deferred | Peak hold and device validation |
 | 17 | Windows virtual microphone | Deferred | VB-Audio compatibility/device validation |
 
-These 11 microphone tasks are deliberately excluded from first release and do not count toward its progress or acceptance. The existing prototype is retained dormant, but first-release UI/commands/Android permissions/Windows listener are disabled by commits `99e38adc` and `62296432`. Do not resume microphone implementation until a separate future microphone iteration is authorized.
+These 11 microphone tasks are deliberately excluded from first release and do not count toward its progress or acceptance. PR #7 removes the dormant reverse-microphone prototype files and related Android DSP tests from the first-release branch. Do not resume microphone implementation until a separate future microphone iteration is authorized.
 
 ## Group C — Transport and playback reliability (first-release tasks #18–#20, #22–#26)
 
@@ -57,13 +55,13 @@ These 11 microphone tasks are deliberately excluded from first release and do no
 |---|---|---|---|
 | 18 | Low-latency transport/frame tuning | Reproducible 2.5/5/10/20 ms Opus benchmark exists; production remains 10 ms | Full-path capture/pacer/jitter/decode proof before any frame-contract change |
 | 19 | Jitter monitoring/adaptive degradation | Source + automated coverage; first static review found no source defect | Bounded IAT history/histogram/gap windows, burst detection, hysteresis/ramp/downward probing, starvation-floor decay, 500 ms concealment/recovery windows and bounded WSOLA staging were reviewed; corresponding regression tests exist. No code edit justified in this pass. Congested-LAN and physical jitter/quality validation remain |
-| 20 | Disconnect recovery/reconnect | Source + automated tests; exact 2 s / 2 s / 60 s policy verified | Link-loss recovery probes every 2 s, each with a 2 s request timeout and a 60 s overall budget; tests cover recovery, device ID, budget expiry, cancellation and duplicate-loop prevention. A separate 5 s HTTPS probe in SessionManager only backs up missing WebSocket control heartbeats; it is not the link-loss recovery interval. Physical transient Wi-Fi loss and automatic wireless reconnect remain |
+| 20 | Disconnect recovery/reconnect | Source + automated tests; stable-device-ID DHCP recovery and manual-IP identity persistence added on PR #7 | Link-loss recovery drops stale address and waits for fresh discovery; reconnect uses same PC deviceId with its current IP. Existing 2 s probe / 2 s timeout / 60 s budget remains. Frontend tests cover DHCP address change, manual pairing identity and intentional suspension. Physical DHCP lease change and transient Wi-Fi loss remain |
 | 21 | Reverse microphone transport | Deferred with microphone phase | Authentication/reconnect/device validation |
-| 22 | Wi-Fi/network-interface switching | Multicast/interface refresh implemented; mDNS task lifecycle leak fixed | mDNS is owned by the discovery JoinSet and starts only after UDP bind succeeds; stop/restart cancels it with UDP/heartbeat/subnet workers. CI on `26c8323` passed Windows + Android backends, frontend, website and dependency audit. Physical AP/hotspot/cellular transitions and discovery rebind timing remain |
+| 22 | Wi-Fi/network-interface switching | mDNS dynamic address auto-update + UDP Presence + subnet probe implemented; multicast/interface refresh covered by tests | PR #7 enables mdns-sd 0.19.2 enable_addr_auto() with empty initial address set, selects usable private IPv4, keeps UDP broadcast/subnet probe fallback, and holds Android multicast lock while foreground. PC broadcast addresses refresh with interface changes. Physical AP/hotspot/DHCP transitions and rebind timing remain |
 | 23 | Packet-loss detection/recovery | Source + automated coverage; first static review found no source defect | Fixed-capacity 512-slot jitter buffer, reorder/stale handling, PLC/rebuffer/stream reanchor, bounded PCM assembly expiry, UDP sequence diagnostics and distinct local queue-drop accounting have regression coverage. No edit made absent a demonstrated flaw. Physical loss/reordering/PLC and bounded-latency checks remain |
 | 24 | Audio output/Bluetooth route changes | Backend-owned recovery implemented; AAudio pre-API-37 disconnect path covered; API-37 same-config callback parked | Resolved: WebView dependency, duplicate restart, pause, stale-after-stop and lost-WebSocket cases. Before API 37, AAudio route changes disconnect the stream and local Oboe disconnect recovery handles them. API 37+ can keep compatible streams open and requires a routing-changed callback; Rust oboe 0.6.1 has no builder setter. Three options assessed; wrapper/native fork parked. Physical Windows endpoint + Android speaker/wired/BT checks remain. See CURRENT_STATUS/BLOCKERS |
-| 25 | Sample-rate/channel conversion | Downmix/resample path plus three evidence-backed hardening fixes committed; current-SHA CI/build pending | Input staging capacity covers one maximum packet + partial FFT block; WASAPI parser rejects unknown/truncated formats; DATA_DISCONTINUITY now resets filter history before the next packet. Tests cover capacity, format acceptance/rejection, and reset-vs-SILENT. CI/build on `26c8323` passed on Windows + Android; physical driver layout, clock drift and audible quality remain |
-| 26 | Android locked-screen/background playback | Foreground-service/lock implementation reviewed; no new source defect found | Source review confirms Activity unbind/recents swipe do not stop the started foreground service; wake/Wi-Fi locks are acquired for playback and released on pause/stop. Physical screen-off/Doze/vendor battery validation remains; `START_NOT_STICKY` does not guarantee process-death auto-restart |
+| 25 | Sample-rate/channel conversion | Downmix/resample path and packed signed 24-bit WASAPI decode fix committed; exact-head CI passed | 24-bit samples are sign-extended and normalized by 2^23; tests cover negative full scale, zero, positive full scale and -1 LSB. Windows Cargo workspace 476 tests passed on b9c. Physical driver layout, clock drift and audible quality remain |
+| 26 | Android locked-screen/background playback | Foreground-service and app-owned multicast-lock lifecycle tests pass on prior emulator SHA; latest exact-head rerun pending | Emulator run 47734124051 on de4ec confirmed PLAYING/PAUSED/screen-off MulticastLock.isHeld=true and STOPPED false. Current b9c Test Builds still compiling APK; emulator rerun pending. Physical screen-off/Doze/vendor battery validation remains; START_NOT_STICKY does not guarantee process-death auto-restart |
 
 ## First-release progress accounting
 

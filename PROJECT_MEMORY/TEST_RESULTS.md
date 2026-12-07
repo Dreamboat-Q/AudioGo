@@ -114,3 +114,18 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - PR #6 Test Builds `47608748756` failed before APK install: the emulator runner command included `-accel off` while the environment also set `ANDROID_I_WANT_MY_TCG=yes`. Logs explicitly reported “Software CPU emulation (-accel off) is not supported”; ADB never saw `emulator-5554`, then the action timed out.
 - PR #7 commit `480d02cd2b398f19d3accb49905eda08c39d6295` removes `disable-linux-hw-accel: true` from both Test Builds and Release emulator steps while keeping the TCG opt-in. New exact-head CI `47656718234` and Test Builds `47656718186` are running.
 - The service lifecycle test itself remains unvalidated until the new emulator job succeeds; do not count PR #6's failed emulator run or superseded PR #7 emulator runs as PASS.
+
+## 2026-12-07 — exact-head validation b9c19af5
+
+- PR #7 head: b9c19af5ea13d581dd6ec1a72cfa95a2922f88b4.
+- CI Validation run 47745741131: all 6 jobs SUCCESS (Android backend, Windows backend, frontend, website, dependency audit, aggregate CI).
+- Frontend: 338 tests passed, including DHCP address refresh, stale-IP recovery, manual connection identity persistence and intentional reconnect suspension.
+- Windows Cargo workspace: 476 passed, 0 failed. Includes mDNS dynamic-address and IPv4 selection tests.
+- Windows Volume Reader: 20 passed; volume watcher: 8 passed.
+- Android Clippy and JVM unit tests: SUCCESS.
+- Test Builds run 47745741134: Windows desktop test build SUCCESS. MSI compile 0 warnings; custom path install, app launch, TCP/UDP LocalSubnet firewall, port exclusions, uninstall cleanup and preservation of user-owned firewall rule all PASS.
+- Artifacts: Windows MSI install test 16028381236; Windows x64 test 16028275974; Opus frame benchmark 16027373521.
+- Android Universal/ARM64 APK build was still running at checkpoint; no APK artifact or emulator result yet.
+- Previous Android emulator run 47734124051 passed on older SHA de4ec4721b925902a67bb326e539caf3e78ffef5; do not attribute it to b9c.
+- Test Builds run 47744260829 was cancelled when a newer SHA superseded it; cancellation is not a failure.
+- No public Release/tag and no physical-device acceptance.

@@ -1,3 +1,29 @@
+## 2026-12-07 — current blockers and resolved issues
+
+### Active blockers / gates
+
+1. Android packaging and emulator gate: Test Builds 47745741134 Windows job passed; Android Universal/ARM64 APK job is still running. Emulator install/launch/foreground-service multicast-lock/uninstall gate has not yet run on exact head b9c19af5ea13d581dd6ec1a72cfa95a2922f88b4.
+2. Physical network acceptance: DHCP IP changes, AP/hotspot transitions, phone network changes, packet loss and screen-off/Doze must be tested on real Windows + Android hardware. Xiaomi 13 Ultra / HyperOS 3 remains NOT TESTED.
+3. Formal Release: no public tag/Release exists. GPG signing has not been executed on a successful Release run; Android keystore secret availability is not yet confirmed. Do not publish unsigned artifacts.
+4. mDNS/UDP field behaviour: source and unit tests pass; mDNS is link-local and cannot cross VLAN/router boundaries. AP client isolation can block local discovery. Physical DHCP transition test remains open.
+
+### Resolved / evidence-backed
+
+- Android emulator APK path and TCG/KVM setup: absolute workspace path, KVM permission preflight and TCG fallback committed; current emulator gate pending.
+- Android multicast-lock assertion: replaced dumpsys name grep with app-owned MulticastLock.isHeld; prior emulator run 47734124051 on SHA de4ec4721b925902a67bb326e539caf3e78ffef5 passed lifecycle checks.
+- WASAPI packed signed 24-bit decode: sign extension and 2^23 normalization committed; Windows workspace tests pass.
+- DHCP stale-IP reconnect: drops stale cached address and waits for fresh stable-device-ID discovery; frontend regression tests pass.
+- Manual IP pairing: stores real PC identity from probe response, not manual-IP pseudo-ID; frontend regression passes.
+- mDNS DHCP advertisement: mdns-sd 0.19.2 dynamic address mode and IPv4 selection committed; Rust tests pass.
+- Windows MSI: 0 WiX warnings; custom install, launch, firewall, uninstall and user-rule preservation pass on current head.
+- Previous release blockers: damaged Android icon source, old MSI firewall assertion and unauthorized rollback PR creation have been remediated in PR #7. Do not repeat old investigations without new evidence.
+
+### Policy
+
+- Do not bypass main protection or merge PR #7 until exact-head CI and all required Test Builds/emulator gates pass.
+- Do not merge PR #6 wholesale; microphone scope remains deferred.
+- After three genuinely different approaches to a blocker, record and move to another independent task.
+
 ## 2026-12-06 — v1.0.0 release blockers (live)
 
 ### Release run 47600323899 — failed; cleanup completed but rollback job failed

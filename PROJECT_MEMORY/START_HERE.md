@@ -1,11 +1,11 @@
 # Audio-Go — recovery entry
 
-Updated: 2026-12-06  
+Updated: 2026-12-07  
 Repository: https://github.com/Dreamboat-Q/AudioGo  
 Memory branch: `work/audio-go-integration`  
 Live main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 
-## Live GitHub snapshot (re-verified 2026-12-06)
+## Live GitHub snapshot (re-verified 2026-12-07)
 
 - PR #2 merged; merge commit `af4bc60ba5b61268535b22d4f58df3b22ff1e2bf`.
 - PR #5 merged; merge commit / current main `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
