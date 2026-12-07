@@ -10,11 +10,12 @@ Live main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 - PR #2 merged; merge commit `af4bc60ba5b61268535b22d4f58df3b22ff1e2bf`.
 - PR #5 merged; merge commit / current main `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
 - PR #4 remains Draft and is not approved for wholesale merge.
-- PR #6 and PR #7 are open. PR #7 is the current release-remediation candidate; head `c285d6e6a491b20b27118f1580f690346bc1219d`.
-- Main CI `47600305096`: SUCCESS on exact main SHA.
-- Release run `47600323899`: FAILURE. Rollback deleted both the v1.0.0 tag and GitHub Release. GitHub tag list is empty and Release API returns 404.
-- Main version files and Cargo.lock workspace packages still consistently say 1.0.0. The failed rollback's 0.0.0 commit exists only on abandoned branch `rollback-1.0.0`; it was not merged to main.
-- PR #7 head `480d02cd2b398f19d3accb49905eda08c39d6295`: CI `47656718234` and Test Builds `47656718186` are running after fixing the emulator TCG configuration. Do not inherit results from earlier SHAs.
+- PR #6 remains open; do not merge wholesale because it includes microphone-related work outside first-release scope.
+- PR #7 remains open and mergeable; current head `b9c19af5ea13d581dd6ec1a72cfa95a2922f88b4` is the active release-remediation candidate. Its diff removes the dormant microphone prototypes from first-release scope.
+- Main CI previously passed on exact main SHA `a587fc2d4a31eeb7cca1f22783350061785d1bde`; main has not been advanced by this work.
+- Release tags API is still empty; `v1.0.0` Release API returns 404. No public tag or Release exists.
+- Current PR #7 CI Validation `47745741131`: SUCCESS on exact head `b9c19af5ea13d581dd6ec1a72cfa95a2922f88b4` (all 6 jobs passed).
+- Current PR #7 Test Builds `47745741134`: Windows desktop test build and Android ARM64/Universal APK build are still in progress; no final artifacts or emulator result yet. Previous run `47744260829` was cancelled when the mDNS DHCP fix superseded its SHA; cancellation is not a build failure.
 
 ## Fast recovery (read in this order)
 
@@ -43,6 +44,25 @@ Live main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 - A conversation turn does not run a persistent coding agent. CI validates/builds; it does not implement the next task.
 - GitHub connector access cannot establish local working-tree cleanliness. Mark local state unknown unless a local checkout was inspected.
 - Progress reports include task number, stage, remaining acceptance, exact SHA/run IDs and evidence-backed estimates.
+
+## User execution preferences (added 2026-12-07)
+
+- Connected plugins/tools already enabled: Context7, Superpowers, Firecrawl, Airtable, Adobe and Data. Use whichever is relevant to the task; do not ask the user to re-enable these. If a genuinely new required plugin is missing, ask the user to enable it.
+- Default to multiple parallel workstreams for independent investigation, implementation, testing and release checks. Do not let one blocked task stall unrelated work.
+- For research-heavy work, search broadly across the web and compare multiple independent sources: official documentation, upstream source code, release notes and credible independent implementations. Cite evidence and distinguish confirmed facts from assumptions.
+- For code work, use relevant Superpowers workflows (systematic debugging, test-first changes, review and verification). Do not claim a test passed unless the exact tested SHA and result are verified.
+- Continue end-to-end without repeatedly asking for already-provided information. After three genuinely different attempts at a blocker, record it and move to another workstream.
+
+## DHCP-safe local discovery and auto-connect (audited 2026-12-07)
+
+- `autoReconnect` defaults to `true`. On app open, Audio-Go restores the last connected PC by its stable `deviceId`; the first connection still requires selecting/pairing the intended PC once.
+- Local discovery uses PC UDP Presence broadcasts, mDNS `_gemacast._tcp.local.`, Android mDNS listening and a 5-second subnet probe. The PC refreshes its broadcast addresses as interfaces change; Android monitors network changes and restarts discovery.
+- Android acquires the Wi-Fi multicast lock while the Activity is resumed; the playback foreground service maintains its own lock while streaming.
+- No static Windows IPv4 address is required. DHCP address changes should update the discovered address while retaining the same PC identity.
+- Manual-IP fallback now persists the real PC `deviceId` and name returned by `probe_streamer`, rather than an IP-derived `manual-<ip>` pseudo-ID.
+- Link-loss recovery removes the cached address and waits for a fresh discovery; `linkRecovered` must use the fresh address and must not reconnect using a stale saved IP.
+- `mdns-sd` is pinned to 0.19.2. The current PR #7 head enables `ServiceInfo::enable_addr_auto()` with an empty address set and selects a usable private IPv4 address; UDP broadcast/subnet probing remain fallbacks.
+- Auto-connect deliberately targets the last paired PC, not an arbitrary unknown PC or a lowest-RTT guess. If several PCs are available, do not silently connect to an untrusted one.
 
 ## Memory map
 
