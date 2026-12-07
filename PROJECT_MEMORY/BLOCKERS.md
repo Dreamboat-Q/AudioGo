@@ -84,3 +84,18 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - **Still open:** physical Windows/Android acceptance, especially Xiaomi 13 Ultra / HyperOS 3 screen-off behaviour, network transition/reconnect, volume/mute/keepalive, route switching, packet loss/jitter audible quality and latency calibration.
 - **Packaging limitation:** Android package is a 292 MiB debug APK due retained native debug symbols; no release signing keystore available. It is suitable for functional test, not optimized release/performance measurement. Windows build is a portable EXE folder, not MSI.
 - **Do not claim:** signed stable release, handset compatibility proven by install test, acoustic latency measured, or physical acceptance complete.
+
+## 2026-12-07 — active gaps after PR #7 head `20646548`
+
+### Automatic multi-server choice — not implemented
+- Current startup discovery and last-PC auto-reconnect work, including fresh-address rediscovery after DHCP changes.
+- The client does not yet measure all discovered/paired candidates and choose the lowest-latency usable server.
+- Implement candidate probing/RTT measurement, stable tie/failure handling and fallback to the next usable already-paired server. Do not bypass six-digit pairing for unknown PCs.
+- Add tests: multiple paired servers with different RTT, preferred server unavailable, stale address after DHCP, all candidates unavailable, app reopen and network switch.
+
+### Physical acceptance and formal release
+- Physical Windows + Android acceptance remains 0/15; Xiaomi 13 Ultra / HyperOS 3 untested.
+- No public v1.0.0 tag or Release. Android release keystore status unconfirmed; formal GPG signing/updater generation remain unrun.
+- #24 API 37+ same-configuration AAudio routing callback remains parked; #18 production frame duration stays 10 ms pending full-path evidence.
+- Current exact PR head CI and Test Builds are green; do not confuse this with physical acceptance.
+

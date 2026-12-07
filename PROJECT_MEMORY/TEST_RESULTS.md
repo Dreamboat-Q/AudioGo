@@ -46,3 +46,15 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - Debug APK is 305,745,443 bytes (~292 MiB); `libgemacast_mobile_lib.so` is 291,731,320 bytes (~278 MiB), with JNI debug symbols kept by debug Gradle packaging. It is suitable for functional test, not production-size / latency benchmark.
 - No physical device acceptance. No signed release APK or public GitHub Release. Release signing requires a configured keystore; none was available in this test task.
 - Audio-related UI presently means latency path estimate + history sparkline + expandable breakdown. No audio-reactive spectrum/equalizer/flashing visual is defined in the persisted first-release requirement or implemented in this tested build. Do not confuse this with a mute/playback status flash, which remains explicitly prohibited; clarify/define it as a separate future requirement if intended.
+
+## 2026-12-07 — PR #7 exact-head validation
+
+- Current PR head: `20646548dcd5c1d5efff332e1eb4aa489967ff15`.
+- CI Validation `47748041504`: SUCCESS on exact head.
+- Test Builds `47748041421`: SUCCESS on exact head.
+- Windows x64 test package artifact `16029106222`; Windows MSI install-test artifact `16028274704`; Android Universal debug APK artifact `16029187538`; Android ARM64 debug APK artifact `16029607310`; Opus benchmark artifact `16029425356`.
+- Windows MSI build/install/launch/uninstall passed. Android Universal + ARM64 builds passed. Android x86_64 emulator install/launch/uninstall passed.
+- The earlier Test Builds run `47737795343` on ancestor `a763370` failed in the Android emulator service test after the app process launched but the expected app-owned foreground service was not present. Subsequent script change waits for app startup before injecting the debug action; latest exact-head emulator job passed.
+- Windows job `146361865936` on ancestor `a763370` executed `should_decode_packed_signed_pcm24_with_sign_extension`; test passed. Main Cargo test group reported 473 passed, 0 failed; additional test groups passed.
+- No physical device acceptance. No signed stable Release. Build artifacts are debug/test artifacts.
+

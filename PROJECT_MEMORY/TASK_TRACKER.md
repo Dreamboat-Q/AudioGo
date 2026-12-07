@@ -85,3 +85,11 @@ When a reported defect is fixed, record the fix and matching regression test and
 - Automated checks are green, but physical acceptance has not occurred. All 15 first-release tasks require coordinated device pass; current source completion must not be equated to physical acceptance.
 - Debug APK retains symbols and is ~292 MiB; for production use, configure signing keystore and build optimized release variant.
 - Existing latency visualization is not an audio-reactive spectrum or sound-flashing meter; that requirement is not defined by current saved project requirements. Do not add prohibited status/mute flashing.
+
+## 2026-12-07 — live discovery and PCM24 update (PR #7 head `20646548`)
+
+- #22: app-open discovery is automatic. PC mDNS now uses `enable_addr_auto()` so DHCP/interface address changes are advertised; the Android client reconnect path drops the stale IP and waits for fresh Presence/mDNS data for the stable PC device ID. Manual IP pairing probes and persists the actual PC identity. Tests added for DHCP reconnect and dynamic mDNS addresses; CI passed on exact PR head `20646548`.
+- #22 remaining: no lowest-latency selection among multiple discovered/paired servers. Current auto-reconnect is to the last saved PC only. First-time unknown-PC pairing remains explicit.
+- #25: packed signed PCM24 decoding now sign-extends bit 23 before normalization. Regression `should_decode_packed_signed_pcm24_with_sign_extension` passed in Windows Cargo tests.
+- Exact current head CI `47748041504` and Test Builds `47748041421` both SUCCESS. Physical acceptance remains NOT TESTED.
+

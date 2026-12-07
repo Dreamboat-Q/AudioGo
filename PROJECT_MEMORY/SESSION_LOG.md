@@ -466,3 +466,31 @@ Continue non-microphone work. Verify Wi-Fi/AP/hotspot/cellular transitions on a 
 - No physical device test performed. Xiaomi 13 Ultra / HyperOS 3 is compatible at ABI level only; screen-off/reconnect/OEM policy must be measured.
 - The repository requirement confirms latency UI only. Audio-reactive flashing/spectrum was not specified in project memory or implemented. No mute/status flash was introduced.
 - PR #2 remains Draft, no merge, no GitHub release. The only remaining product gate is physical acceptance and, later, a properly signed/optimized release package.
+
+## 2026-12-07 — DHCP rediscovery, packed PCM24 and current build gates
+
+Morning comparison baseline PR head: `480d02cd2b398f19d3accb49905eda08c39d6295`. GitHub compare to current head reports 13 commits ahead, 0 behind, 14 changed files.
+
+### Completed
+- `de4ec472`: emulator KVM setup support.
+- `9310d406`: Android app-owned multicast-lock diagnostics/test setup.
+- `a763370`: Windows packed signed PCM24 sign extension + regression test.
+- `00f1c2e`: reconnect using freshly discovered PC address instead of stale cached IP.
+- `6b0dabe`, `41e35f5`: DHCP/network address-change regression coverage.
+- `098ec85`: manual pairing now persists the real PC identity.
+- `5b6b1de`, `14740ce`, `b9c19af`: dynamic mDNS interface-address publication, tests and usable IPv4 selection.
+- `2064654`: Android emulator test waits for app startup before triggering debug FGS action.
+- CI `47748041504` and Test Builds `47748041421` passed on exact current head `20646548`.
+- Current artifacts: Windows test package `16029106222`; MSI test `16028274704`; Android Universal `16029187538`; Android ARM64 `16029607310`; Opus benchmark `16029425356`.
+
+### Not completed
+- Lowest-latency selection among multiple discovered/paired PCs is not implemented; current automatic reconnect selects the last saved PC only.
+- Physical Windows/Android acceptance remains 0/15.
+- No public v1.0.0 tag/Release; Android release keystore remains unconfirmed; GPG signing and updater generation not run.
+- Do not infer local working-tree cleanliness from GitHub.
+
+### Next
+1. Implement and test latency-based selection/fallback among already-paired servers.
+2. Verify signing prerequisites and finish release gates.
+3. Perform one coordinated physical Windows + Android acceptance pass.
+

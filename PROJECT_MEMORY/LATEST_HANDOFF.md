@@ -1,61 +1,54 @@
 # Latest Audio-Go handoff
 
-Updated: 2026-12-06  
-Repo: `Dreamboat-Q/AudioGo`  
-Branch: `work/audio-go-integration` · PR #2 (open Draft, base `main`)  
-PR head: `1c8c0c0892d14bff2794907661365d14d379d157`  
-Latest application-code SHA: `cd8da28debc7aacc36d8d2a61bd81fdcd435e205` (PR head contains docs-only changes after this source SHA)
+Updated: 2026-12-07  
+Repository: https://github.com/Dreamboat-Q/AudioGo  
+Branch: `work/v1.0.0-release-remediation` · PR [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7) open, not merged  
+Current PR head: `20646548dcd5c1d5efff332e1eb4aa489967ff15`  
+Main: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged)
 
-## Recovery
+## Exact-SHA validation
 
-- `PROJECT_MEMORY/START_HERE.md` is on `work/audio-go-integration`, not `main`.
-- On next recovery, read START_HERE first, then this file, CURRENT_STATUS, REQUIREMENTS, TASK_TRACKER, DECISIONS, CHANGELOG, TEST_RESULTS, BLOCKERS and recent SESSION_LOG.
-- Always re-query PR head / workflow runs; docs-only commits can advance head.
-- Local workstation uncommitted state is not visible through GitHub tools; do not claim clean.
+- CI Validation `47748041504`: SUCCESS on `20646548dcd5c1d5efff332e1eb4aa489967ff15`.
+- Test Builds `47748041421`: SUCCESS on the same SHA.
+- Windows backend tests include the packed signed PCM24 regression: `should_decode_packed_signed_pcm24_with_sign_extension` passed in CI run `47737795347` on ancestor `a763370073d1527d6ab84fb7e74fa4eafb5f1208`; Windows test log: 473 passed in the main test group, with additional groups also green.
+- Latest build artifacts: Windows x64 test package `16029106222`; Windows MSI install-test package `16028274704`; Android Universal debug APK `16029187538`; Android ARM64 debug APK `16029607310`; Opus benchmark `16029425356`.
+- Latest build jobs: Windows MSI build/install/launch/uninstall PASS; Android Universal + ARM64 debug APK builds PASS; Android x86_64 emulator install/launch/uninstall PASS.
+- Earlier build run `47737795343` failed at Android emulator startup/debug action. That failure was addressed by subsequent commits; do not report the old run as current state.
 
-## First-release scope
+## Work completed since morning checkpoint
 
-**15 tasks:** #1–#7, #18–#20, #22–#26. Mic #8–#17 and #21 deferred and excluded from progress and acceptance. No USB/ADB/wired fallback. Windows + Android only.
+Morning PR head: `480d02cd2b398f19d3accb49905eda08c39d6295`. GitHub compare reports 13 commits ahead and 14 files changed.
 
-## What was actually fixed in this session
+- Windows packed 24-bit PCM decoding now sign-extends the 24-bit signed sample before normalization; regression test added.
+- Android reconnect after link loss no longer trusts the persisted old PC IP. It removes the stale discovered entry and waits for fresh discovery using the stable PC device ID.
+- Manual IP pairing now probes and persists the real PC device ID, enabling later rediscovery after DHCP changes.
+- Windows mDNS advertises automatically refreshed live interface addresses and prefers usable private IPv4 addresses.
+- Added tests for DHCP address changes and dynamic mDNS addresses.
+- Android emulator test now waits for app startup before its debug foreground-service action; current emulator gate passes.
+- Added KVM detection / fallback support for hosted emulator runs.
 
-- `99e38adc`: removed PhoneMicrophone from AppShell; stubbed mic Tauri commands as deferred; disabled Windows reverse-mic listener startup/module; removed Android recording and microphone FGS permissions/type.
-- `62296432`: fixed Rustfmt differences identified by the initial CI attempt.
-- `ad5b2e6`: corrected Windows test package README (PC→Android playback only; mic deferred).
-- `cd8da28`: Android Wi-Fi lock strategy: API 29–33 acquires LOW_LATENCY + HIGH_PERF; API 34+ LOW_LATENCY only because HIGH_PERF aliases to it.
-- UI remains latency estimate, recent-history sparkline and expandable breakdown. No custom mute/playback state light, flashing indicator or status notification added.
+## Automatic discovery status
 
-The mic prototype source is dormant, not exposed or activated in this first-release build.
+- App startup automatically starts discovery.
+- Discovery uses mDNS plus UDP presence/subnet probing; Android subnet probes run every 5 seconds while not streaming.
+- When auto-reconnect is enabled, the app reconnects to its previously saved/paired PC when a fresh presence event for that stable device ID arrives.
+- DHCP address refresh is implemented on the PC mDNS publisher; reconnect uses the newly discovered address, not the stale saved address.
+- Network identity changes, Wi-Fi loss/recovery and rediscovery have automated coverage.
+- **Not implemented:** selecting the lowest-latency usable PC among multiple discovered/paired servers. Current automatic reconnect targets the last saved PC only.
+- First-time pairing with an unknown PC still requires explicit six-digit confirmation; do not bypass authentication.
 
-## Exact-SHA validation and artifacts
+## First-release scope and remaining gates
 
-- CI Validation run `47545465366`: **SUCCESS**, exact PR head `1c8c0c0`.
-- Test Builds run `47545459429`: **SUCCESS**, exact same PR head.
-- Windows x64 artifact `15943247497` — ZIP 5,405,260 bytes; contains EXE + README.
-- Android arm64 artifact `15943815112` — ZIP 72,134,452 bytes; APK inside 305,745,443 bytes (~292 MiB).
-- Opus benchmark artifact `15943477033` — 910 bytes.
-- APK package ID `com.apir.gemacast`, version 0.6.0 / code 6000, ABI arm64-v8a, minSdk 26, targetSdk/compileSdk 36. Compiled manifest inspected: no RECORD_AUDIO / FOREGROUND_SERVICE_MICROPHONE; playback FGS mediaPlayback only.
-- APK's Rust native .so is ~278 MiB due debug symbols intentionally retained; do not treat as production package size or final latency benchmark.
-- No public Release. Windows package is portable x64 EXE, not MSI. APK is debug/test, not a signed release. Release APK signing requires a project keystore; none was provided.
-- No physical Windows/Android/Xiaomi 13 Ultra acceptance has been performed.
-
-## Xiaomi 13 Ultra / HyperOS 3
-
-- Snapdragon 8 Gen 2 64-bit CPU matches arm64-v8a. This confirms ABI fit only, not handset acceptance.
-- Test screen-on and screen-off separately, record exact HyperOS build/API level, AP band, reconnect delay and audible gap.
-- LOW_LATENCY Wi-Fi lock is not a screen-off guarantee. API 29–33 additionally request HIGH_PERF; Android 14+ maps HIGH_PERF to LOW_LATENCY.
-- If screen-off playback/network interruptions occur, inspect Audio-Go battery policy and consider "No restrictions" only when test behaviour requires it; HyperOS menu labels can vary.
-- Standard Android mediaPlayback foreground notification is an OS media control while playing, not a custom app status prompt.
-
-## Open specification gap
-
-The persisted first-release scope only identifies latency visualization (main estimate, sparkline/history, expandable component breakdown). No audio-reactive spectrum/equalizer/"sound-flashing" behaviour is specified or present in this validated build. Do not add a mute/playback status flash as a substitute: that is expressly prohibited. If audio-reactive visualization is intended, define it as a separate product requirement after this playback validation.
+- First release is exactly 15 tasks: #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are deferred.
+- Source and automated CI are substantially complete, but #18 remains on the 10 ms production contract pending full-path evidence; #24 API 37+ same-configuration AAudio routing callback remains parked.
+- No physical Windows/Android acceptance is recorded (0/15). Xiaomi 13 Ultra / HyperOS 3 is not tested.
+- No public Release or `v1.0.0` tag exists. GitHub Releases and tag lookups returned empty.
+- Production Android signing keystore availability is unconfirmed; pinned GPG signing and updater generation have not been run for a successful formal Release.
+- Local checkout / uncommitted state is unknown through GitHub tools.
 
 ## Next actions
 
-1. Coordinate one physical Windows + Android acceptance pass using `docs/FIRST_RELEASE_ACCEPTANCE.md`; include Xiaomi 13 Ultra / HyperOS 3.
-2. Record PASS / FAIL / NOT TESTED per task group, source SHA, app/OS build and test observations.
-3. To create a production APK, configure signing keystore, run optimized release build, inspect APK size/permissions/manifest and test on device.
-4. Keep PR #2 Draft until all 15 groups pass physical acceptance. Do not publish stable release before that.
-
-Never infer device acceptance from source review, CI success or artifact existence.
+1. Implement and test latency-based choice among eligible already-paired servers; preserve six-digit confirmation for new PCs.
+2. Add regression tests for multiple servers, stale/unavailable preferred PC, and fallback to the next usable paired server.
+3. Continue formal release preparation only after exact-head checks; verify Android keystore and GPG signing prerequisites.
+4. Run one coordinated physical Windows + Android acceptance for all 15 tasks, including Wi-Fi/hotspot transitions, DHCP, speaker/Bluetooth routing, screen-off/Doze and audible latency.
