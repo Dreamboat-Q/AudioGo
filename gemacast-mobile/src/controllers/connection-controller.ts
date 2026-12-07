@@ -93,7 +93,8 @@ export class ConnectionController {
       return;
     }
 
-    if (this.autoReconnectInProgress || Date.now() < this.autoReconnectNextAttemptAt) return;
+    if (this.autoReconnectInProgress) return;
+    if (Date.now() < this.autoReconnectNextAttemptAt) return;
     if (this.autoReconnectTimer !== null) return;
 
     this.autoReconnectTimer = setTimeout(() => {
@@ -169,15 +170,14 @@ export class ConnectionController {
         }),
       );
 
-      const ranked = measured
-        .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
-        .sort(
-          (a, b) =>
-            a.rttMs - b.rttMs ||
-            Number(b.streamer.deviceId === previousId) -
-              Number(a.streamer.deviceId === previousId) ||
-            a.streamer.deviceId.localeCompare(b.streamer.deviceId),
-        );
+      const validCandidates = measured.filter((candidate) => candidate !== null);
+      const ranked = validCandidates.sort((a, b) => {
+        const latencyDifference = a.rttMs - b.rttMs;
+        if (latencyDifference !== 0) return latencyDifference;
+        if (a.streamer.deviceId === previousId) return -1;
+        if (b.streamer.deviceId === previousId) return 1;
+        return a.streamer.deviceId.localeCompare(b.streamer.deviceId);
+      });
 
       // A candidate can disappear between probe and connect. Try the next
       // measured server silently instead of surfacing a transient error popup.
@@ -196,12 +196,10 @@ export class ConnectionController {
       }
     } finally {
       this.autoReconnectInProgress = false;
-      if (
+      const shouldBackoff =
         generation === this.autoReconnectGeneration &&
-        store.getState().status !== Status.Connected
-      ) {
-        this.autoReconnectNextAttemptAt = Date.now() + 3000;
-      }
+        store.getState().status !== Status.Connected;
+      if (shouldBackoff) this.autoReconnectNextAttemptAt = Date.now() + 3000;
     }
   }
 
