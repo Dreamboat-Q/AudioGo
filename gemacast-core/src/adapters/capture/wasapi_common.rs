@@ -267,14 +267,22 @@ pub unsafe fn decode_samples_to_f32(
 
                 if bytes_per_chunk == 3 {
                     if offset + 2 < raw_bytes.len() {
-                        let bytes = [
-                            0,
+                        // Packed 24-bit PCM is little-endian signed two's complement.
+                        // Sign-extend bit 23 before normalizing by the 24-bit full scale;
+                        // zero-extending here turns negative samples positive and shrinks
+                        // their amplitude by 256x.
+                        let raw = u32::from_le_bytes([
                             raw_bytes[offset],
                             raw_bytes[offset + 1],
                             raw_bytes[offset + 2],
-                        ];
-                        let val = i32::from_le_bytes(bytes);
-                        output.push(val as f32 / 2147483648.0);
+                            0,
+                        ]);
+                        let signed = if raw & 0x0080_0000 != 0 {
+                            (raw | 0xFF00_0000) as i32
+                        } else {
+                            raw as i32
+                        };
+                        output.push(signed as f32 / 8_388_608.0);
                     } else {
                         output.push(0.0);
                     }
@@ -997,6 +1005,35 @@ mod tests {
             }
 
             assert_eq!(output, vec![-1.0, 0.0, 127.0 / 128.0, -0.5]);
+            assert!(counters.all_clear());
+        }
+
+        #[test]
+        fn should_decode_packed_signed_pcm24_with_sign_extension() {
+            // Packed 24-bit PCM uses three little-endian bytes per sample.
+            // Cover the negative full-scale value, digital zero, positive full
+            // scale and -1 LSB so both sign extension and normalization are pinned.
+            let samples = [
+                0x00_u8, 0x00, 0x80, // -8_388_608 => -1.0
+                0x00, 0x00, 0x00, // 0 => 0.0
+                0xFF, 0xFF, 0x7F, // 8_388_607 => just below +1.0
+                0xFF, 0xFF, 0xFF, // -1 => -1 LSB
+            ];
+            let mut format = float_format(2);
+            format.bits_per_sample = 24;
+            format.block_align = 6;
+            format.is_float = false;
+            let mut output = Vec::new();
+            let counters = CaptureCounters::default();
+
+            unsafe {
+                decode_samples_to_f32(samples.as_ptr(), &format, 2, &mut output, &counters);
+            }
+
+            assert_eq!(output[0], -1.0);
+            assert_eq!(output[1], 0.0);
+            assert_eq!(output[2], 8_388_607.0_f32 / 8_388_608.0_f32);
+            assert_eq!(output[3], -1.0_f32 / 8_388_608.0_f32);
             assert!(counters.all_clear());
         }
 
