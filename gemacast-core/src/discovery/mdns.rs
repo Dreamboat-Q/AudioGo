@@ -5,6 +5,31 @@ use crate::control::messages::ControlMessage;
 use crate::domain::error::GemaCastError;
 use crate::domain::types::{DeviceId, TransportType};
 
+fn build_service_info(
+    device_id: &DeviceId,
+    device_name: String,
+    port: u16,
+) -> Result<ServiceInfo, mdns_sd::Error> {
+    let service_type = "_gemacast._tcp.local.";
+    let instance_name = device_id.0.clone();
+    let hostname = format!("{}.local.", instance_name);
+
+    let mut properties = HashMap::new();
+    properties.insert("device_id".to_string(), device_id.0.clone());
+    properties.insert("device_name".to_string(), device_name);
+
+    // Preserve the current address configuration here. The regression test
+    // below requires this helper to move to mdns-sd's dynamic-address mode.
+    ServiceInfo::new(
+        service_type,
+        &instance_name,
+        &hostname,
+        "0.0.0.0",
+        port,
+        Some(properties),
+    )
+}
+
 pub struct MdnsBroadcaster {
     _daemon: ServiceDaemon,
 }
@@ -15,33 +40,8 @@ impl MdnsBroadcaster {
             GemaCastError::Network(crate::domain::error::NetworkError::MdnsRegisterFailed(e))
         })?;
 
-        let service_type = "_gemacast._tcp.local.";
-        // The instance name is the device_id.
-        let instance_name = device_id.0.clone();
-
-        // Must be unique per device. We'll use device_id.local.
-        let hostname = format!("{}.local.", instance_name);
-
-        let mut properties = HashMap::new();
-        properties.insert("device_id".to_string(), device_id.0.clone());
-        properties.insert("device_name".to_string(), device_name);
-
-        // We use 0.0.0.0 so that mdns-sd binds to all local interfaces automatically.
-        let my_ip = "0.0.0.0";
-
-        let service_info = ServiceInfo::new(
-            service_type,
-            &instance_name,
-            &hostname,
-            my_ip,
-            port,
-            Some(properties),
-        )
-        .map_err(|_| {
-            // ServiceInfo::new only fails if the service type or instance name is invalid.
-            GemaCastError::Network(crate::domain::error::NetworkError::MdnsRegisterFailed(
-                mdns_sd::Error::Again,
-            )) // fallback map
+        let service_info = build_service_info(&device_id, device_name, port).map_err(|e| {
+            GemaCastError::Network(crate::domain::error::NetworkError::MdnsRegisterFailed(e))
         })?;
 
         daemon.register(service_info).map_err(|e| {
@@ -126,5 +126,24 @@ impl MdnsListener {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mdns_service_info_tracks_dynamic_interface_addresses() {
+        let info = build_service_info(
+            &DeviceId("pc-stable-id".to_string()),
+            "Desk PC".to_string(),
+            23555,
+        )
+        .expect("valid mDNS service info");
+
+        assert!(info.is_addr_auto());
+        assert!(info.get_addresses().is_empty());
+        assert_eq!(info.get_port(), 23555);
     }
 }
