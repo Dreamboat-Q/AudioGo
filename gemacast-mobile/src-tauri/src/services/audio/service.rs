@@ -596,9 +596,7 @@ impl AudioService {
     ) -> Result<gemacast_core::control::types::PresenceResponse, String> {
         #[cfg(target_os = "android")]
         if !NetworkInterfaces::is_wifi_lan_address(ip) {
-            return Err(format!(
-                "Target {ip} is not on the active Wi-Fi/LAN subnet"
-            ));
+            return Err(format!("Target {ip} is not on the active Wi-Fi/LAN subnet"));
         }
         let client = self
             .client_factory

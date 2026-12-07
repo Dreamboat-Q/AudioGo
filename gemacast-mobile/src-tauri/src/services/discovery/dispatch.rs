@@ -1,7 +1,7 @@
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use std::net::IpAddr;
 
 use crate::traits::FrontendNotifier;
 use gemacast_core::domain::types::{DeviceId, DiscoveredDevice, TransportType};
@@ -121,8 +121,7 @@ mod tests {
 
     fn make_ctx() -> (DispatchContext, Arc<MockFrontendNotifier>) {
         let notifier = Arc::new(MockFrontendNotifier::new());
-        let wifi_network =
-            netdev::ipnet::Ipv4Net::new("10.99.99.1".parse().unwrap(), 24).unwrap();
+        let wifi_network = netdev::ipnet::Ipv4Net::new("10.99.99.1".parse().unwrap(), 24).unwrap();
         let ctx = DispatchContext::with_wifi_networks(notifier.clone(), vec![wifi_network]);
         (ctx, notifier)
     }

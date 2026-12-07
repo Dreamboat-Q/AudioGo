@@ -238,7 +238,11 @@ mod wifi_network_tests {
         let hotspot_peer: Ipv4Addr = "192.168.43.20".parse().unwrap();
         let rndis_peer: Ipv4Addr = "192.168.42.2".parse().unwrap();
         assert!(networks.iter().any(|network| network.contains(&wifi_peer)));
-        assert!(networks.iter().any(|network| network.contains(&hotspot_peer)));
+        assert!(
+            networks
+                .iter()
+                .any(|network| network.contains(&hotspot_peer))
+        );
         assert!(!networks.iter().any(|network| network.contains(&rndis_peer)));
     }
 }
