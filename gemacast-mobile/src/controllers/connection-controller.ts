@@ -491,6 +491,7 @@ export class ConnectionController {
     }
 
     console.info(`Link recovered (PC still had us registered: ${deviceRegistered})`);
+    this.autoReconnectNextAttemptAt = 0;
     this.scheduleAutoReconnect(0);
   }
 

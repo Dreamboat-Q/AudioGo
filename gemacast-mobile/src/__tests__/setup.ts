@@ -45,9 +45,11 @@ afterEach(() => {
 });
 
 export let invokeCalls: Array<{ cmd: string; args?: unknown }> = [];
-let currentHandlers: Record<string, unknown | (() => unknown)> = {};
+let currentHandlers: Record<string, unknown | ((args?: unknown) => unknown)> = {};
 
-export function setupInvokeMock(handlers: Record<string, unknown | (() => unknown)> = {}) {
+export function setupInvokeMock(
+  handlers: Record<string, unknown | ((args?: unknown) => unknown)> = {},
+) {
   invokeCalls = [];
   currentHandlers = handlers;
 }
