@@ -525,7 +525,7 @@ describe('handleLinkRecovered', () => {
       lastConnectedStreamer: saved,
       discoveredStreamers: [],
       status: Status.Listening,
-      isSuspended: true,
+      isSuspended: false,
     });
 
     await handleLinkRecovered(true);
