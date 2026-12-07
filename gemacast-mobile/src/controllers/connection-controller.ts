@@ -97,10 +97,13 @@ export class ConnectionController {
     if (Date.now() < this.autoReconnectNextAttemptAt) return;
     if (this.autoReconnectTimer !== null) return;
 
-    this.autoReconnectTimer = setTimeout(() => {
-      this.autoReconnectTimer = null;
-      void this.reconnectToBestPairedStreamer();
-    }, Math.max(0, delayMs));
+    this.autoReconnectTimer = setTimeout(
+      () => {
+        this.autoReconnectTimer = null;
+        void this.reconnectToBestPairedStreamer();
+      },
+      Math.max(0, delayMs),
+    );
   }
 
   async reconnectToBestPairedStreamer(): Promise<void> {
@@ -197,8 +200,7 @@ export class ConnectionController {
     } finally {
       this.autoReconnectInProgress = false;
       const shouldBackoff =
-        generation === this.autoReconnectGeneration &&
-        store.getState().status !== Status.Connected;
+        generation === this.autoReconnectGeneration && store.getState().status !== Status.Connected;
       if (shouldBackoff) this.autoReconnectNextAttemptAt = Date.now() + 3000;
     }
   }
