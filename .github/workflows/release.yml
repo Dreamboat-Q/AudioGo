@@ -16,7 +16,6 @@
 name: Release
 permissions:
   contents: write
-  pull-requests: write
 
 # This task will run whenever you push a git tag that looks like a version
 # like "1.0.0", "v0.1.0-prerelease.1", "my-app/0.1.0", "releases/v1.0.0", etc.
@@ -30,6 +29,11 @@ on:
         description: "Semantic release tag to build (for example v1.0.0)"
         required: true
         type: string
+      tag_created:
+        description: "Set only by the tag workflow when it created this tag"
+        required: false
+        type: boolean
+        default: false
 
 # Initialize the placeholder here so IDE knows it exists
 # Value will filled later
@@ -51,6 +55,7 @@ jobs:
       val: ${{ steps.plan.outputs.manifest }}
       tag: ${{ steps.resolve_tag.outputs.tag }}
       tag_flag: ${{ steps.resolve_tag.outputs.tag_flag }}
+      tag_created: ${{ steps.resolve_tag.outputs.tag_created }}
       publishing: ${{ steps.resolve_tag.outputs.publishing }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,8 +71,10 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="${{ inputs.tag }}"
+            tag_created="${{ inputs.tag_created }}"
           else
             tag="$GITHUB_REF_NAME"
+            tag_created="false"
           fi
           if [[ ! "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ ]]; then
             echo "::error::Invalid semantic release tag: $tag"
@@ -75,6 +82,7 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "tag_flag=--tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "tag_created=$tag_created" >> "$GITHUB_OUTPUT"
           # Default to fail-closed. Only enable the release pipeline after the
           # API confirms that this tag has no Release or has a private Draft.
           publishing=false
@@ -247,6 +255,7 @@ jobs:
     environment: Production
     outputs:
       val: ${{ steps.host.outputs.manifest }}
+      draft_created: ${{ steps.stage.outputs.draft_created }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -265,6 +274,7 @@ jobs:
           path: target/distrib/
           merge-multiple: true
       - name: Create or restore private Draft Release before asset hosting
+        id: stage
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -275,16 +285,19 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' "$RELEASE_BODY" > "$RUNNER_TEMP/notes.txt"
+          draft_created=false
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --draft=true --title "$RELEASE_TITLE" --notes-file "$RUNNER_TEMP/notes.txt"
           else
             gh release create "$TAG" --draft $PRERELEASE_FLAG --target "$GITHUB_SHA" --verify-tag --title "$RELEASE_TITLE" --notes-file "$RUNNER_TEMP/notes.txt"
+            draft_created=true
           fi
           is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
           if [[ "$is_draft" != "true" ]]; then
             echo "::error::Refusing to upload assets because $TAG is not a Draft Release."
             exit 1
           fi
+          echo "draft_created=$draft_created" >> "$GITHUB_OUTPUT"
           echo "PASS: $TAG exists as a Draft; public publishing is deferred until all installer/signing/updater gates pass."
 
       - id: host
@@ -842,25 +855,21 @@ jobs:
       - announce
     if: >-
       always() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.publishing == 'true' &&
+      needs.host.result == 'success' &&
+      needs.host.outputs.draft_created == 'true' &&
       (
-        (needs.plan.result == 'failure' || needs.plan.result == 'cancelled') ||
-        (
-          needs.plan.result == 'success' &&
-          needs.plan.outputs.publishing == 'true' &&
-          (
-            needs.build-local-artifacts.result == 'failure' || needs.build-local-artifacts.result == 'cancelled' ||
-            needs.build-global-artifacts.result == 'failure' || needs.build-global-artifacts.result == 'cancelled' ||
-            needs.host.result == 'failure' || needs.host.result == 'cancelled' ||
-            needs.build-msi.result == 'failure' || needs.build-msi.result == 'cancelled' ||
-            needs.build-android.result == 'failure' || needs.build-android.result == 'cancelled' ||
-            needs.test-msi.result == 'failure' || needs.test-msi.result == 'cancelled' ||
-            needs.test-android-apk.result == 'failure' || needs.test-android-apk.result == 'cancelled' ||
-            needs.installer-tests-gate.result == 'failure' || needs.installer-tests-gate.result == 'cancelled' ||
-            needs.sign-release.result == 'failure' || needs.sign-release.result == 'cancelled' ||
-            needs.generate-updater.result == 'failure' || needs.generate-updater.result == 'cancelled' ||
-            needs.announce.result == 'failure' || needs.announce.result == 'cancelled'
-          )
-        )
+        needs.build-local-artifacts.result == 'failure' || needs.build-local-artifacts.result == 'cancelled' ||
+        needs.build-global-artifacts.result == 'failure' || needs.build-global-artifacts.result == 'cancelled' ||
+        needs.build-msi.result == 'failure' || needs.build-msi.result == 'cancelled' ||
+        needs.build-android.result == 'failure' || needs.build-android.result == 'cancelled' ||
+        needs.test-msi.result == 'failure' || needs.test-msi.result == 'cancelled' ||
+        needs.test-android-apk.result == 'failure' || needs.test-android-apk.result == 'cancelled' ||
+        needs.installer-tests-gate.result == 'failure' || needs.installer-tests-gate.result == 'cancelled' ||
+        needs.sign-release.result == 'failure' || needs.sign-release.result == 'cancelled' ||
+        needs.generate-updater.result == 'failure' || needs.generate-updater.result == 'cancelled' ||
+        needs.announce.result == 'failure' || needs.announce.result == 'cancelled'
       )
     runs-on: ubuntu-24.04
     environment: Production
@@ -876,4 +885,5 @@ jobs:
       - name: Rollback release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_CREATED: ${{ needs.plan.outputs.tag_created }}
         run: bash .github/scripts/rollback-release.sh

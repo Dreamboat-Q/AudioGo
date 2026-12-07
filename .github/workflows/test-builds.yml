@@ -100,14 +100,6 @@ jobs:
       - name: Install frontend dependencies
         working-directory: gemacast-mobile
         run: bun install --frozen-lockfile
-      - name: Emit exact Prettier output for the auto-reconnect controller (temporary repair aid)
-        working-directory: ./gemacast-mobile
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf 'PRETTIER_SOURCE_BASE64='
-          bunx prettier src/controllers/connection-controller.ts | base64 -w0
-          printf '\\n'
       - name: Resolve pinned Rust version
         id: rust
         shell: bash

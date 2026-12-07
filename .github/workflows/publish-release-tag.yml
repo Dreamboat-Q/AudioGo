@@ -84,6 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${VERSION}"
+          tag_created=false
           if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
             remote_commit="$(git ls-remote origin "refs/tags/${tag}^{}" | awk '{print $1}')"
             if [ "$remote_commit" != "$GITHUB_SHA" ]; then
@@ -97,9 +98,10 @@ jobs:
             git tag -a "${tag}" "${GITHUB_SHA}" -m "Audio-Go ${VERSION}"
             git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
             git push origin "refs/tags/${tag}"
+            tag_created=true
             echo "Pushed annotated tag ${tag}."
           fi
 
           # GITHUB_TOKEN pushes do not start a second workflow; dispatch it explicitly.
-          gh workflow run release.yml --ref main -f tag="${tag}"
+          gh workflow run release.yml --ref main -f tag="${tag}" -f tag_created="${tag_created}"
           echo "Dispatched signed builds, Windows MSI and Android emulator installer tests for ${tag}."

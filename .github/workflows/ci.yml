@@ -54,15 +54,6 @@ jobs:
       - name: Install Dependencies
         working-directory: ./gemacast-mobile
         run: bun install --frozen-lockfile
-      - name: Format the pending reconnect tests and expose exact source (temporary repair aid)
-        working-directory: ./gemacast-mobile
-        shell: bash
-        run: |
-          set -euo pipefail
-          bunx prettier --write src/controllers/connection-controller.test.ts
-          printf 'PRETTIER_TEST_BASE64='
-          base64 -w0 src/controllers/connection-controller.test.ts
-          echo
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
@@ -161,6 +152,14 @@ jobs:
           cargo test -p gemacast-core output_volume -- --nocapture
           cargo test -p gemacast-pc volume_watcher -- --nocapture
 
+  release-rollback-safety:
+    name: Release Rollback Safety
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test rollback ownership and non-destructive behavior
+        run: bash .github/scripts/test-rollback-release.sh
+
   ci:
     name: CI
     if: always()
@@ -168,6 +167,7 @@ jobs:
       - audit
       - frontend
       - backend
+      - release-rollback-safety
     runs-on: ubuntu-22.04
     steps:
       - name: Require all CI jobs to pass
@@ -176,6 +176,7 @@ jobs:
           AUDIT_RESULT: ${{ needs.audit.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
+          ROLLBACK_RESULT: ${{ needs.release-rollback-safety.result }}
         run: |
           if [ "$RELEASE_BOT_PR" = true ]; then
             echo "Release bot PR: validation jobs intentionally skipped."
@@ -184,6 +185,7 @@ jobs:
           test "$AUDIT_RESULT" = success
           test "$FRONTEND_RESULT" = success
           test "$BACKEND_RESULT" = success
+          test "$ROLLBACK_RESULT" = success
 
   website-checks:
     name: Website Checks (Vue / Vite)
