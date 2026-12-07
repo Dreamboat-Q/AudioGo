@@ -330,7 +330,7 @@ export class ConnectionController {
     if (state.status === Status.Connected || state.status === Status.Connecting) return;
 
     const lastStreamer = state.lastConnectedStreamer;
-    if (!lastStreamer || !state.settings.autoReconnect) return;
+    if (!lastStreamer || !state.settings.autoReconnect || state.isSuspended) return;
 
     // Never reconnect with the persisted IP: DHCP may have changed it while
     // the link was down. linkLost removes the old entry, so this match can only

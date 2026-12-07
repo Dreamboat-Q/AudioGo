@@ -566,6 +566,20 @@ describe('handleLinkRecovered', () => {
     expect(invokeCalls.find((c) => c.cmd === 'connect_to_streamer')).toBeUndefined();
   });
 
+  it('does not override an intentional suspended session', async () => {
+    const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
+    useAppStore.getState().patch({
+      lastConnectedStreamer: streamer,
+      discoveredStreamers: [streamer],
+      status: Status.Listening,
+      isSuspended: true,
+    });
+
+    await handleLinkRecovered(true);
+
+    expect(invokeCalls.find((c) => c.cmd === 'connect_to_streamer')).toBeUndefined();
+  });
+
   it('does not reconnect on top of a session the user already restored', async () => {
     useAppStore.getState().patch({
       lastConnectedStreamer: makeDiscoveredStreamer(),
