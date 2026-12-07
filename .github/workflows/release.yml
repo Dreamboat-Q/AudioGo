@@ -292,12 +292,12 @@ jobs:
             gh release create "$TAG" --draft $PRERELEASE_FLAG --target "$GITHUB_SHA" --verify-tag --title "$RELEASE_TITLE" --notes-file "$RUNNER_TEMP/notes.txt"
             draft_created=true
           fi
+          echo "draft_created=$draft_created" >> "$GITHUB_OUTPUT"
           is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
           if [[ "$is_draft" != "true" ]]; then
             echo "::error::Refusing to upload assets because $TAG is not a Draft Release."
             exit 1
           fi
-          echo "draft_created=$draft_created" >> "$GITHUB_OUTPUT"
           echo "PASS: $TAG exists as a Draft; public publishing is deferred until all installer/signing/updater gates pass."
 
       - id: host

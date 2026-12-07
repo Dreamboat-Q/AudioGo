@@ -36,7 +36,8 @@ macOS, Linux, iOS and other platforms are not delivery targets.
 - Use Opus or uncompressed PCM, with a 48 kHz stereo audio pipeline and a 10 ms production frame contract.
 - Adaptive jitter buffering, packet-loss concealment, reconnect recovery, volume matching and independent phone gain controls.
 - Six-digit initial pairing and authenticated TLS control traffic.
-- Manual IP entry is only an alternate way to discover a peer on the same Wi-Fi / LAN.
+- Automatic mDNS + UDP LAN discovery and silent reconnection to previously paired PCs; among multiple reachable paired PCs, the client chooses the lowest measured control-probe RTT and falls back if a server disappears.
+- Manual IP entry is only an alternate way to discover a peer on the same Wi-Fi / LAN; it is not required for normal startup or DHCP changes.
 
 #### Connection requirements
 

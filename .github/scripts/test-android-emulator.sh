@@ -76,6 +76,7 @@ adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 echo "PASS: app Activity launched"
 sleep 10
+assert_lock_log "ACTIVITY phase=onResume held=true"
 
 # This DEBUG-only action starts the app-owned non-exported playback service from
 # the application UID. Production builds do not contain an active test hook.
@@ -104,7 +105,7 @@ assert_lock_log "SERVICE phase=PAUSED held=true"
 adb shell input keyevent 223 # KEYCODE_SLEEP
 sleep 5
 assert_foreground_service "screen-off paused session"
-assert_lock_log "ACTIVITY phase=onPause serviceHeld=true bound=true"
+assert_lock_log "ACTIVITY phase=onPause held=false serviceHeld=true bound=true"
 
 # Wake, then use the same app-owned path to stop the session and release the lock.
 adb shell input keyevent 224 # KEYCODE_WAKEUP
