@@ -107,7 +107,12 @@ export const tauriBridge = {
     invoke('change_audio_bitrate', args),
 
   probeStreamer: (args: { ip: string; deviceId: string }) =>
-    invoke<{ deviceId: string; streamerName: string; isOffline: boolean }>('probe_streamer', args),
+    invoke<{
+      deviceId: string;
+      streamerName: string;
+      isOffline: boolean;
+      deviceRegistered?: boolean | null;
+    }>('probe_streamer', args),
 
   startLinkRecovery: (args: { ip: string; deviceId: string }) =>
     invoke('start_link_recovery', args),

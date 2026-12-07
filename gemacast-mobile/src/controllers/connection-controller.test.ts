@@ -314,6 +314,13 @@ describe('reconnectOnAppOpen', () => {
       notify_streaming_stopped: undefined,
       get_audio_sources: [[], { supportsProcessCapture: false }],
       get_process_list: [],
+      get_paired_pc_ids: ['pc-1'],
+      probe_streamer: {
+        deviceId: 'pc-1',
+        streamerName: 'Desktop PC',
+        isOffline: false,
+        deviceRegistered: true,
+      },
     });
   }
 
@@ -391,7 +398,9 @@ describe('manual connection identity persistence', () => {
         deviceId: 'pc-stable-id',
         streamerName: 'Desk PC',
         isOffline: false,
+        deviceRegistered: true,
       },
+      get_paired_pc_ids: ['pc-stable-id'],
       get_connection_status: true,
       connect_to_streamer: undefined,
       disconnect_from_streamer: undefined,
@@ -401,6 +410,7 @@ describe('manual connection identity persistence', () => {
       get_process_list: [],
       establish_websocket: undefined,
       apply_playback_settings: undefined,
+      get_paired_pc_ids: [],
     });
 
     expect(await manualConnectionController.connect('192.168.0.31')).toBe(true);
@@ -674,5 +684,109 @@ describe('changeAudioSource', () => {
     });
     const result = await changeAudioSource({ type: 'desktop' });
     expect(result.ok).toBe(false);
+  });
+});
+
+
+describe('automatic paired-server selection', () => {
+  const slow = makeDiscoveredStreamer({
+    deviceId: 'pc-slow',
+    addr: '192.168.1.10:23556',
+  });
+  const fast = makeDiscoveredStreamer({
+    deviceId: 'pc-fast',
+    addr: '192.168.1.20:23556',
+  });
+  const unpaired = makeDiscoveredStreamer({
+    deviceId: 'pc-unpaired',
+    addr: '192.168.1.30:23556',
+  });
+
+  function prepareCandidates() {
+    useAppStore.getState().patch({
+      status: Status.Listening,
+      lastConnectedStreamer: slow,
+      discoveredStreamers: [slow, fast, unpaired],
+      isSuspended: false,
+    });
+  }
+
+  it('selects the lowest measured probe RTT among paired PCs only', async () => {
+    prepareCandidates();
+    setupInvokeMock({
+      get_paired_pc_ids: ['pc-slow', 'pc-fast'],
+      probe_streamer: async (args) => {
+        const ip = (args as { ip: string }).ip;
+        await new Promise((resolve) => setTimeout(resolve, ip.endsWith('.10') ? 30 : 5));
+        return {
+          deviceId: ip.endsWith('.10') ? 'pc-slow' : 'pc-fast',
+          streamerName: ip.endsWith('.10') ? 'Slow PC' : 'Fast PC',
+          isOffline: false,
+          deviceRegistered: true,
+        };
+      },
+      connect_to_streamer: undefined,
+      apply_playback_settings: undefined,
+      establish_websocket: undefined,
+      get_audio_sources: [[], { supportsProcessCapture: false }],
+      get_process_list: [],
+    });
+
+    await connectionController.reconnectToBestPairedStreamer();
+
+    const connectCall = invokeCalls.find((call) => call.cmd === 'connect_to_streamer');
+    expect(connectCall).toBeTruthy();
+    expect((connectCall!.args as Record<string, unknown>).ip).toBe('192.168.1.20');
+    expect(invokeCalls.filter((call) => call.cmd === 'probe_streamer')).toHaveLength(2);
+    expect(useAppStore.getState().connectedStreamer?.deviceId).toBe('pc-fast');
+  });
+
+  it('falls back to the next measured paired PC when the fastest server disappears', async () => {
+    prepareCandidates();
+    let connectAttempts = 0;
+    setupInvokeMock({
+      get_paired_pc_ids: ['pc-slow', 'pc-fast'],
+      probe_streamer: async (args) => {
+        const ip = (args as { ip: string }).ip;
+        await new Promise((resolve) => setTimeout(resolve, ip.endsWith('.10') ? 20 : 1));
+        return {
+          deviceId: ip.endsWith('.10') ? 'pc-slow' : 'pc-fast',
+          streamerName: ip.endsWith('.10') ? 'Slow PC' : 'Fast PC',
+          isOffline: false,
+          deviceRegistered: true,
+        };
+      },
+      connect_to_streamer: async (args) => {
+        connectAttempts += 1;
+        if ((args as { ip: string }).ip === '192.168.1.20') {
+          throw new Error('server disappeared after probe');
+        }
+      },
+      apply_playback_settings: undefined,
+      establish_websocket: undefined,
+      get_audio_sources: [[], { supportsProcessCapture: false }],
+      get_process_list: [],
+    });
+
+    await connectionController.reconnectToBestPairedStreamer();
+
+    expect(connectAttempts).toBe(2);
+    expect(useAppStore.getState().connectedStreamer?.deviceId).toBe('pc-slow');
+  });
+
+  it('does not probe or connect to an unpaired discovered PC', async () => {
+    prepareCandidates();
+    setupInvokeMock({
+      get_paired_pc_ids: [],
+      probe_streamer: async () => {
+        throw new Error('must not probe unpaired devices');
+      },
+      connect_to_streamer: undefined,
+    });
+
+    await connectionController.reconnectToBestPairedStreamer();
+
+    expect(invokeCalls.some((call) => call.cmd === 'probe_streamer')).toBe(false);
+    expect(invokeCalls.some((call) => call.cmd === 'connect_to_streamer')).toBe(false);
   });
 });
