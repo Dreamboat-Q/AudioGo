@@ -74,8 +74,6 @@ export class ManualConnectionController {
       useAppStore.getState().patch({ isLoading: false });
       return false;
     }
-
-
   }
 }
 
