@@ -392,8 +392,15 @@ describe('manual connection identity persistence', () => {
         streamerName: 'Desk PC',
         isOffline: false,
       },
+      get_connection_status: true,
       connect_to_streamer: undefined,
+      disconnect_from_streamer: undefined,
+      kill_playback: undefined,
+      notify_streaming_stopped: undefined,
+      get_audio_sources: [[], { supportsProcessCapture: false }],
+      get_process_list: [],
       establish_websocket: undefined,
+      apply_playback_settings: undefined,
     });
 
     expect(await manualConnectionController.connect('192.168.0.31')).toBe(true);
@@ -421,7 +428,8 @@ describe('manual connection identity persistence', () => {
     await reconnectOnAppOpen();
 
     const call = invokeCalls.find((entry) => entry.cmd === 'connect_to_streamer');
-    expect((call?.args as Record<string, unknown>).ip).toBe('192.168.0.86');
+    expect(call).toBeTruthy();
+    expect((call!.args as Record<string, unknown>).ip).toBe('192.168.0.86');
   });
 });
 
