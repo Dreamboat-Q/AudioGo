@@ -119,6 +119,7 @@ export class ConnectionController {
     this.autoReconnectInProgress = true;
     const generation = this.autoReconnectGeneration;
     const previousId = initial.lastConnectedStreamer?.deviceId ?? null;
+    let foundCandidates = false;
     try {
       // Restrict automatic selection to identities that the phone has already
       // paired. First-time pairing must continue to require explicit approval.
@@ -137,7 +138,8 @@ export class ConnectionController {
       const candidates = state.discoveredStreamers.filter(
         (streamer) => !streamer.isOffline && paired.has(streamer.deviceId),
       );
-      if (candidates.length === 0) return;
+      foundCandidates = candidates.length > 0;
+      if (!foundCandidates) return;
 
       // Probe candidates concurrently. The subsequent connect still enforces
       // the persisted PC certificate pin before a session can be established.
@@ -198,7 +200,9 @@ export class ConnectionController {
     } finally {
       this.autoReconnectInProgress = false;
       const shouldBackoff =
-        generation === this.autoReconnectGeneration && store.getState().status !== Status.Connected;
+        foundCandidates &&
+        generation === this.autoReconnectGeneration &&
+        store.getState().status !== Status.Connected;
       if (shouldBackoff) this.autoReconnectNextAttemptAt = Date.now() + 3000;
     }
   }
