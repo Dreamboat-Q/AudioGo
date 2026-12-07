@@ -1,5 +1,5 @@
 use gemacast_core::domain::types::DeviceId;
-use gemacast_core::network::Ports;
+use gemacast_core::network::{NetworkInterfaces, Ports};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::net::UdpSocket;
@@ -40,16 +40,18 @@ impl SubnetProbe {
         }
     }
 
-    /// Collects the /24 subnets for all non-loopback IPv4 interfaces.
+    /// Collects /24 subnets from Wi-Fi station and Android SoftAP interfaces only.
     fn collect_local_subnets() -> Vec<(u8, u8, u8)> {
         let mut subnets = Vec::new();
-        for iface in netdev::get_interfaces() {
-            for ip_net in iface.ipv4 {
-                let ip = ip_net.addr();
-                if !ip.is_loopback() {
-                    let o = ip.octets();
-                    subnets.push((o[0], o[1], o[2]));
-                }
+        for network in NetworkInterfaces::wifi_ipv4_networks() {
+            let ip = network.addr();
+            if ip.is_loopback() || ip.is_unspecified() {
+                continue;
+            }
+            let octets = ip.octets();
+            let subnet = (octets[0], octets[1], octets[2]);
+            if !subnets.contains(&subnet) {
+                subnets.push(subnet);
             }
         }
         subnets

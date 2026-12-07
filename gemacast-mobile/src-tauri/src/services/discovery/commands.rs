@@ -31,7 +31,7 @@ pub async fn start_listening_for_streamers(
 
     let (presence_message_tx, presence_message_rx) = tokio::sync::mpsc::channel(8);
 
-    let listener = gemacast_core::network::PresenceListener::new(presence_message_tx.clone())
+    let listener = gemacast_core::network::PresenceListener::new_wifi_only(presence_message_tx.clone())
         .await
         .map_err(|e| {
             let e_str = e.to_string();

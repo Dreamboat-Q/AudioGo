@@ -9,7 +9,7 @@ fn multicast_membership_delta(
 
 use crate::control::messages::ControlMessage;
 use crate::domain::error::{GemaCastError, NetworkError};
-use crate::network::Ports;
+use crate::network::{NetworkInterfaces, Ports};
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
@@ -24,11 +24,25 @@ const DISCOVERY_MULTICAST: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 124);
 pub struct PresenceListener {
     pub socket: Arc<UdpSocket>,
     incoming_message_tx: mpsc::Sender<(ControlMessage, std::net::SocketAddr)>,
+    wifi_only: bool,
 }
 
 impl PresenceListener {
     pub async fn new(
         incoming_message_tx: mpsc::Sender<(ControlMessage, std::net::SocketAddr)>,
+    ) -> Result<Self, GemaCastError> {
+        Self::new_with_interface_policy(incoming_message_tx, false).await
+    }
+
+    pub async fn new_wifi_only(
+        incoming_message_tx: mpsc::Sender<(ControlMessage, std::net::SocketAddr)>,
+    ) -> Result<Self, GemaCastError> {
+        Self::new_with_interface_policy(incoming_message_tx, true).await
+    }
+
+    async fn new_with_interface_policy(
+        incoming_message_tx: mpsc::Sender<(ControlMessage, std::net::SocketAddr)>,
+        wifi_only: bool,
     ) -> Result<Self, GemaCastError> {
         tracing::info!("Initializing PresenceListener");
         let addr = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, Ports::DISCOVERY);
@@ -60,12 +74,13 @@ impl PresenceListener {
                 source: e,
             })?;
 
-        // Membership is refreshed in the receive loop so Wi-Fi/USB route changes
+        // Membership is refreshed in the receive loop so Wi-Fi and hotspot route changes
         // do not leave multicast bound only to the interface active at startup.
 
         Ok(Self {
             incoming_message_tx,
             socket: Arc::new(socket),
+            wifi_only,
         })
     }
 
@@ -102,9 +117,12 @@ impl PresenceListener {
     }
 
     fn refresh_multicast_memberships(&self, joined: &mut HashSet<Ipv4Addr>) {
-        let desired: HashSet<_> = crate::network::NetworkInterfaces::multicast_ipv4_addresses()
-            .into_iter()
-            .collect();
+        let addresses = if self.wifi_only {
+            NetworkInterfaces::wifi_multicast_ipv4_addresses()
+        } else {
+            NetworkInterfaces::multicast_ipv4_addresses()
+        };
+        let desired: HashSet<_> = addresses.into_iter().collect();
 
         let (added, stale) = multicast_membership_delta(joined, &desired);
         for interface in stale {
@@ -128,7 +146,7 @@ impl PresenceListener {
                 }
                 Err(error) => {
                     // Retry next refresh: a newly detected adapter may not be fully
-                    // configured yet, especially during Wi-Fi/USB tether transitions.
+                    // configured yet, especially during Wi-Fi and hotspot transitions.
                     tracing::debug!(%interface, %error, "Could not join discovery multicast interface; will retry");
                 }
             }

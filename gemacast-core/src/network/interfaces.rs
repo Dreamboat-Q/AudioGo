@@ -44,6 +44,56 @@ impl NetworkInterfaces {
             .ok_or(NetworkError::LocalAddressUnavailable)
     }
 
+    /// IPv4 networks owned by Wi-Fi station or Android SoftAP interfaces only.
+    pub fn wifi_ipv4_networks() -> Vec<netdev::ipnet::Ipv4Net> {
+        Self::wifi_ipv4_networks_from_interfaces(&Self::all())
+    }
+
+    pub fn wifi_primary_ip() -> Result<IpAddr, NetworkError> {
+        Self::wifi_ipv4_networks()
+            .first()
+            .map(|network| IpAddr::V4(network.addr()))
+            .ok_or(NetworkError::LocalAddressUnavailable)
+    }
+
+    pub fn is_wifi_lan_address(ip: IpAddr) -> bool {
+        match ip {
+            IpAddr::V4(address) => Self::wifi_ipv4_networks()
+                .iter()
+                .any(|network| network.contains(&address)),
+            IpAddr::V6(_) => false,
+        }
+    }
+
+    pub fn wifi_multicast_ipv4_addresses() -> Vec<Ipv4Addr> {
+        unique_multicast_ipv4_addresses(
+            Self::wifi_ipv4_networks()
+                .into_iter()
+                .map(|network| network.addr()),
+        )
+    }
+
+    fn wifi_ipv4_networks_from_interfaces(
+        interfaces: &[netdev::Interface],
+    ) -> Vec<netdev::ipnet::Ipv4Net> {
+        let mut networks = Vec::new();
+        for interface in interfaces {
+            if !crate::network::InterfaceClassifier::classify(interface).supports_wifi() {
+                continue;
+            }
+            for network in &interface.ipv4 {
+                let address = network.addr();
+                if address.is_loopback() || address.is_unspecified() {
+                    continue;
+                }
+                if !networks.contains(network) {
+                    networks.push(*network);
+                }
+            }
+        }
+        networks
+    }
+
     pub fn broadcast_addresses() -> Vec<Ipv4Addr> {
         let mut addresses = Vec::new();
 
@@ -155,5 +205,40 @@ mod tests {
             Ipv4Addr::new(192, 168, 42, 1),
             Ipv4Addr::new(192, 168, 43, 1),
         ));
+    }
+}
+
+#[cfg(test)]
+mod wifi_network_tests {
+    use super::*;
+    use netdev::prelude::InterfaceType;
+
+    fn interface(name: &str, if_type: InterfaceType, address: &str) -> netdev::Interface {
+        let mut interface = netdev::Interface::dummy();
+        interface.name = name.to_string();
+        interface.if_type = if_type;
+        interface.ipv4 = vec![netdev::ipnet::Ipv4Net::new(address.parse().unwrap(), 24).unwrap()];
+        interface
+    }
+
+    #[test]
+    fn wifi_networks_include_station_and_hotspot_but_exclude_usb_rndis_and_ethernet() {
+        let interfaces = vec![
+            interface("wlan0", InterfaceType::Wireless80211, "192.168.1.31"),
+            interface("ap0", InterfaceType::Ethernet, "192.168.43.1"),
+            interface("rndis0", InterfaceType::Ethernet, "192.168.42.129"),
+            interface("usb0", InterfaceType::Ethernet, "192.168.43.1"),
+            interface("eth0", InterfaceType::Ethernet, "192.168.43.1"),
+            interface("p2p0", InterfaceType::Ethernet, "192.168.43.2"),
+        ];
+        let networks = NetworkInterfaces::wifi_ipv4_networks_from_interfaces(&interfaces);
+
+        assert_eq!(networks.len(), 2);
+        let wifi_peer: Ipv4Addr = "192.168.1.8".parse().unwrap();
+        let hotspot_peer: Ipv4Addr = "192.168.43.20".parse().unwrap();
+        let rndis_peer: Ipv4Addr = "192.168.42.2".parse().unwrap();
+        assert!(networks.iter().any(|network| network.contains(&wifi_peer)));
+        assert!(networks.iter().any(|network| network.contains(&hotspot_peer)));
+        assert!(!networks.iter().any(|network| network.contains(&rndis_peer)));
     }
 }
