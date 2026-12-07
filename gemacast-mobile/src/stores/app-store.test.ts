@@ -68,6 +68,21 @@ describe('app-store — discovered streamers', () => {
     expect(useAppStore.getState().discoveredStreamers[0].deviceName).toBe('New Name');
   });
 
+  it('updates a known PC to its newly discovered DHCP address', () => {
+    const saved = makeDiscoveredStreamer({ deviceId: 'pc-1', addr: '192.168.0.31:23556' });
+    useAppStore.getState().patch({
+      status: Status.Listening,
+      lastConnectedStreamer: saved,
+      isSuspended: false,
+    });
+
+    const fresh = { ...saved, addr: '192.168.0.86:23556' };
+    const reconnectTarget = useAppStore.getState().updateDiscoveredStreamer(fresh);
+
+    expect(reconnectTarget?.addr).toBe('192.168.0.86:23556');
+    expect(useAppStore.getState().discoveredStreamers[0].addr).toBe('192.168.0.86:23556');
+  });
+
   it('removes an offline streamer', () => {
     const streamer = makeDiscoveredStreamer();
     useAppStore.getState().updateDiscoveredStreamer(streamer);

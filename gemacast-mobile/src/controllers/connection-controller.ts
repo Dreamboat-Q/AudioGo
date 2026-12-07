@@ -300,10 +300,17 @@ export class ConnectionController {
     store.getState().patch({
       connectedStreamer: null,
       lastConnectedStreamer: streamer,
+      // Drop the cached address. A fresh Presence event for this stable device ID
+      // must supply the current DHCP address before reconnecting.
+      discoveredStreamers: streamer
+        ? state.discoveredStreamers.filter((candidate) => candidate.deviceId !== streamer.deviceId)
+        : state.discoveredStreamers,
       status: Status.Listening,
       connectionHealth: 'lost',
       reconnectAttempts: 0,
-      isSuspended: true,
+      // Link loss is not an intentional user suspension. Keep auto-discovery
+      // eligible so a PC that reappears at a new DHCP address can reconnect.
+      isSuspended: false,
     });
     store.getState().resetMetrics();
 
@@ -322,11 +329,25 @@ export class ConnectionController {
     const state = store.getState();
     if (state.status === Status.Connected || state.status === Status.Connecting) return;
 
-    const streamer = state.lastConnectedStreamer;
-    if (!streamer) return;
+    const lastStreamer = state.lastConnectedStreamer;
+    if (!lastStreamer || !state.settings.autoReconnect) return;
+
+    // Never reconnect with the persisted IP: DHCP may have changed it while
+    // the link was down. linkLost removes the old entry, so this match can only
+    // be a fresh Presence/mDNS discovery carrying the current address.
+    const discoveredStreamer = state.discoveredStreamers.find(
+      (candidate) => candidate.deviceId === lastStreamer.deviceId && !candidate.isOffline,
+    );
+    if (!discoveredStreamer) {
+      // Keep listening. The next discovery event will trigger the normal
+      // auto-reconnect path using the newly advertised address.
+      store.getState().patch({ status: Status.Listening, isSuspended: false });
+      console.info('Link recovered; waiting for fresh PC discovery before reconnecting');
+      return;
+    }
 
     console.info(`Link recovered (PC still had us registered: ${deviceRegistered})`);
-    await this.connect(streamer);
+    await this.connect(discoveredStreamer);
   }
 
   linkRecoveryGaveUp() {

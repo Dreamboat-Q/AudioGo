@@ -473,7 +473,8 @@ describe('handleLinkLost', () => {
     expect(useAppStore.getState().connectedStreamer).toBeNull();
     expect(useAppStore.getState().lastConnectedStreamer?.deviceId).toBe(streamer.deviceId);
     expect(useAppStore.getState().status).toBe(Status.Listening);
-    expect(useAppStore.getState().isSuspended).toBe(true);
+    expect(useAppStore.getState().isSuspended).toBe(false);
+    expect(useAppStore.getState().discoveredStreamers).toHaveLength(0);
   });
 
   it('tears the session down before arming the prober', async () => {
@@ -501,30 +502,68 @@ describe('handleLinkLost', () => {
 });
 
 describe('handleLinkRecovered', () => {
-  it('reconnects to the streamer the link was lost from', async () => {
-    const streamer = makeDiscoveredStreamer({ addr: '10.0.0.8:9000' });
+  it('reconnects using the freshly discovered DHCP address, not the saved IP', async () => {
+    const saved = makeDiscoveredStreamer({ deviceId: 'pc-1', addr: '192.168.0.31:23556' });
+    const fresh = { ...saved, addr: '192.168.0.86:23556' };
     useAppStore.getState().patch({
-      lastConnectedStreamer: streamer,
+      lastConnectedStreamer: saved,
+      discoveredStreamers: [fresh],
       status: Status.Listening,
-      isSuspended: true,
+      isSuspended: false,
     });
 
     await handleLinkRecovered(true);
 
     expect(useAppStore.getState().status).toBe(Status.Connected);
     const call = invokeCalls.find((c) => c.cmd === 'connect_to_streamer');
-    expect((call?.args as Record<string, unknown>).ip).toBe('10.0.0.8');
+    expect((call?.args as Record<string, unknown>).ip).toBe('192.168.0.86');
+  });
+
+  it('waits for a fresh discovery instead of trying a stale saved IP', async () => {
+    const saved = makeDiscoveredStreamer({ deviceId: 'pc-1', addr: '192.168.0.31:23556' });
+    useAppStore.getState().patch({
+      lastConnectedStreamer: saved,
+      discoveredStreamers: [],
+      status: Status.Listening,
+      isSuspended: true,
+    });
+
+    await handleLinkRecovered(true);
+
+    expect(invokeCalls.find((c) => c.cmd === 'connect_to_streamer')).toBeUndefined();
+    expect(useAppStore.getState().lastConnectedStreamer?.addr).toBe('192.168.0.31:23556');
+    expect(useAppStore.getState().isSuspended).toBe(false);
   });
 
   it('reconnects the same way whether or not the PC still had us registered', async () => {
-    const streamer = makeDiscoveredStreamer();
-    useAppStore.getState().patch({ lastConnectedStreamer: streamer, status: Status.Listening });
+    const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1', addr: '192.168.0.86:23556' });
+    useAppStore.getState().patch({
+      lastConnectedStreamer: { ...streamer, addr: '192.168.0.31:23556' },
+      discoveredStreamers: [streamer],
+      status: Status.Listening,
+    });
     await handleLinkRecovered(false);
 
     // `deviceRegistered` is observability only today: both answers take the
     // full handshake, so neither can skip it.
     expect(invokeCalls.filter((c) => c.cmd === 'connect_to_streamer')).toHaveLength(1);
+    const call = invokeCalls.find((c) => c.cmd === 'connect_to_streamer');
+    expect((call?.args as Record<string, unknown>).ip).toBe('192.168.0.86');
     expect(useAppStore.getState().status).toBe(Status.Connected);
+  });
+
+  it('does not reconnect when automatic reconnection is disabled', async () => {
+    const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
+    useAppStore.getState().patch({
+      lastConnectedStreamer: streamer,
+      discoveredStreamers: [streamer],
+      status: Status.Listening,
+      settings: { ...useAppStore.getState().settings, autoReconnect: false },
+    });
+
+    await handleLinkRecovered(true);
+
+    expect(invokeCalls.find((c) => c.cmd === 'connect_to_streamer')).toBeUndefined();
   });
 
   it('does not reconnect on top of a session the user already restored', async () => {
