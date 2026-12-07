@@ -18,16 +18,17 @@ fn build_service_info(
     properties.insert("device_id".to_string(), device_id.0.clone());
     properties.insert("device_name".to_string(), device_name);
 
-    // Preserve the current address configuration here. The regression test
-    // below requires this helper to move to mdns-sd's dynamic-address mode.
+    // An empty address set plus enable_addr_auto() lets mdns-sd publish and
+    // refresh the current host-interface addresses when DHCP changes them.
     ServiceInfo::new(
         service_type,
         &instance_name,
         &hostname,
-        "0.0.0.0",
+        "",
         port,
         Some(properties),
     )
+    .map(|info| info.enable_addr_auto())
 }
 
 pub struct MdnsBroadcaster {
