@@ -14,6 +14,7 @@ import {
 } from './connection-controller';
 import { ErrorCode } from '../core/error';
 import { useToastStore } from '../stores/toast-store';
+import { manualConnectionController } from './manual-connection-controller';
 
 const connectToStreamer = connectionController.connect.bind(connectionController);
 const disconnect = connectionController.disconnect.bind(connectionController);
@@ -380,6 +381,47 @@ describe('reconnectOnAppOpen', () => {
     await reconnectOnAppOpen();
 
     expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
+  });
+});
+
+describe('manual connection identity persistence', () => {
+  it('stores the real PC device ID so a later DHCP address change can be rediscovered', async () => {
+    setupInvokeMock({
+      probe_streamer: {
+        deviceId: 'pc-stable-id',
+        streamerName: 'Desk PC',
+        isOffline: false,
+      },
+      connect_to_streamer: undefined,
+      establish_websocket: undefined,
+    });
+
+    expect(await manualConnectionController.connect('192.168.0.31')).toBe(true);
+    expect(useAppStore.getState().lastConnectedStreamer).toMatchObject({
+      deviceId: 'pc-stable-id',
+      deviceName: 'Desk PC',
+      addr: '192.168.0.31:23556',
+    });
+
+    // Simulate the next launch after DHCP changes the PC's address.
+    invokeCalls.splice(0, invokeCalls.length);
+    useAppStore.getState().patch({
+      status: Status.Listening,
+      lastConnectedStreamer: null,
+      discoveredStreamers: [
+        {
+          deviceId: 'pc-stable-id',
+          deviceName: 'Desk PC',
+          addr: '192.168.0.86:23556',
+          isOffline: false,
+        },
+      ],
+    });
+
+    await reconnectOnAppOpen();
+
+    const call = invokeCalls.find((entry) => entry.cmd === 'connect_to_streamer');
+    expect((call?.args as Record<string, unknown>).ip).toBe('192.168.0.86');
   });
 });
 
