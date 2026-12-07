@@ -5,6 +5,17 @@ use crate::control::messages::ControlMessage;
 use crate::domain::error::GemaCastError;
 use crate::domain::types::{DeviceId, TransportType};
 
+fn select_ipv4_address(
+    addresses: impl IntoIterator<Item = std::net::Ipv4Addr>,
+) -> Option<std::net::Ipv4Addr> {
+    let mut candidates: Vec<_> = addresses
+        .into_iter()
+        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+        .collect();
+    candidates.sort_by_key(|ip| !ip.is_private());
+    candidates.into_iter().next()
+}
+
 fn build_service_info(
     device_id: &DeviceId,
     device_name: String,
@@ -83,11 +94,13 @@ impl MdnsListener {
                         continue;
                     }
 
-                    let addrs = info.get_addresses();
-                    if let Some(ip) = addrs.iter().next()
-                        && let Ok(addr_ip) = ip.to_string().parse::<std::net::IpAddr>()
-                    {
-                        let addr = std::net::SocketAddr::new(addr_ip, info.get_port());
+                    // The downstream connection path uses IPv4 addresses. Ignore
+                    // loopback/unspecified addresses and prefer RFC1918 LAN addresses.
+                    if let Some(addr_ip) = select_ipv4_address(info.get_addresses_v4()) {
+                        let addr = std::net::SocketAddr::new(
+                            std::net::IpAddr::V4(addr_ip),
+                            info.get_port(),
+                        );
                         let msg = ControlMessage::Presence {
                             device_id: DeviceId(device_id_str),
                             streamer_name: device_name,
@@ -133,6 +146,28 @@ impl MdnsListener {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mdns_listener_prefers_private_ipv4_and_ignores_invalid_addresses() {
+        let selected = select_ipv4_address([
+            std::net::Ipv4Addr::LOCALHOST,
+            std::net::Ipv4Addr::UNSPECIFIED,
+            std::net::Ipv4Addr::new(8, 8, 8, 8),
+            std::net::Ipv4Addr::new(192, 168, 0, 86),
+        ]);
+
+        assert_eq!(selected, Some(std::net::Ipv4Addr::new(192, 168, 0, 86)));
+    }
+
+    #[test]
+    fn mdns_listener_ignores_loopback_and_unspecified_only() {
+        let selected = select_ipv4_address([
+            std::net::Ipv4Addr::LOCALHOST,
+            std::net::Ipv4Addr::UNSPECIFIED,
+        ]);
+
+        assert_eq!(selected, None);
+    }
 
     #[test]
     fn mdns_service_info_tracks_dynamic_interface_addresses() {
