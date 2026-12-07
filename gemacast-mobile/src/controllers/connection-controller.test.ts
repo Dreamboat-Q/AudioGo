@@ -46,6 +46,26 @@ beforeEach(() => {
   useToastStore.setState({ toasts: [] });
 });
 
+function setupPairedProbe(deviceId: string) {
+  setupInvokeMock({
+    connect_to_streamer: undefined,
+    disconnect_from_streamer: undefined,
+    kill_playback: undefined,
+    notify_streaming_stopped: undefined,
+    get_audio_sources: [[], { supportsProcessCapture: false }],
+    get_process_list: [],
+    get_paired_pc_ids: [deviceId],
+    probe_streamer: {
+      deviceId,
+      streamerName: 'Desktop PC',
+      isOffline: false,
+      deviceRegistered: true,
+    },
+    establish_websocket: undefined,
+    apply_playback_settings: undefined,
+  });
+}
+
 describe('connectToStreamer', () => {
   it('classifies pairing decisions as terminal', () => {
     expect(isTerminalConnectError('streamer rejected the request (pairing_rejected)')).toBe(true);
@@ -304,7 +324,7 @@ describe('disconnect', () => {
 describe('reconnectOnAppOpen', () => {
   const WIFI_AVAILABLE = true;
 
-  function mockBridge(wifiAvailable: boolean) {
+  function mockBridge(wifiAvailable: boolean, pairedIds = ['pc-1']) {
     setupInvokeMock({
       get_connection_status: wifiAvailable,
       connect_to_streamer: undefined,
@@ -314,7 +334,7 @@ describe('reconnectOnAppOpen', () => {
       notify_streaming_stopped: undefined,
       get_audio_sources: [[], { supportsProcessCapture: false }],
       get_process_list: [],
-      get_paired_pc_ids: ['pc-1'],
+      get_paired_pc_ids: pairedIds,
       probe_streamer: {
         deviceId: 'pc-1',
         streamerName: 'Desktop PC',
@@ -331,13 +351,24 @@ describe('reconnectOnAppOpen', () => {
   }
 
   it('does nothing when no PC has ever been connected', async () => {
-    mockBridge(WIFI_AVAILABLE);
+    mockBridge(WIFI_AVAILABLE, []);
     useAppStore.getState().setDiscoveredStreamers([makeDiscoveredStreamer({ deviceId: 'pc-1' })]);
 
     await reconnectOnAppOpen();
 
     expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
     expect(useAppStore.getState().lastConnectedStreamer).toBeNull();
+  });
+
+  it('reconnects to an already-paired PC even without a saved last PC', async () => {
+    mockBridge(WIFI_AVAILABLE);
+    const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
+    useAppStore.getState().setDiscoveredStreamers([streamer]);
+
+    await reconnectOnAppOpen();
+
+    expect(useAppStore.getState().status).toBe(Status.Connected);
+    expect(useAppStore.getState().connectedStreamer?.deviceId).toBe('pc-1');
   });
 
   it('reconnects to the saved PC after an explicit disconnect and reopen', async () => {
@@ -562,6 +593,7 @@ describe('handleLinkLost', () => {
 
 describe('handleLinkRecovered', () => {
   it('reconnects using the freshly discovered DHCP address, not the saved IP', async () => {
+    setupPairedProbe('pc-1');
     const saved = makeDiscoveredStreamer({ deviceId: 'pc-1', addr: '192.168.0.31:23556' });
     const fresh = { ...saved, addr: '192.168.0.86:23556' };
     useAppStore.getState().patch({
@@ -572,6 +604,7 @@ describe('handleLinkRecovered', () => {
     });
 
     await handleLinkRecovered(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(useAppStore.getState().status).toBe(Status.Connected);
     const call = invokeCalls.find((c) => c.cmd === 'connect_to_streamer');
@@ -595,6 +628,7 @@ describe('handleLinkRecovered', () => {
   });
 
   it('reconnects the same way whether or not the PC still had us registered', async () => {
+    setupPairedProbe('pc-1');
     const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1', addr: '192.168.0.86:23556' });
     useAppStore.getState().patch({
       lastConnectedStreamer: { ...streamer, addr: '192.168.0.31:23556' },
@@ -602,6 +636,7 @@ describe('handleLinkRecovered', () => {
       status: Status.Listening,
     });
     await handleLinkRecovered(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     // `deviceRegistered` is observability only today: both answers take the
     // full handshake, so neither can skip it.
@@ -700,10 +735,10 @@ describe('automatic paired-server selection', () => {
     addr: '192.168.1.30:23556',
   });
 
-  function prepareCandidates() {
+  function prepareCandidates(lastConnectedStreamer: ReturnType<typeof makeDiscoveredStreamer> | null = slow) {
     useAppStore.getState().patch({
       status: Status.Listening,
-      lastConnectedStreamer: slow,
+      lastConnectedStreamer,
       discoveredStreamers: [slow, fast, unpaired],
       isSuspended: false,
     });
@@ -737,6 +772,34 @@ describe('automatic paired-server selection', () => {
     expect((connectCall!.args as Record<string, unknown>).ip).toBe('192.168.1.20');
     expect(invokeCalls.filter((call) => call.cmd === 'probe_streamer')).toHaveLength(2);
     expect(useAppStore.getState().connectedStreamer?.deviceId).toBe('pc-fast');
+  });
+
+  it('selects the lowest measured probe RTT when no last PC is saved', async () => {
+    prepareCandidates(null);
+    setupInvokeMock({
+      get_paired_pc_ids: ['pc-slow', 'pc-fast'],
+      probe_streamer: async (args: unknown) => {
+        const ip = (args as { ip: string }).ip;
+        await new Promise((resolve) => setTimeout(resolve, ip.endsWith('.10') ? 30 : 5));
+        return {
+          deviceId: ip.endsWith('.10') ? 'pc-slow' : 'pc-fast',
+          streamerName: ip.endsWith('.10') ? 'Slow PC' : 'Fast PC',
+          isOffline: false,
+          deviceRegistered: true,
+        };
+      },
+      connect_to_streamer: undefined,
+      apply_playback_settings: undefined,
+      establish_websocket: undefined,
+      get_audio_sources: [[], { supportsProcessCapture: false }],
+      get_process_list: [],
+    });
+
+    await connectionController.reconnectToBestPairedStreamer();
+
+    const connectCall = invokeCalls.find((call) => call.cmd === 'connect_to_streamer');
+    expect(connectCall).toBeTruthy();
+    expect((connectCall!.args as Record<string, unknown>).ip).toBe('192.168.1.20');
   });
 
   it('falls back to the next measured paired PC when the fastest server disappears', async () => {
