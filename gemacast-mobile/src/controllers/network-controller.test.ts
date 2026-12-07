@@ -7,16 +7,19 @@ import {
 } from '../__tests__/setup';
 import { Status } from '../core/types';
 import { useAppStore } from '../stores/app-store';
+import { saveLastStreamer } from '../core/persistence';
 import { NetworkController } from './network-controller';
 
 let wifiAvailable = true;
 let networkId = 'wifi-test-network';
 
 beforeEach(() => {
+  localStorage.clear();
   wifiAvailable = true;
   networkId = 'wifi-test-network';
   const deviceInfo = makeDeviceInfo();
   setupInvokeMock({
+    get_connection_status: () => wifiAvailable,
     get_network_state: () => ({
       localIp: deviceInfo.ip,
       networkId,
@@ -76,6 +79,22 @@ describe('NetworkController', () => {
     expect(commands).toContain('stop_listening_for_streamers');
     expect(commands).toContain('start_listening_for_streamers');
     expect(useAppStore.getState().deviceInfo.ip).toBe(makeDeviceInfo().ip);
+  });
+
+  it('restores the saved PC when Wi-Fi returns after the app opened offline', async () => {
+    const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
+    saveLastStreamer(streamer);
+    wifiAvailable = false;
+
+    const controller = new NetworkController();
+    await controller.refresh();
+    expect(useAppStore.getState().lastConnectedStreamer).toBeNull();
+
+    wifiAvailable = true;
+    networkId = 'wifi-test-network-2';
+    await controller.refresh();
+
+    expect(useAppStore.getState().lastConnectedStreamer?.deviceId).toBe('pc-1');
   });
 
   it('preserves the auto-reconnect target after temporary Wi-Fi loss', async () => {
