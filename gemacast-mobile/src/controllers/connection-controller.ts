@@ -86,7 +86,6 @@ export class ConnectionController {
     const state = store.getState();
     if (
       !state.settings.autoReconnect ||
-      !state.lastConnectedStreamer ||
       state.isSuspended ||
       (state.status !== Status.Listening && state.status !== Status.Idle)
     ) {
@@ -111,7 +110,6 @@ export class ConnectionController {
     const initial = store.getState();
     if (
       !initial.settings.autoReconnect ||
-      !initial.lastConnectedStreamer ||
       initial.isSuspended ||
       (initial.status !== Status.Listening && initial.status !== Status.Idle)
     ) {
@@ -120,7 +118,7 @@ export class ConnectionController {
 
     this.autoReconnectInProgress = true;
     const generation = this.autoReconnectGeneration;
-    const previousId = initial.lastConnectedStreamer.deviceId;
+    const previousId = initial.lastConnectedStreamer?.deviceId ?? null;
     try {
       // Restrict automatic selection to identities that the phone has already
       // paired. First-time pairing must continue to require explicit approval.
@@ -177,8 +175,8 @@ export class ConnectionController {
       const ranked = validCandidates.sort((a, b) => {
         const latencyDifference = a.rttMs - b.rttMs;
         if (latencyDifference !== 0) return latencyDifference;
-        if (a.streamer.deviceId === previousId) return -1;
-        if (b.streamer.deviceId === previousId) return 1;
+        if (previousId && a.streamer.deviceId === previousId) return -1;
+        if (previousId && b.streamer.deviceId === previousId) return 1;
         return a.streamer.deviceId.localeCompare(b.streamer.deviceId);
       });
 
@@ -417,20 +415,22 @@ export class ConnectionController {
     if (state.status !== Status.Listening && state.status !== Status.Idle) return;
 
     const streamer = loadLastStreamer();
-    if (!streamer) return;
 
     const wifiAvailable = await tauriBridge.getConnectionStatus().catch(() => state.wifiAvailable);
     if (!wifiAvailable) return;
 
-    store.getState().patch({
-      lastConnectedStreamer: streamer,
-      isSuspended: false,
-    });
+    if (streamer) {
+      store.getState().patch({
+        lastConnectedStreamer: streamer,
+        isSuspended: false,
+      });
+    }
 
-    const onList = state.discoveredStreamers.some(
-      (candidate) => !candidate.isOffline && candidate.deviceId === streamer.deviceId,
-    );
-    if (onList) await this.reconnectToBestPairedStreamer();
+    // If there is no cached last-PC record, the already-paired identity list is
+    // still authoritative. Discover and probe those PCs; never auto-pair unknown IDs.
+    if (state.discoveredStreamers.some((candidate) => !candidate.isOffline)) {
+      await this.reconnectToBestPairedStreamer();
+    }
   }
 
   async linkLost() {
