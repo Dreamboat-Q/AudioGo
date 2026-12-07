@@ -68,14 +68,14 @@ export class ConnectionController {
   private disconnecting = false;
   private autoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private autoReconnectInProgress = false;
-  private autoReconnectRequested = false;
   private autoReconnectGeneration = 0;
+  private autoReconnectNextAttemptAt = 0;
 
   private cancelScheduledAutoReconnect(): void {
     this.autoReconnectGeneration += 1;
     if (this.autoReconnectTimer !== null) clearTimeout(this.autoReconnectTimer);
     this.autoReconnectTimer = null;
-    this.autoReconnectRequested = false;
+    this.autoReconnectNextAttemptAt = 0;
   }
 
   /**
@@ -93,10 +93,7 @@ export class ConnectionController {
       return;
     }
 
-    if (this.autoReconnectInProgress) {
-      this.autoReconnectRequested = true;
-      return;
-    }
+    if (this.autoReconnectInProgress || Date.now() < this.autoReconnectNextAttemptAt) return;
     if (this.autoReconnectTimer !== null) return;
 
     this.autoReconnectTimer = setTimeout(() => {
@@ -177,8 +174,7 @@ export class ConnectionController {
         .sort(
           (a, b) =>
             a.rttMs - b.rttMs ||
-            Number(b.streamer.deviceId === previousId) -
-              Number(a.streamer.deviceId === previousId) ||
+            Number(b.streamer.deviceId === previousId) - Number(a.streamer.deviceId === previousId) ||
             a.streamer.deviceId.localeCompare(b.streamer.deviceId),
         );
 
@@ -199,9 +195,8 @@ export class ConnectionController {
       }
     } finally {
       this.autoReconnectInProgress = false;
-      if (this.autoReconnectRequested) {
-        this.autoReconnectRequested = false;
-        this.scheduleAutoReconnect(0);
+      if (generation === this.autoReconnectGeneration && store.getState().status !== Status.Connected) {
+        this.autoReconnectNextAttemptAt = Date.now() + 3000;
       }
     }
   }

@@ -687,7 +687,6 @@ describe('changeAudioSource', () => {
   });
 });
 
-
 describe('automatic paired-server selection', () => {
   const slow = makeDiscoveredStreamer({
     deviceId: 'pc-slow',
