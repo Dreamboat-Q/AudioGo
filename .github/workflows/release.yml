@@ -654,12 +654,12 @@ jobs:
             echo "PASS: $APK metadata, signing, and no-microphone-permission checks"
           done
 
+      - name: Enable KVM for Android emulator (TCG fallback if unavailable)
+        run: bash .github/scripts/enable-kvm.sh
       - name: Install and launch APK on emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
-        # GitHub-hosted Ubuntu runners have no KVM. Opt into QEMU TCG instead
-        # of letting the emulator exit with "Software CPU emulation is not supported".
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+        # The preflight makes /dev/kvm accessible when present. The action's
+        # auto mode selects KVM; the preflight opts into TCG only when needed.
         with:
           api-level: 31
           arch: x86_64

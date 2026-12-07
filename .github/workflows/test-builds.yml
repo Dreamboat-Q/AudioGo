@@ -214,12 +214,12 @@ jobs:
         with:
           name: Audio-Go-Android-universal-debug-test
           path: android-apk
+      - name: Enable KVM for Android emulator (TCG fallback if unavailable)
+        run: bash .github/scripts/enable-kvm.sh
       - name: Install and launch on Android emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
-        # GitHub-hosted Ubuntu runners have no KVM. The emulator exits unless
-        # QEMU TCG software CPU emulation is explicitly opted into.
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+        # The preflight makes /dev/kvm accessible when present. The action's
+        # auto mode selects KVM; the preflight opts into TCG only when needed.
         with:
           api-level: 31
           arch: x86_64
