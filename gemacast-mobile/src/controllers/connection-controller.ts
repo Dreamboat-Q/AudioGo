@@ -174,7 +174,8 @@ export class ConnectionController {
         .sort(
           (a, b) =>
             a.rttMs - b.rttMs ||
-            Number(b.streamer.deviceId === previousId) - Number(a.streamer.deviceId === previousId) ||
+            Number(b.streamer.deviceId === previousId) -
+              Number(a.streamer.deviceId === previousId) ||
             a.streamer.deviceId.localeCompare(b.streamer.deviceId),
         );
 
@@ -195,7 +196,10 @@ export class ConnectionController {
       }
     } finally {
       this.autoReconnectInProgress = false;
-      if (generation === this.autoReconnectGeneration && store.getState().status !== Status.Connected) {
+      if (
+        generation === this.autoReconnectGeneration &&
+        store.getState().status !== Status.Connected
+      ) {
         this.autoReconnectNextAttemptAt = Date.now() + 3000;
       }
     }
