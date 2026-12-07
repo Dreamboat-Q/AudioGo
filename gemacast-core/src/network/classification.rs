@@ -121,6 +121,21 @@ mod tests {
     }
 
     #[test]
+    fn usb_and_rndis_interfaces_are_not_wifi_even_on_the_soft_ap_subnet() {
+        for name in ["rndis0", "usb0", "eth0"] {
+            let interface = interface_with_ipv4(
+                name,
+                netdev::prelude::InterfaceType::Ethernet,
+                "192.168.43.1",
+            );
+            assert!(
+                !InterfaceClassifier::classify(&interface).supports_wifi(),
+                "{name} must not be classified as Wi-Fi"
+            );
+        }
+    }
+
+    #[test]
     fn soft_ap_interface_is_wifi() {
         let interface = interface_with_ipv4(
             "ap0",
