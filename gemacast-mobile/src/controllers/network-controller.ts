@@ -1,4 +1,5 @@
 import { tauriBridge } from '../core/tauri-bridge';
+import { loadLastStreamer } from '../core/persistence';
 import { Status } from '../core/types';
 import { useAppStore } from '../stores/app-store';
 import { connectionController } from './connection-controller';
@@ -61,6 +62,12 @@ export class NetworkController {
 
       useAppStore.getState().setWifiAvailable(network.wifiAvailable);
       const current = useAppStore.getState();
+      if (network.wifiAvailable && !current.lastConnectedStreamer) {
+        const savedStreamer = loadLastStreamer();
+        if (savedStreamer) {
+          current.patch({ lastConnectedStreamer: savedStreamer, isSuspended: false });
+        }
+      }
       if (!network.wifiAvailable && hasActiveSession(current.status)) {
         await connectionController.disconnect(false);
         const afterDisconnect = useAppStore.getState();
