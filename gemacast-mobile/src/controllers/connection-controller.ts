@@ -146,13 +146,13 @@ export class ConnectionController {
       const measured = await Promise.all(
         candidates.map(async (streamer) => {
           const ip = streamer.addr.split(':')[0];
-          const startedAt = Date.now();
+          const startedAt = performance.now();
           try {
             const presence = await tauriBridge.probeStreamer({
               ip,
               deviceId: state.deviceInfo.deviceId,
             });
-            const rttMs = Math.max(0, Date.now() - startedAt);
+            const rttMs = Math.max(0, performance.now() - startedAt);
             if (
               presence.deviceId !== streamer.deviceId ||
               presence.isOffline ||

@@ -735,7 +735,9 @@ describe('automatic paired-server selection', () => {
     addr: '192.168.1.30:23556',
   });
 
-  function prepareCandidates(lastConnectedStreamer: ReturnType<typeof makeDiscoveredStreamer> | null = slow) {
+  function prepareCandidates(
+    lastConnectedStreamer: ReturnType<typeof makeDiscoveredStreamer> | null = slow,
+  ) {
     useAppStore.getState().patch({
       status: Status.Listening,
       lastConnectedStreamer,
