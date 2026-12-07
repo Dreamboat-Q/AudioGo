@@ -29,6 +29,7 @@ pub struct AudioService {
 const RECOVERY_PROBE_INTERVAL: Duration = Duration::from_secs(2);
 
 const RECOVERY_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const DISCOVERY_SELECTION_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 const RECOVERY_BUDGET: Duration = Duration::from_secs(60);
 
@@ -578,7 +579,9 @@ impl AudioService {
         ip: IpAddr,
         device_id: DeviceId,
     ) -> Result<gemacast_core::control::types::PresenceResponse, String> {
-        let client = self.client_factory.create(ip);
+        let client = self
+            .client_factory
+            .create_with_timeout(ip, DISCOVERY_SELECTION_PROBE_TIMEOUT);
         client.probe(Some(device_id)).await
     }
 
