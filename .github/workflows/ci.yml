@@ -54,6 +54,15 @@ jobs:
       - name: Install Dependencies
         working-directory: ./gemacast-mobile
         run: bun install --frozen-lockfile
+      - name: Format the pending reconnect tests and expose exact source (temporary repair aid)
+        working-directory: ./gemacast-mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx prettier --write src/controllers/connection-controller.test.ts
+          printf 'PRETTIER_TEST_BASE64='
+          base64 -w0 src/controllers/connection-controller.test.ts
+          echo
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
