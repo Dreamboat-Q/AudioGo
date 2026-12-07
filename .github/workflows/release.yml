@@ -857,9 +857,9 @@ jobs:
       always() &&
       needs.plan.result == 'success' &&
       needs.plan.outputs.publishing == 'true' &&
-      needs.host.result == 'success' &&
       needs.host.outputs.draft_created == 'true' &&
       (
+        needs.host.result == 'failure' || needs.host.result == 'cancelled' ||
         needs.build-local-artifacts.result == 'failure' || needs.build-local-artifacts.result == 'cancelled' ||
         needs.build-global-artifacts.result == 'failure' || needs.build-global-artifacts.result == 'cancelled' ||
         needs.build-msi.result == 'failure' || needs.build-msi.result == 'cancelled' ||
