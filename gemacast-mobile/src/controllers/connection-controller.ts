@@ -116,6 +116,7 @@ export class ConnectionController {
 
     this.autoReconnectInProgress = true;
     const generation = this.autoReconnectGeneration;
+    const previousId = initial.lastConnectedStreamer.deviceId;
     try {
       // Restrict automatic selection to identities that the phone has already
       // paired. First-time pairing must continue to require explicit approval.
@@ -168,7 +169,6 @@ export class ConnectionController {
         }),
       );
 
-      const previousId = state.lastConnectedStreamer.deviceId;
       const ranked = measured
         .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
         .sort(

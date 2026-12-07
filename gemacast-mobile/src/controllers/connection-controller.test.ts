@@ -410,7 +410,6 @@ describe('manual connection identity persistence', () => {
       get_process_list: [],
       establish_websocket: undefined,
       apply_playback_settings: undefined,
-      get_paired_pc_ids: [],
     });
 
     expect(await manualConnectionController.connect('192.168.0.31')).toBe(true);
@@ -714,7 +713,7 @@ describe('automatic paired-server selection', () => {
     prepareCandidates();
     setupInvokeMock({
       get_paired_pc_ids: ['pc-slow', 'pc-fast'],
-      probe_streamer: async (args) => {
+      probe_streamer: async (args: unknown) => {
         const ip = (args as { ip: string }).ip;
         await new Promise((resolve) => setTimeout(resolve, ip.endsWith('.10') ? 30 : 5));
         return {
@@ -745,7 +744,7 @@ describe('automatic paired-server selection', () => {
     let connectAttempts = 0;
     setupInvokeMock({
       get_paired_pc_ids: ['pc-slow', 'pc-fast'],
-      probe_streamer: async (args) => {
+      probe_streamer: async (args: unknown) => {
         const ip = (args as { ip: string }).ip;
         await new Promise((resolve) => setTimeout(resolve, ip.endsWith('.10') ? 20 : 1));
         return {
@@ -755,7 +754,7 @@ describe('automatic paired-server selection', () => {
           deviceRegistered: true,
         };
       },
-      connect_to_streamer: async (args) => {
+      connect_to_streamer: async (args: unknown) => {
         connectAttempts += 1;
         if ((args as { ip: string }).ip === '192.168.1.20') {
           throw new Error('server disappeared after probe');
