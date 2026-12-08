@@ -50,7 +50,7 @@ fn reorder_tolerance_for(link: NetworkLink, is_no_buffer: bool) -> u32 {
 
 /// Inter-splice interval at a *small* target, in callbacks. 6 callbacks ×
 /// 10ms/frame = 60ms, slightly above NetEQ's 50ms (`kMinTimescaleInterval` = 5
-/// at 10ms frames). This is the rate legacy capture has run at for four rounds with no
+/// at 10ms frames). This is the rate historical low-jitter trace has run at for four rounds with no
 /// artifact report, so it is the calibration point the scaling extends from
 /// rather than a value derived afresh.
 const TIMESCALE_INTERVAL_BASE: u32 = 6;
@@ -71,7 +71,7 @@ const MIN_TIMESCALE_INTERVAL: u32 = 2;
 ///
 /// | link | target | band width | traversal at 6 callbacks flat |
 /// | --- | --- | --- | --- |
-/// | legacy capture | 6 | 1 | 60ms |
+/// | historical low-jitter trace | 6 | 1 | 60ms |
 /// | 5 GHz | 13 | 3 | 180ms |
 /// | 2.4 GHz | 36 | 9 | **540ms** |
 ///
@@ -81,7 +81,7 @@ const MIN_TIMESCALE_INTERVAL: u32 = 2;
 /// target is the dominant veto at 36.
 ///
 /// Holding *traversal* time constant instead of inter-splice time divides the
-/// legacy-capture-calibrated base by the splices the band needs. Yields 6 at legacy capture (bit-
+/// low-jitter-trace-calibrated base by the splices the band needs. Yields 6 at historical low-jitter trace (bit-
 /// identical, which is what keeps the change attributable), 2 at both 5 GHz and
 /// 2.4 GHz.
 ///
@@ -122,14 +122,14 @@ const EMERGENCY_MIN_MARGIN: u32 = 50 / MILLIS_PER_FRAME;
 ///
 ///  * `4 * high_limit` (~2 seconds of audio) never fired. Removed for that.
 ///  * `high_limit + 15` (a flat 150ms) replaced it and did not fire either: the
-///    threshold landed at 22.7 frames on legacy capture, 24.3 on 5GHz and 49.8 on 2.4GHz,
+///    threshold landed at 22.7 frames on historical low-jitter trace, 24.3 on 5GHz and 49.8 on 2.4GHz,
 ///    against filtered levels that parked at 9.12 / 9.86 / 18.79. Measured firing
 ///    rate **0.0% / 0.2% / 0.0% of windows**. Peak occupancy 310 / 280 / 400ms —
 ///    the "buffer jumps to 250ms++" report is this threshold being the buffer's
 ///    effective ceiling rather than a tier it can reach.
 ///
 /// A flat margin is a *smaller* fraction of a large target than of a small one,
-/// which is backwards: a 150ms overshoot on legacy capture's 50ms target is catastrophic and
+/// which is backwards: a 150ms overshoot on historical low-jitter trace's 50ms target is catastrophic and
 /// on 2.4GHz's 350ms target is ordinary. Scaling with `high_limit` fixes the
 /// direction — the emergency tier now sits at 1.5× the drain limit everywhere.
 ///
@@ -138,7 +138,7 @@ const EMERGENCY_MIN_MARGIN: u32 = 50 / MILLIS_PER_FRAME;
 /// module already removed for never firing; NetEQ can afford it because its
 /// normal tier actually drains, and ours once did not. Half is the value
 /// that puts the tier inside the measured occupancy range on every link:
-/// legacy capture ~11 frames, 5GHz ~14, 2.4GHz ~52.
+/// historical low-jitter trace ~11 frames, 5GHz ~14, 2.4GHz ~52.
 ///
 /// The floor matters at small targets, where `high_limit / 2` would collapse into
 /// the normal tier's own dead-band (`max(target/4, 2 frames)`): at `high = 3` the
@@ -175,7 +175,7 @@ const LOG_INTERVAL_CALLBACKS: u32 = 1000 / MILLIS_PER_FRAME;
 /// comparison is against wall-clock rather than against `frames_played`.
 ///
 /// Sited on field captures, where `arrivals / expected` is cleanly bimodal.
-/// legacy capture (205 windows) and 5GHz (257) never read below **0.90**. 2.4GHz splits
+/// historical low-jitter trace (205 windows) and 5GHz (257) never read below **0.90**. 2.4GHz splits
 /// into a collapse population of **24 windows at 0.33-0.57** and a healthy
 /// remainder whose lowest reading is **0.74**. The bucket `[0.60, 0.70)` is
 /// empty on all three links, so this threshold separates the two populations
@@ -186,7 +186,7 @@ const UNDER_DELIVERY_RATIO: f32 = 0.7;
 /// 1Hz depth line and cleared with it.
 ///
 /// The splices themselves are logged at `trace!`, which the mobile crate's
-/// `LevelFilter::Info` discards — three field captures across legacy capture, 2.4GHz and
+/// `LevelFilter::Info` discards — three field captures across historical low-jitter trace, 2.4GHz and
 /// 5GHz contained **zero** accelerate/expand/drain lines between them, so the
 /// subsystem that performs every edit to the audio had never been observed in
 /// the field. Counting is an increment on the hot path and costs one `info!`
@@ -905,7 +905,7 @@ impl JitterBufferManager {
         // (`maximum_delay_ms_`, our `comfort_cap_ms`) and never the resume
         // depth separately. Note the cap only ever bound where
         // `comfort_cap_ms * resume_threshold_pct > 150`: 2.4GHz (800 × 0.5)
-        // and Unknown (1000 × 0.25). legacy capture (100 × 0.2 = 20ms), Ethernet
+        // and Unknown (1000 × 0.25). historical low-jitter trace (100 × 0.2 = 20ms), Ethernet
         // (200 × 0.25 = 50ms) and 5GHz (400 × 0.25 = 100ms) cannot reach
         // 150ms, so this change is algebraically a no-op on all three — see
         // `a_low_latency_link_profile_should_resume_at_the_same_depth_as_before`.
@@ -1305,7 +1305,7 @@ impl JitterBufferManager {
         // `declined_recovery` was zero everywhere and `declined_cooldown` under
         // 4%. `ARTIFACT_MASK_RMS` is -22dBFS, so on program material the gate
         // was not filtering splices, it was a closed valve. The buffer parked
-        // at 99ms against a 76ms target on legacy capture with a 310ms peak, and starvation
+        // at 99ms against a 76ms target on historical low-jitter trace with a 310ms peak, and starvation
         // went 0 → 14 episodes on a *cable*, because the drain could not act
         // and the growth path could not either.
         //
@@ -1502,18 +1502,18 @@ impl JitterBufferManager {
             //
             // The field census measured what the energy gate cost: `expand`
             // fired **7 times in 881 seconds** across all three links (5GHz 2,
-            // legacy capture 1, 2.4GHz 4), because it needed `occupied <= 1` *and* an RMS
+            // historical low-jitter trace 1, 2.4GHz 4), because it needed `occupied <= 1` *and* an RMS
             // inside `[SILENCE_RMS, ARTIFACT_MASK_RMS)` — a window that
             // program material passes through on its way between passages, not
             // one it sits in. So the underrun defence was unavailable at
             // exactly the moments it was built for, and the buffer starved
-            // instead: legacy capture went 0 → 14 starvation episodes on a *cable*, 5GHz
+            // instead: historical low-jitter trace went 0 → 14 starvation episodes on a *cable*, 5GHz
             // 9 → 29.
             //
             // What starvation runs instead is `generate_plc`, which does not
             // begin fading until `conceal_run > 3` — so the first three
             // frames of every episode are raw Opus PLC extrapolation. 50% of
-            // legacy capture's episodes and 34% of 5GHz's were ≤30ms, i.e. entirely
+            // historical low-jitter trace's episodes and 34% of 5GHz's were ≤30ms, i.e. entirely
             // inside that unfaded band. That is the "electric-buzz like noise"
             // the field reported on all three links including the cable.
             //
@@ -1544,7 +1544,7 @@ impl JitterBufferManager {
             //
             // We ported the drain half and the band that frames it, but never
             // this. Measured against those logs it would arm on **50.3%**
-            // of 2.4GHz windows against our 3.4%, and on 8-9% of legacy capture and 5GHz
+            // of 2.4GHz windows against our 3.4%, and on 8-9% of historical low-jitter trace and 5GHz
             // windows — small where the buffer already tracks its target, large
             // exactly where it does not.
             //
@@ -1838,11 +1838,11 @@ impl JitterBufferManager {
     /// tripped in two consecutive field rounds. Under-delivery is therefore
     /// measured against **wall clock** — the nominal packet rate over the window
     /// the log line actually spanned — which fires on 24 of 275 2.4GHz windows
-    /// and on none of the 205 legacy capture / 257 5GHz ones. `played` stays in the line as
+    /// and on none of the 205 historical low-jitter trace / 257 5GHz ones. `played` stays in the line as
     /// the playback-side half of the same picture.
     ///
     /// `window_ms` is printed because it is not a constant. It held 1000±20ms on
-    /// legacy capture and 5GHz but stretched to 1120-1250ms throughout the 2.4GHz collapse
+    /// historical low-jitter trace and 5GHz but stretched to 1120-1250ms throughout the 2.4GHz collapse
     /// and to 3161ms at its worst, so every per-window count in this line is
     /// only interpretable next to the span it was accumulated over.
     ///
@@ -1855,7 +1855,7 @@ impl JitterBufferManager {
     /// `burst_floor` and `inter_burst_gap` are still printed but are **no longer a
     /// depth authority** — `winning_term` can never name them. They stay
     /// in the line because the divergence between them and `max_gap` is what
-    /// diagnosed the cluster-anchor defect (legacy capture: 5783.5 vs 24), and a term removed
+    /// diagnosed the cluster-anchor defect (historical low-jitter trace: 5783.5 vs 24), and a term removed
     /// from the arithmetic but dropped from the log is a term that can quietly
     /// return.
     ///

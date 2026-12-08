@@ -552,8 +552,8 @@ class MainActivity : TauriActivity() {
             val appState = getSharedPreferences(APP_STATE_PREFERENCES, Context.MODE_PRIVATE)
             if (appState.getBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, false)) return
 
-            // This is an optional first-run prompt. Persist the dismissal before
-            // showing it so choosing "Not Now" never becomes a recurring interruption.
+            // This is an optional first-run prompt. Mark it as shown before displaying it
+            // so choosing "Not Now" never becomes a recurring interruption.
             appState.edit().putBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, true).apply()
 
             AlertDialog.Builder(this)

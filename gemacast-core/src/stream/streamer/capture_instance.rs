@@ -396,27 +396,34 @@ mod tests {
 
         // The encoder should eventually emit an opus packet over UDP
         let mut buf = vec![0u8; 1500];
-        let mut len;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
 
-        loop {
-            // Keep pushing audio because UDP packets could be dropped (e.g. ARP/startup delays)
+        let len = loop {
+            // Retry with fresh audio while allowing brief UDP startup/loopback delays.
             producer.push_slice(&fake_audio);
             notify.notify_one();
 
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            assert!(
+                !remaining.is_zero(),
+                "Timed out waiting for a valid UDP packet after 5 seconds"
+            );
+
             let recv_future = player_socket.recv_from(&mut buf);
-            let (recv_len, _) =
-                tokio::time::timeout(std::time::Duration::from_millis(500), recv_future)
-                    .await
-                    .expect("Timed out waiting for UDP packet")
-                    .expect("Failed to receive UDP packet");
-
-            len = recv_len;
-            if len > 9 {
-                break;
+            match tokio::time::timeout(
+                remaining.min(std::time::Duration::from_millis(250)),
+                recv_future,
+            )
+            .await
+            {
+                Ok(Ok((recv_len, _))) if recv_len > 9 => break recv_len,
+                Ok(Ok(_)) => continue,
+                Ok(Err(error)) => panic!("Failed to receive UDP packet: {error}"),
+                Err(_) => continue,
             }
-        }
+        };
 
-        // Verify packet contains sequence number (8 bytes) + format flag (1 byte) + some opus payload
+        // Verify packet contains sequence number (8 bytes) + format flag (1 byte) + some Opus payload.
         assert!(len > 9);
 
         // 4. Test clean teardown
