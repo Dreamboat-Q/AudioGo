@@ -5,7 +5,7 @@ use super::consts::{
 use super::decoder::FrameDecoder;
 use super::flow::PlaybackFlow;
 use super::stats::JitterStats;
-use super::target::{Band, TargetBreakdown, TargetController, TargetTerm};
+use super::target::{Band, TargetBreakdown, TargetController};
 use super::timescale::TimeScaler;
 use super::types::RawPacket;
 use crate::audio::OPUS_FRAME_SAMPLES;
