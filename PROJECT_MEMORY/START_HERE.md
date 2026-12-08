@@ -4,14 +4,14 @@ Updated: 2026-12-08
 Repository: https://github.com/Dreamboat-Q/AudioGo  
 Active branch: `work/v1.0.0-release-remediation`  
 Active PR: [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7) → `main`  
-Latest code checkpoint: `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`  
-Latest project-memory checkpoint: `6715a04ba291646d42b434328adb0cc1a21e2a91` (documentation-only; exact application code remains `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`).  
+Latest code checkpoint: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
+Latest project-memory checkpoint: pending this reconciliation commit (documentation-only; exact application code remains `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`).  
 `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged).
 
 ## Current exact-head gates
 
-- CI Validation `47884484237`: SUCCESS on `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`.
-- Test Builds `47884484375`: SUCCESS on the same SHA; Windows MSI and Android emulator checks passed.
+- CI Validation `47993812554`: SUCCESS on `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
+- Test Builds `47993812533`: SUCCESS on the same SHA; Windows MSI and Android emulator checks passed.
 - Artifacts: Windows portable `16089561011`, MSI test `16089286454`, Android Universal `16090351285`, Android ARM64 `16090550322`, Opus benchmark `16088947140`.
 - Physical acceptance remains 0/15; no public Release; signing secrets unverified.
 
@@ -71,3 +71,16 @@ Never infer local working-tree cleanliness from GitHub. Never reuse an old perce
 - Exact-head Test Builds run `47876500680`: Windows desktop test build and Android arm64 test APK were still running; no artifact or emulator acceptance is claimed yet.
 - Physical Windows/Android acceptance remains NOT TESTED (0/15 groups). No public v1.0.0 release or tag is claimed. Android keystore/GPG secret availability remains unconfirmed.
 - Next: wait for Windows/Android backend checks and both package builds; inspect failures on this exact SHA; verify Android emulator lifecycle gate if included in the build workflow; then update exact-SHA evidence. Continue release-signing and physical-device gates separately.
+
+
+## 2026-12-08 — exact-head progress reconciliation — `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`
+
+- Live GitHub confirms PR #7 remains open against protected `main` `a587fc2d4a31eeb7cca1f22783350061785d1bde`; no merge, tag or public Release. Current branch head is `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
+- Since the immediately preceding code head `7c7ec3fd77aba93c277d83440357dc1bf57edebd`, one code commit was added: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` — bounded UDP capture test retry (5-second overall deadline, 250 ms receive slices, continues to require a real packet with payload length >9 bytes). It does not change product behavior or complete a new first-release feature.
+- Previous exact-head CI run `47992762002` failed because `capture_instance_should_encode_and_send_udp_packets` timed out after 500 ms (479 passed, 1 failed). Exact-head CI run `47993812554` on `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` now passes all seven jobs. Exact-head Test Builds run `47993812533` passes Windows desktop build, Android arm64 APK build and Android x86_64 emulator install/launch/uninstall.
+- Windows backend groups: 480 + 91 + 77 passed; Windows Volume Reader groups: 20 + 8 passed. Frontend: 344 tests across 36 files passed. Android JVM/Clippy and website checks passed; release rollback safety passed. Android emulator verified install, Activity launch, multicast lock, foreground playback service lock through playing/paused/Activity pause, clean stop and uninstall.
+- Artifacts on this SHA: Windows x64 test `16138306461`; Windows MSI install-test `16137939994`; Android Universal debug `16138576433`; Android ARM64 debug `16137633808`; Opus benchmark `16137887602`. These are test/debug artifacts, not signed production assets.
+- Automatic discovery implementation and regression coverage remain in source: app-open discovery, offline-start recovery, DHCP fresh-IP refresh for stable paired PC identity, lowest measured HTTPS control-probe RTT among already-paired servers, fallback to next available server, unknown-PC pairing rejection, network/AP changes and Wi-Fi-only interface filtering. The 344-test frontend suite passed on this exact SHA. Physical network transitions and real-device reconnect remain unverified.
+- First-release denominator remains 15. The task tracker reports source implementation for all 15, but that must not be reported as 15/15 physically accepted: physical acceptance remains 0/15. No percentage baseline with agreed task weights exists in the tracker; do not invent a weighted overall percentage. Report implementation, automated verification, cloud/emulator and physical acceptance separately.
+- No formal Release or `v1.0.0` tag exists. Android release keystore and GPG signing secret availability remain unverified. No physical Windows + Android acceptance has been recorded.
+- Previous numeric progress report baseline could not be recovered from chat history. The closest evidence-backed code baseline for the immediate delta is `7c7ec3f`; the previous fully green packaged/emulator checkpoint was `90c11ad`.
