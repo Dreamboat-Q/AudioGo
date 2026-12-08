@@ -1,20 +1,23 @@
 # Audio-Go — recovery entry
 
-Updated: 2026-12-08  
+Updated: 2026-12-09 (Asia/Singapore)  
 Repository: https://github.com/Dreamboat-Q/AudioGo  
 Active branch: `work/v1.0.0-release-remediation`  
 Active PR: [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7) → `main`  
 Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
-Last fully validated PR head before build-retry hardening: `e1131f4727a5060942e63b23cf728f0b968ff568` (documentation-only after the application-code SHA above).  
-`main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged).
+Latest PR / workflow / documentation head: `deac92e0b050b7766f34ad76ba11d1a28f790559` (no application audio code change after the application SHA).  
+Protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged).
 
 ## Current exact-head gates
 
-- Last fully validated PR head `e1131f4727a5060942e63b23cf728f0b968ff568`: CI Validation `48033540914` **SUCCESS**; Test Builds `48033540789` **SUCCESS** on attempt 1.
-- Test Builds attempt 1 on earlier PR head `4849b13` initially hit Maven Central HTTP 429 for Kotlin 2.0.21; rerunning only the failed Android job succeeded. The next full build on `e1131f4` passed without a retry.
-- e1131f4 artifacts: Windows x64 test `16155976624`; Windows MSI install-test `16155571600`; Android Universal Debug APK `16156053089`; Android ARM64 Debug APK `16156013544`; Opus benchmark `16155788266`.
-- Android API 31 x86_64 emulator verified install, Activity launch, app-owned foreground playback service, multicast lock while playing/paused/screen-off-paused, clean stop/release and uninstall. Emulator lifecycle only; not physical handset or real audio-path acceptance.
-- A build-hardening patch now adds finite 3-attempt Android APK retries with 60s/120s exponential backoff to Test Builds and the formal Release workflow. The new workflow changes are awaiting their own exact-head validation.
+- PR #7 head `deac92e0b050b7766f34ad76ba11d1a28f790559`; application source remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
+- CI Validation `48035914541`: **SUCCESS**, all seven jobs passed (Windows backend, Android backend, frontend, website, dependency audit, rollback safety and aggregate CI).
+- Test Builds `48035914523`: **SUCCESS**, all three jobs passed (Windows x64/MSI test, Android Universal + ARM64 debug APKs, API 31 x86_64 emulator install/launch/stop/uninstall).
+- Frontend: **344 passed, 0 failed** across 36 files. Windows backend groups: 480 + 91 + 77; Windows Volume Reader: 20 + 8. Website: 4 tests. Release rollback safety: 5 scenarios.
+- Artifacts: Windows x64 `16155433749`; MSI install-test `16155184976`; Android Universal Debug `16155244290`; Android ARM64 Debug `16157865148`; Opus benchmark `16156389775`.
+- Android emulator checked the app-owned foreground playback service and multicast lock while playing/paused/screen-off-paused, then stop/release and uninstall. This is emulator lifecycle evidence, not physical handset audio/network acceptance.
+- Android APK retries now use three attempts and 60s/120s backoff in Test Builds and formal Release; the third failure remains fatal.
+- Physical acceptance remains **0/15**. No tag, public Release, formal signing run or confirmed signing-secret availability.
 
 
 ## Recovery order
@@ -101,3 +104,14 @@ Never infer local working-tree cleanliness from GitHub. Never reuse an old perce
 - The previous exact PR head `e1131f4727a5060942e63b23cf728f0b968ff568` passed CI run `48033540914` and Test Builds run `48033540789`; both APKs and the API 31 x86_64 emulator lifecycle test passed.
 - This commit increases Test Builds Android retry cooldowns from 25 seconds to exponential 60/120 seconds and adds the same bounded three-attempt retry to both Universal and ARM64 APK builds in the formal Release workflow.
 - Third failure remains a hard failure. No tests are removed, no acceptance thresholds are changed, and no signing secrets are read or exposed. Exact validation of this workflow change will be reported after its triggered runs complete.
+
+
+## 2026-12-09 — progress baseline and latest validation
+
+- Baseline used for the comparison: PR #7 code head `7c7ec3fd77aba93c277d83440357dc1bf57edebd`; CI `47992762002` failed one UDP capture test (479 passed / 1 failed), Test Builds `47992762126` was cancelled. No reliable weighted overall percentage was recorded; no task weights have been agreed.
+- Since that baseline: `0cb9ef2` fixed only the UDP test's flaky 500ms wait (5s total deadline, 250ms receive slices; still requires a real packet payload >9 bytes); `4849b13` and `e1131f4` synchronized docs; `deac92e` added bounded 60s/120s Gradle retry backoff to Test Builds and Release APK builds.
+- No new first-release user-facing feature was added in this delta. Full physical acceptance remains 0/15.
+- Latest exact-head CI `48035914541` and Test Builds `48035914523` both SUCCESS on `deac92e0b050b7766f34ad76ba11d1a28f790559`.
+- Open PRs: #7 clean/mergeable; #6 open but diverged from #7 (8 commits on its branch versus 88 on #7, common base main); #4 remains Draft/dirty with an outdated base. Do not merge #6 or #4 wholesale.
+- Tags and Releases collections are empty. Protected `main` remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- See `LATEST_HANDOFF.md`, `TASK_TRACKER.md`, `BLOCKERS.md` and `TEST_RESULTS.md` for remaining acceptance and release gates.

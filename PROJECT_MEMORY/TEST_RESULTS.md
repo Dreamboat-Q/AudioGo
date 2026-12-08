@@ -136,3 +136,21 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - This head contains the same application source `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; differences after that are project documentation only.
 - A new workflow candidate adds finite three-attempt Android APK builds with 60s/120s exponential backoff to Test Builds and Release. Its validation must be recorded separately after the new runs complete.
 - All package outputs here are unsigned Debug/test artifacts. Physical acceptance remains 0/15; no release signing or public Release was performed.
+
+
+## 2026-12-09 — latest exact PR-head validation — `deac92e0b050b7766f34ad76ba11d1a28f790559`
+
+- Application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; latest PR/workflow head: `deac92e0b050b7766f34ad76ba11d1a28f790559`.
+- CI Validation run `48035914541`: **SUCCESS**, all 7 jobs:
+  - Windows backend: 480 + 91 + 77 Cargo test groups passed; Windows Volume Reader 20 + 8 passed; Rustfmt/Clippy passed.
+  - Android backend: Rustfmt, Clippy and JVM unit tests passed.
+  - Frontend: Prettier, ESLint, TypeScript; **344 passed, 0 failed** across 36 files.
+  - Website tests: 4 passed; Rust dependency audit passed; release rollback safety: 5 scenarios passed.
+- Test Builds run `48035914523`: **SUCCESS**, all 3 jobs:
+  - Windows x64 desktop test app and MSI install-test build passed. MSI installed, launched and uninstalled; firewall cleanup preserved user-owned rules.
+  - Android Universal and ARM64 Debug APKs both built and uploaded.
+  - API 31 x86_64 emulator installed/launched Universal APK; checked Activity startup, app-owned foreground playback service, multicast lock through playing/paused/screen-off-paused, stop and lock release, then uninstall.
+- Artifact IDs (downloadable from Actions run; sizes below are GitHub artifact archive sizes, not extracted APK sizes): Windows x64 `16155433749` (5,410,642 B); MSI `16155184976` (4,701,537 B); Android Universal `16155244290` (269,576,088 B); Android ARM64 `16157865148` (72,234,673 B); Opus benchmark `16156389775` (909 B).
+- CI and Test Builds ran on the same workflow/PR head `deac92e0b050b7766f34ad76ba11d1a28f790559`. The application code itself remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
+- The Test Builds retry policy (3 attempts, 60s/120s backoff) and formal Release APK retry blocks are part of this exact head. The run passed on attempt 1; the backoff branch was not exercised by this run.
+- All APKs/EXE/MSI here are debug/test artifacts, not signed production release assets. Emulator/cloud tests are not physical acceptance. Physical acceptance remains **0/15**. No tag, public Release or formal signing run exists.

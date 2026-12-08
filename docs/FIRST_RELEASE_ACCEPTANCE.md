@@ -97,3 +97,12 @@ The current Android service requests audio focus only in Exclusive mode. Its `AU
 - Artifact IDs: Windows x64 `16155976624`; MSI install-test `16155571600`; Android Universal Debug `16156053089`; Android ARM64 Debug `16156013544`.
 - Android API 31 x86_64 emulator successfully installed/launched the Universal APK, verified foreground playback service and multicast lock while playing/paused/screen-off-paused, then verified stop/release and uninstall.
 - This is emulator lifecycle verification only. It does not fill the physical device setup or PASS/FAIL table; all real-device acceptance items remain NOT TESTED (0/15).
+
+
+## 2026-12-09 — latest test-build evidence (not physical acceptance)
+
+- Exact PR/workflow head: `deac92e0b050b7766f34ad76ba11d1a28f790559`; application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
+- CI run `48035914541`: SUCCESS (7/7 jobs). Test Builds run `48035914523`: SUCCESS (3/3 jobs).
+- Test artifacts: Windows x64 `16155433749`; MSI `16155184976`; Android Universal Debug APK `16155244290`; Android ARM64 Debug APK `16157865148`.
+- API 31 x86_64 emulator passed Universal APK install/launch, foreground playback service, multicast lock during playing/paused/screen-off-paused, stop/release and uninstall.
+- **Do not mark physical test rows PASS using this evidence.** It remains emulator/cloud validation only. Real Windows + Android handset test results remain NOT TESTED (0/15).

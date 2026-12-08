@@ -64,7 +64,7 @@ These 11 microphone tasks are deliberately excluded from first release and do no
 
 1. Competitor audit: LAN Audio (MIT), Audio Share (Apache-2.0), AudioRelay proprietary (behaviour reference only), Audio Plus/AS2P license/source not verified. PR #4 includes USB/ADB TCP adaptation outside the wireless-only scope; never merge it wholesale. Reuse only the relevant Wi-Fi/LAN UDP pieces after scope filtering and MIT notice preservation.
 2. Product scope: Windows + Android only; Wi-Fi/LAN wireless only. Legacy `ConnectReq.mode` is fixed to `Wifi` for wire compatibility, not a selectable mode.
-3. Last completed validation before build-retry hardening: CI `48033540914` and Test Builds `48033540789` both succeeded on PR head `e1131f4727a5060942e63b23cf728f0b968ff568` (application source remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`). Windows x64 `16155976624`, MSI install-test `16155571600`, Android Universal `16156053089`, Android ARM64 `16156013544`, Opus benchmark `16155788266`. The current workflow candidate adds finite 60s/120s Android build retries; its exact-head checks are pending.
+3. Latest exact PR-head validation: CI `48035914541` and Test Builds `48035914523` both SUCCESS on `deac92e0b050b7766f34ad76ba11d1a28f790559` (application source remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`). Frontend 344/0 across 36 files; Windows backend 480+91+77; Volume Reader 20+8; website 4; rollback safety 5 scenarios. Windows x64 `16155433749`, MSI `16155184976`, Android Universal `16155244290`, Android ARM64 `16157865148`, Opus benchmark `16156389775`. Test Builds and Release Android APK steps now use 3 attempts with 60s/120s backoff; third failure is fatal.
 4. One coordinated physical Windows + Android playback acceptance after all non-microphone implementation and automated checks.
 5. Microphone is a separate future iteration, not a first-release task or acceptance condition.
 
@@ -151,3 +151,12 @@ When a reported defect is fixed, record the fix and matching regression test and
 
 - Test Builds and formal Release Android Universal/ARM64 APK tasks now use three bounded attempts with 60-second then 120-second backoff. The final failed attempt exits non-zero.
 - This is build infrastructure resilience only; task denominator, application functionality and physical acceptance requirements are unchanged.
+
+
+## 2026-12-09 — baseline delta and acceptance accounting
+
+- Last report baseline recovered from the exact branch history: `7c7ec3fd77aba93c277d83440357dc1bf57edebd`; CI `47992762002` had 479 passed / 1 failed on `capture_instance_should_encode_and_send_udp_packets`; Test Builds `47992762126` cancelled.
+- Post-baseline commits: `0cb9ef2` (test-only bounded UDP receive deadline); `4849b13` (docs); `e1131f4` (docs); `deac92e` (Test Builds + Release Android APK retry/backoff and docs).
+- First-release denominator unchanged at 15. No task moved into physical acceptance; 0/15 at both checkpoints. No new user-facing feature in the delta.
+- Latest pipeline: CI 7/7 passed; Test Builds 3/3 passed. These are pipeline job counts, not project completion percentages.
+- A weighted overall percentage is intentionally not published because no agreed task weights exist. Keep each task's source, automated, build and physical acceptance stages separate.

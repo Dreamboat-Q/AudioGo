@@ -1,10 +1,10 @@
 # Current project status
 
-Last reconciled: 2026-12-08  
+Last reconciled: 2026-12-09 (Asia/Singapore)  
 Branch: `work/v1.0.0-release-remediation` · PR #7 open, not merged  
-Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
-Last fully validated PR/documentation head before retry-hardening change: `e1131f4727a5060942e63b23cf728f0b968ff568`  
-Main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
+Latest application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
+Latest PR/workflow head: `deac92e0b050b7766f34ad76ba11d1a28f790559`  
+Protected main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 
 ## Historical validation on prior code SHA 415a544
 
@@ -108,3 +108,13 @@ Discovery starts automatically on app open. With auto-reconnect enabled, the app
 - Last completed validation before this workflow change: CI `48033540914` SUCCESS and Test Builds `48033540789` SUCCESS on PR head `e1131f4727a5060942e63b23cf728f0b968ff568`.
 - Both Android APKs built and API 31 x86_64 emulator lifecycle passed. Artifact IDs: Windows x64 `16155976624`; MSI `16155571600`; Android Universal `16156053089`; Android ARM64 `16156013544`; Opus benchmark `16155788266`.
 - Test Builds Android retries now wait 60s then 120s (maximum three attempts); the formal Release Universal and ARM64 APK steps now use the same bounded backoff. Third failure remains fatal. The workflow change is undergoing exact-head CI/build validation.
+
+
+## 2026-12-09 — current state and remaining distance
+
+- Exact PR-head CI `48035914541` and Test Builds `48035914523` both SUCCESS on `deac92e0b050b7766f34ad76ba11d1a28f790559`.
+- Test Builds created Windows x64, MSI, Android Universal, Android ARM64 and Opus benchmark artifacts (IDs in TEST_RESULTS.md); API 31 x86_64 emulator lifecycle gate passed.
+- The only application-source change after baseline `7c7ec3f` is a test reliability fix in `0cb9ef2`; the later commits `4849b13`, `e1131f4`, and `deac92e` are documentation/build-workflow only. No new user-facing feature task was completed today.
+- Fixed first-release scope remains 15 tasks. Source/test coverage exists across the 15 items, but physical acceptance is still **0/15**. Do not count CI, cloud builds or emulator lifecycle as physical audio acceptance.
+- No weighted overall progress figure can be computed because the project has not defined task weights. Current status must be expressed by gate: source work exists across the scope; CI 7/7 green; Test Builds 3/3 green; physical acceptance 0/15; formal release/signing not run.
+- PRs: #7 open and clean; #6 open, 8 commits and diverged from #7; #4 draft and dirty/outdated base. No tags or releases. main protected and unchanged.

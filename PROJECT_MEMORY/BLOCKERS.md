@@ -1,6 +1,6 @@
 # Active blockers and next actions
 
-Last reconciled: 2026-12-08 · Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` · Latest PR head: `4849b137660e9e330a27cdba5bbc40b107ef6e9d`
+Last reconciled: 2026-12-09 (Asia/Singapore) · Application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` · Latest PR head: `deac92e0b050b7766f34ad76ba11d1a28f790559`
 
 ## #22 — Network discovery worker lifecycle
 
@@ -177,3 +177,25 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - Next full exact-head build `48033540789` then passed on its first attempt, including both APKs and emulator lifecycle.
 - Mitigation in the current candidate: both Test Builds APK tasks and both formal Release APK tasks now retry up to three times with 60-second then 120-second backoff. No retry bypasses the final failure.
 - Release signing and installer gates remain fail-closed; no formal signing run or physical acceptance is implied.
+
+
+## 2026-12-09 — current release gates
+
+### Physical acceptance — remains the principal release blocker
+- **State:** 0/15 first-release task groups physically accepted. CI, Windows MSI cloud install/launch/uninstall, Android APK builds and API 31 x86_64 emulator lifecycle are green; none is a physical PC + handset audio acceptance.
+- **Still required:** real Windows audio volume/session/mute/keepalive; Android independent playback/gain; actual audio continuity and calibrated latency; network/AP/hotspot transition and DHCP change; two paired PC selection/fallback; screen-off/OEM Doze; output-route changes; packet-loss/jitter audio; supported capture formats.
+- **Next:** one coordinated pass using `docs/FIRST_RELEASE_ACCEPTANCE.md`, recording device/OS/build/source SHA and PASS/FAIL/NOT TESTED.
+
+### Release signing — unverified
+- No formal Release workflow run. Android keystore and GPG secret availability remain unknown; do not infer they exist from successful Debug APK generation.
+- No `v1.0.0` tag and no public Release. Release workflow remains intended to fail closed until signed assets, installer tests, signatures and updater metadata pass.
+
+### Known parked limits / out-of-scope issue
+- #24 API 37+ same-configuration AAudio route callback remains parked; pre-37 stream-disconnect recovery is covered. No API 37 physical device evidence.
+- AudioFocus `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` is a no-op, but ducking is outside the fixed 15-task first-release scope. Do not silently count it as an incomplete scoped task.
+- Process death is not guaranteed to restart Android playback: service uses `START_NOT_STICKY`.
+
+### PR hygiene
+- PR #7: open, non-draft, mergeable and `clean`; head `deac92e0b050b7766f34ad76ba11d1a28f790559`.
+- PR #6: open, 8 commits ahead of main; diverged from PR #7 (PR #7 has 88 commits ahead of the common main base and does not share PR #6's commit ancestry). It touches overlapping validation, emulator, microphone-removal and service files; do not merge it wholesale or close it before a path-by-path final diff review.
+- PR #4: open Draft, `dirty`, based on a stale commit rather than current `main`; do not merge wholesale (USB/ADB paths and microphone work are not in first-release scope).

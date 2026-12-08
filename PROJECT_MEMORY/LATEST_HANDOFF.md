@@ -1,19 +1,23 @@
 # Latest Audio-Go handoff
 
-Updated: 2026-12-08  
+Updated: 2026-12-09 (Asia/Singapore)  
 Repository: `Dreamboat-Q/AudioGo`  
 Active branch: `work/v1.0.0-release-remediation` · PR [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7)  
 Protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde`  
-Last fully validated PR head before retry-hardening change: `e1131f4727a5060942e63b23cf728f0b968ff568`
+Latest PR head: `deac92e0b050b7766f34ad76ba11d1a28f790559` · application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`
 
 ## Current verified state
 
-- PR #7 is open against protected `main`; branch head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`; application source SHA `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; not merged.
-- CI Validation run `48033540914`: **SUCCESS**, all seven jobs passed.
-- Test Builds run `48033540789`: **SUCCESS on attempt 1**. Windows desktop x64 and MSI install-test build passed; Android Universal and ARM64 debug APKs both built; API 31 x86_64 emulator install/launch/uninstall passed.
-- Emulator checks verified the app-owned foreground playback service, multicast lock while playing/paused/screen-off-paused, clean stop/release and uninstall. This is emulator lifecycle evidence only.
-- Artifacts: Windows x64 `16155976624` (5,410,644 bytes); MSI install-test `16155571600` (4,701,851 bytes); Android Universal debug `16156053089` (269,576,097 bytes); Android ARM64 debug `16156013544` (72,234,671 bytes); Opus benchmark `16155788266` (911 bytes). All are test/debug outputs, not signed production assets.
-- Frontend checks passed including 344 tests / 36 files; Windows Rust backend and volume-reader tests passed; Android Rustfmt, Clippy and JVM tests passed; website checks, dependency audit and rollback safety passed.
+- PR #7 is open, non-draft, mergeable and `clean`; its head is `deac92e0b050b7766f34ad76ba11d1a28f790559`, based on protected `main` `a587fc2d4a31eeb7cca1f22783350061785d1bde`. No merge was performed.
+- Application audio/source SHA remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; later commits are documentation or CI workflow changes.
+- CI Validation `48035914541`: **SUCCESS**, all seven jobs passed.
+- Test Builds `48035914523`: **SUCCESS**, all three jobs passed on attempt 1.
+- Windows: x64 portable test package and MSI install-test built; MSI install/launch/uninstall and firewall-rule cleanup checks passed.
+- Android: Universal and ARM64 debug APKs built; API 31 x86_64 emulator passed install, launch, foreground playback service, multicast lock while playing/paused/screen-off-paused, stop/lock release and uninstall.
+- CI detail: Frontend 344 passed / 0 failed across 36 files; Windows backend 480 + 91 + 77 passed; Windows Volume Reader 20 + 8 passed; website 4 tests passed; rollback safety 5 scenarios passed; Android backend Clippy/JVM tests passed.
+- Artifacts: Windows x64 `16155433749` (5,410,642 bytes); MSI `16155184976` (4,701,537 bytes); Android Universal Debug `16155244290` (269,576,088 bytes); Android ARM64 Debug `16157865148` (72,234,673 bytes); Opus benchmark `16156389775` (909 bytes). All are unsigned debug/test outputs, not production release assets.
+- Test Builds and formal Release APK steps have three bounded attempts with 60s/120s exponential backoff; third failure remains fatal.
+- Physical Windows + Android acceptance remains **0/15**. No public GitHub Release or version tag exists; Android keystore/GPG secret availability has not been verified by a formal release run.
 - Auto-discovery tests cover startup/offline recovery, fresh DHCP address, stable paired identity, lowest measured HTTPS control-probe RTT among paired PCs, fallback, unknown-PC rejection and same-IP active-network changes. This RTT is a control-plane selection metric, **not** actual UDP audio RTT or guaranteed lowest end-to-end audio latency.
 - Production Opus frame duration remains 10 ms.
 - Physical acceptance remains **0/15**. Emulator checks do not prove real-phone audio, Wi-Fi handover, OEM Doze or acoustic latency.
@@ -62,3 +66,13 @@ Do not publish a stable release yet. CI and cloud install checks are green, but 
 - Test Builds now use three bounded Android APK attempts with 60-second then 120-second backoff (replacing the previous 25-second pauses).
 - Formal Release now applies the same bounded backoff to Universal and ARM64 APK generation before signing. Three failed attempts still fail the job and keep the release fail-closed.
 - These changes address transient Maven/Gradle dependency throttling only; they do not change app audio behavior, acceptance criteria or signing requirements. Exact-head workflows are pending for this candidate commit.
+
+
+## Progress comparison — 2026-12-09 (Asia/Singapore)
+
+- Last reliable report baseline: code head `7c7ec3fd`; CI failed one UDP capture test (479 passed / 1 failed) and Test Builds were cancelled. The first-release denominator was 15; physical acceptance was 0/15.
+- Today’s delta: one UDP test reliability fix (`0cb9ef2`), two docs-only reconciliation commits (`4849b13`, `e1131f4`), one CI build-resiliency commit (`deac92e`). No new user-facing first-release feature; no first-release task moved into physical acceptance.
+- Current exact-head CI and Test Builds now pass. This closes the prior CI/build blocker, not the physical-device/release blocker.
+- Do not report an overall weighted percent: no approved task weights or baseline percentage exist. Count source coverage and physical acceptance separately.
+- PR #6 remains open and diverged (8 commits on #6 vs 88 on #7, merge base `main`); PR #4 is Draft/dirty and has a stale base. PR #7 is the active clean candidate; do not merge the other branches wholesale.
+- No tags/releases; formal signing not tested; physical acceptance 0/15.

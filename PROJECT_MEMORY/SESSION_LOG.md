@@ -604,3 +604,36 @@ Complete the single coordinated physical acceptance procedure in `docs/FIRST_REL
 ### Remaining
 - Physical Windows + Android acceptance remains 0/15.
 - No PR merge, tag, public Release or formal signing test. Android API 37+ same-configuration routing callback remains parked.
+
+
+## 2026-12-09 — full progress reconciliation against prior report
+
+### Baseline and exact delta
+- Recovered the last reliable progress-report baseline from the branch history: PR #7 code head `7c7ec3fd77aba93c277d83440357dc1bf57edebd`. At that head, CI run `47992762002` failed one UDP capture test (479 passed, 1 failed); Test Builds `47992762126` was cancelled.
+- No trustworthy weighted overall percentage was present in the prior report or task tracker. Task weights have never been agreed; do not invent one.
+- Commits since baseline:
+  1. `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`: bounded UDP capture test retry; product runtime behavior unchanged.
+  2. `4849b137660e9e330a27cdba5bbc40b107ef6e9d`: documentation-only project-memory synchronization.
+  3. `e1131f4727a5060942e63b23cf728f0b968ff568`: documentation-only test/build reconciliation.
+  4. `deac92e0b050b7766f34ad76ba11d1a28f790559`: bounded 60s/120s Android Gradle retry/backoff in Test Builds and Release; documentation updates.
+- No new first-release user-facing feature was added. No first-release item moved into physical acceptance. This delta repaired pipeline reliability and validation evidence, not the user-facing feature count.
+
+### Exact latest validation
+- PR #7 head `deac92e0b050b7766f34ad76ba11d1a28f790559`, application-source SHA `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`. Protected main remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI `48035914541`: SUCCESS, 7/7 jobs.
+- Test Builds `48035914523`: SUCCESS, 3/3 jobs. Windows MSI install-test, Android Universal/ARM64 APKs and API 31 x86_64 emulator lifecycle all passed.
+- Frontend 344/0 across 36 files; Windows Cargo groups 480 + 91 + 77; Volume Reader 20 + 8; website 4; release rollback 5 scenarios.
+- Artifacts: Windows `16155433749`; MSI `16155184976`; Android Universal `16155244290`; Android ARM64 `16157865148`; Opus benchmark `16156389775`.
+- The Android retry logic was validated by the successful normal run but was not forced through an induced HTTP 429 retry. Prior Maven Central 429 on `48025615062` was recovered by rerunning only the failed Android job; the newer full build `48033540789` and latest build `48035914523` succeeded on first attempt.
+
+### Current PR and release status
+- PR #7 open, non-draft, clean/mergeable; no merge. Main remains protected/unchanged.
+- PR #6 open and diverged, with 8 commits on #6 versus 88 commits on #7 from main; overlapping release/emulator/service/microphone-scope files. It has not been merged or closed. Do not wholesale merge.
+- PR #4 remains Draft/dirty on an outdated base. Do not merge wholesale.
+- No version tag and no public Release. No formal release/signing run; Android keystore and GPG secret availability remain unverified.
+- Physical acceptance remains 0/15. API 37+ same-config AAudio routing callback remains parked; AudioFocus ducking remains out of first-release scope.
+
+### Progress accounting
+- The first-release denominator is unchanged at 15 (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain excluded.
+- Source/automated work exists across the 15 task items, but no item can be marked physically accepted from CI or emulator evidence alone. Physical acceptance is 0/15 now and was 0/15 at baseline.
+- No weighted overall percent or workstream percentages are stored; task weights are undefined. Report stage results separately (source, automated, package, physical).
