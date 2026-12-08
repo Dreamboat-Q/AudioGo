@@ -645,3 +645,24 @@ Complete the single coordinated physical acceptance procedure in `docs/FIRST_REL
 - Artifacts: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
 - PR #6 was closed as superseded by PR #7, not merged. Its branch history remains. PR #7 has no formal review submissions yet. PR #4 remains Draft/dirty.
 - No application source changed; physical acceptance remains 0/15; no Release/tag/signing run.
+
+
+## 2026-12-09 — continued exact-head audit and handoff synchronization
+
+### Verified state
+- PR #7 branch `work/v1.0.0-release-remediation` exact head before this documentation checkpoint: `5a3ac799f51ec48244a75855b409f1280a5fe4d9`; protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI Validation `48119694131`: SUCCESS, 7/7 jobs. Test Builds `48119693839`: SUCCESS, 3/3 jobs.
+- Windows MSI install/launch/uninstall, firewall rule checks and preservation sentinel passed. Android Universal/ARM64 debug APKs built; API31 x86_64 emulator install/launch/uninstall passed.
+- Artifacts: Windows x64 `16195151255`; MSI `16193403667`; Android Universal `16193819570`; Android ARM64 `16195562246`; Opus benchmark `16194986390`.
+- PR #7 has no submitted formal reviews. PR #6 is closed unmerged; PR #4 remains Draft/dirty.
+
+### Audit performed
+- Sampled the MSI firewall ownership/scope implementation and its preservation test; Android emulator test hook and BuildConfig.DEBUG guard; CPAL digital-silence sample formats; WASAPI PCM8/24/64 and float64 decoder paths; updater required-asset/signature checks; and release rollback fail-closed logic.
+- No new defect was demonstrated in this review sample; no application source edit was justified.
+- The debug-only emulator service hook is gated by BuildConfig.DEBUG. The formal signed APK is separately smoke-tested for package startup and uninstall; neither test claims PC-to-phone audio streaming.
+
+### Remaining hard gates
+- Physical Windows + Android acceptance remains 0/15. Emulator and MSI cloud tests do not establish audible playback, hardware volume/mute, Wi-Fi handover, OEM screen-off/Doze, packet-loss audio quality or calibrated latency.
+- No public tag/Release or formal signing run. Android release keystore and GPG secret access remain unverified.
+- Do not merge or publish until physical acceptance and protected review are complete. Do not merge PR #4 wholesale; microphone remains deferred and USB/ADB remains prohibited.
+- Local working-tree cleanliness cannot be determined through GitHub; state remains unknown.
