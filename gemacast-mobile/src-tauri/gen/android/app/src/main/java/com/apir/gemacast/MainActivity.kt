@@ -17,8 +17,6 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import android.widget.CheckBox
-import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.Keep
 import androidx.core.content.FileProvider
@@ -554,22 +552,16 @@ class MainActivity : TauriActivity() {
             val appState = getSharedPreferences(APP_STATE_PREFERENCES, Context.MODE_PRIVATE)
             if (appState.getBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, false)) return
 
-            val dontShowAgain = CheckBox(this).apply { text = "Do not show this again" }
-
-            val inset = (24 * resources.displayMetrics.density).toInt()
-            val checkboxRow =
-                    FrameLayout(this).apply {
-                        setPadding(inset, inset / 2, inset, 0)
-                        addView(dontShowAgain)
-                    }
+            // This is an optional first-run prompt. Persist the dismissal before
+            // showing it so choosing "Not Now" never becomes a recurring interruption.
+            appState.edit().putBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, true).apply()
 
             AlertDialog.Builder(this)
-                    .setTitle("Battery Optimization")
+                    .setTitle("Background playback")
                     .setMessage(
-                            "To prevent audio from stuttering, Gemacast needs to be excluded from battery optimizations. Please disable battery optimization for Gemacast in the setting."
+                            "Android battery restrictions may limit background playback. You can optionally open system settings to exempt Gemacast. Choosing Not Now will not block playback or show this prompt again."
                     )
-                    .setView(checkboxRow)
-                    .setPositiveButton("Allow") { _, _ ->
+                    .setPositiveButton("Open settings") { _, _ ->
                         try {
                             val intent =
                                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
@@ -580,11 +572,6 @@ class MainActivity : TauriActivity() {
                         }
                     }
                     .setNegativeButton("Not Now", null)
-                    .setOnDismissListener {
-                        if (dontShowAgain.isChecked) {
-                            appState.edit().putBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, true).apply()
-                        }
-                    }
                     .show()
         } catch (e: Exception) {
             e.printStackTrace()

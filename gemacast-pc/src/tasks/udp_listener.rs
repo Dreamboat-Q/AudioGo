@@ -3,7 +3,7 @@
 //! Spawns two tasks:
 //! 1. The [`PresenceListener`] receive loop (forwards raw messages to a channel).
 //! 2. A relay that copies messages into the shared inbound control channel
-//!    (merging UDP and ADB-sourced control messages into one stream).
+//!    (merging inbound UDP control messages into one stream).
 
 use std::net::SocketAddr;
 use std::sync::Arc;

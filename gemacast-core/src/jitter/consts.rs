@@ -116,7 +116,7 @@ pub(super) const EXPAND_NCC_THRESHOLD: f32 = 0.85;
 /// consecutive expansions are never identical. `conceal_frame` re-stages history
 /// from its own output, so the pitch search reconverges on the same period — a
 /// stuck note. Bounded three ways: `max_missing_for` resets the stream at 100
-/// frames (1s) on ADB/USB/5GHz and 300 (3s) on 2.4GHz; the measured p95 hold is
+/// frames (1s) on clean 5GHz/Ethernet links and 300 (3s) on 2.4GHz; the measured p95 hold is
 /// 260ms; and this gain is low enough that a sustained tail is quiet.
 /// `TimescaleTally::floor_frames` counts frames emitted at the floor so the risk
 /// can be graded from a capture rather than a model.

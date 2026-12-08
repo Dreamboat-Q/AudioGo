@@ -156,7 +156,7 @@ pub(super) struct TargetBreakdown {
     pub histogram_base: f32,
     /// **Reported, not authoritative.** `inter_burst_gap + 2` — what the removed
     /// burst term *would* have demanded. Kept in the log so the next capture can
-    /// confirm it stays dead, and so the divergence from `gap_floor` (one ADB
+    /// confirm it stays dead, and so the divergence from `gap_floor` (one legacy capture
     /// capture: 5783.5 vs a `max_gap` of 24) stays visible instead of silently
     /// returning.
     pub burst_floor: f32,
@@ -369,7 +369,7 @@ impl TargetController {
         // only **boolean-gated** term in the chain: it could not rise or fall, only
         // step, by whatever the un-aged EWMA happened to hold. Measured in the
         // field directly:
-        //   - ADB (a *cable*): `inter_burst_gap` averaged 1485 frames, peaked at
+        //   - legacy capture (a *cable*): `inter_burst_gap` averaged 1485 frames, peaked at
         //     5783.5 (57.8s), while the honest `max_gap` on the same log averaged
         //     7.8 and peaked at 24. It won 168 of 472 depth decisions there.
         //   - 2.4GHz: `gap_floor` sat stable at ~39 while `burst_floor` swung
@@ -437,10 +437,10 @@ impl TargetController {
         /// micro-oscillation would otherwise fire a splice per swing. The field
         /// shows the widening never reached that link: **2.4GHz runs a 32-frame
         /// target**, where `MIN_BAND` does not bind at all and the band is
-        /// `target/4 = 8` frames either way. It bound on 100% of ADB windows and
+        /// `target/4 = 8` frames either way. It bound on 100% of legacy capture windows and
         /// 60% of 5GHz ones — the two links where the cost is pure latency.
         ///
-        /// On ADB the cost was the whole complaint. Target measured 5.3 frames,
+        /// On legacy capture the cost was the whole complaint. Target measured 5.3 frames,
         /// so `low = 3` and `high = max(5, 3+4) = 7`; measured `avg_filtered` was
         /// **7.4** against an `avg_high_limit` of **7.4**. The filtered level was
         /// parked exactly on its own trigger — arming in 45% of windows, draining
@@ -1070,8 +1070,8 @@ mod tests {
 
     /// `inter_burst_gap` was once the fourth term of the `.max()` chain and the
     /// only boolean-gated one, so it could not rise or fall — only step. The field
-    /// measured it at 5783.5 frames (57.8s) on a USB cable while `max_gap` on the
-    /// same capture peaked at 24, and it won 168 of 472 ADB depth decisions. These
+    /// measured it at 5783.5 frames (57.8s) on a legacy wired capture while `max_gap` on the
+    /// same capture peaked at 24, and it won 168 of 472 legacy capture depth decisions. These
     /// tests fix the division of labour it was removed for: burst detection may
     /// buy *headroom* on a gap the link actually delivered, and may not invent
     /// depth on its own.
@@ -1086,7 +1086,7 @@ mod tests {
     mod burst_detection_must_not_own_the_depth {
         use super::*;
 
-        /// The ADB pathology, reduced: burst active, an absurd inter-burst gap, and
+        /// The legacy capture pathology, reduced: burst active, an absurd inter-burst gap, and
         /// a link that delivered everything on time. The 4-frame histogram seed
         /// (`reset_histogram_to_seed`) is the honest cold-start depth and is what
         /// must win — not a 57.8s phantom.
@@ -1095,7 +1095,7 @@ mod tests {
             let config = cfg();
             let control = TargetController::new();
             let mut stats = JitterStats::new();
-            // The measured ADB peak, verbatim.
+            // The measured legacy capture peak, verbatim.
             stats.force_burst_state(true, 5783.5);
 
             let b = control.target_breakdown(&config, &stats);
@@ -1122,7 +1122,7 @@ mod tests {
 
         /// The general form: whatever the burst term holds, the depth must be
         /// exactly what the *honest* terms justify. Sweeps the delivered gap across
-        /// the range the field logs produced (ADB 7.8 avg / 24 peak, 2.4GHz 25.6 avg
+        /// the range the field logs produced (legacy capture 7.8 avg / 24 peak, 2.4GHz 25.6 avg
         /// / 39 peak) against a burst term an order of magnitude above each.
         #[test]
         fn burst_detection_should_not_raise_the_target_above_the_measured_gap() {
@@ -1447,7 +1447,7 @@ mod tests {
     /// NetEQ's `window_20ms` (`delay_manager.cc:417-426`) is 20ms; we ran 40ms
     /// for three rounds on the theory that it absorbed 2.4GHz micro-oscillation.
     /// It never reached that link — 2.4GHz measured a 32-frame target, far above
-    /// where the constant binds — and on ADB it raised the drain trigger to 7
+    /// where the constant binds — and on legacy capture it raised the drain trigger to 7
     /// frames against a measured target of 5.3, which is the ~100ms the buffer
     /// parked at.
     mod the_drain_dead_band_governs_only_small_targets {
@@ -1455,7 +1455,7 @@ mod tests {
 
         #[test]
         fn the_drain_dead_band_should_be_twenty_milliseconds_at_a_small_target() {
-            // ADB's measured target. `low = 3`; the band must be 20ms, not 40ms,
+            // legacy capture's measured target. `low = 3`; the band must be 20ms, not 40ms,
             // so `high` lands on the target instead of 2 frames above it.
             let Band { low, high } = TargetController::buffer_limits(5);
             assert_eq!((low, high), (3, 5), "40ms would have given (3, 7)");
@@ -1487,7 +1487,7 @@ mod tests {
             );
         }
 
-        /// The ADB complaint in one assertion. `high` is the level the filtered
+        /// The legacy capture complaint in one assertion. `high` is the level the filtered
         /// buffer drains *down to*, so a `high` above `target` is latency the
         /// controller asked for and the drain then refuses to give back. The field
         /// measured `avg_filtered` 7.4 against `avg_high_limit` 7.4 — the buffer

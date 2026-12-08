@@ -990,11 +990,11 @@ mod under_delivery {
         );
 
         // The healthy floor actually observed in the field: 5GHz bottomed out at
-        // 0.90 of nominal across 257 windows, ADB likewise across 205. Neither may
+        // 0.90 of nominal across 257 windows, legacy capture likewise across 205. Neither may
         // trip the detector, or the signal is noise.
         assert!(
             !JitterBufferManager::is_under_delivering(90, expected),
-            "0.90 of nominal is the measured healthy floor on ADB and 5GHz",
+            "0.90 of nominal is the measured healthy floor on legacy capture and 5GHz",
         );
         // ...and the 2.4GHz collapse population, which tops out at 0.57, must.
         assert!(
@@ -2525,9 +2525,9 @@ mod drain {
 
     /// the fast (emergency-drain) acceleration tier keys on the IIR-filtered
     /// buffer level, not instantaneous occupancy. A single transient burst — the
-    /// characteristic delivery pattern of TCP/ADB — must NOT push the filtered level
+    /// characteristic delivery pattern of legacy burst — must NOT push the filtered level
     /// past the fast threshold, so the low-quality (NCC 0.5) crossfade does not fire
-    /// on every burst (the cause of the constant electric/buzzy tone on ADB).
+    /// on every burst (the cause of the constant electric/buzzy tone on legacy capture).
     #[test]
     fn transient_burst_should_not_engage_fast_drain_tier() {
         let (mut manager, mut encoder, mut prod, mut cons) = setup_env();
@@ -2545,7 +2545,7 @@ mod drain {
         manager.fill_output(&mut output, 1.0);
         assert!(!manager.flow.is_prebuffering);
 
-        // Dump a large burst at once (TCP/ADB batching): instantaneous occupancy
+        // Dump a large burst at once (legacy burst batching): instantaneous occupancy
         // jumps far past the fast threshold, but the IIR filter (α≈0.98-0.99) only
         // nudges the filtered level a little per callback.
         for seq in (MIN_DEPTH as u64 + 1..).take(40) {
@@ -2676,7 +2676,7 @@ mod drain {
     /// it essentially always, and the field census measured the consequence —
     /// `declined_rms_mask` on 93-96% of 36 455 drain attempts across three links,
     /// 243 splices in 881 seconds. "Deferred until a quiet moment" was in practice
-    /// "never", so the buffer parked at 99ms against a 76ms target on ADB and
+    /// "never", so the buffer parked at 99ms against a 76ms target on legacy capture and
     /// starvation went 0 → 14 episodes on a cable.
     ///
     /// The quiet moment never arrives on music. So the drain must fire here, and
@@ -2808,10 +2808,10 @@ mod drain {
         );
     }
 
-    /// Three early field captures across ADB, 2.4GHz and 5GHz contain zero
+    /// Three early field captures across legacy capture, 2.4GHz and 5GHz contain zero
     /// accelerate/expand/drain lines, because the timescale layer logs at
     /// `trace!` and the mobile crate installs `LevelFilter::Info`. The buffer
-    /// was measurably parked above its high limit on ADB and the log could not
+    /// was measurably parked above its high limit on legacy capture and the log could not
     /// say whether the drain never armed, was rate-limited, or was refused by
     /// the masking gate — three different defects with three different fixes.
     ///
@@ -3031,7 +3031,7 @@ mod drain {
     /// Both prior forms failed the same way. `4 * high_limit` was ~2 seconds of
     /// audio and was removed for never firing; `high_limit + 15` replaced it and
     /// the field census says it did not fire either — 0.0% / 0.2% / 0.0% of windows
-    /// on ADB / 5GHz / 2.4GHz, against thresholds of 22.7 / 24.3 / 49.8 frames and
+    /// on legacy capture / 5GHz / 2.4GHz, against thresholds of 22.7 / 24.3 / 49.8 frames and
     /// filtered levels parked at 9.12 / 9.86 / 18.79.
     ///
     /// The direction is what this test pins: a flat margin is a *smaller* fraction
@@ -3067,7 +3067,7 @@ mod drain {
         }
     }
 
-    /// ADB's measured target is ~5 frames, so `high_limit` is ~5-7 and the old flat
+    /// legacy capture's measured target is ~5 frames, so `high_limit` is ~5-7 and the old flat
     /// 150ms margin put the emergency tier at 20-22 frames — 200-220ms of latency
     /// on a *cable*, which is the "buffer jumps to 250ms++" report. The tier has to
     /// be reachable before a quarter second on the links that have no excuse for
@@ -3724,12 +3724,12 @@ mod preemptive_growth {
     /// top of `occupied <= 1`. The field census measured the cost: **7 expands in
     /// 881 seconds** across all three links, because program material does not sit
     /// in that band. The underrun defence was therefore unavailable at exactly the
-    /// moments it exists for, and the buffer starved instead — ADB 0 → 14 episodes
+    /// moments it exists for, and the buffer starved instead — legacy capture 0 → 14 episodes
     /// on a cable.
     ///
     /// Starvation runs `generate_plc`, which does not fade until
     /// `conceal_run > 3`, so the first three frames of every episode are raw
-    /// extrapolation; 50% of ADB's episodes were ≤30ms, entirely inside that band.
+    /// extrapolation; 50% of legacy capture's episodes were ≤30ms, entirely inside that band.
     /// The trade is not "a splice vs. nothing" — it is one NCC-0.9-gated pitch
     /// period against a whole frame of unfaded PLC.
     #[test]
@@ -3940,7 +3940,7 @@ mod timescale_cooldown {
 
     /// Shortening the interval as the band widens makes traversal time constant
     /// instead of proportional to the target. The three field-measured targets
-    /// are the cases that matter: ADB must come out bit-identical (that is what
+    /// are the cases that matter: legacy capture must come out bit-identical (that is what
     /// keeps a field regression attributable to the scaling rather than to a
     /// link), and the two links whose `declined_cooldown` the scaling exists to
     /// reduce must actually shorten.
@@ -3949,7 +3949,7 @@ mod timescale_cooldown {
         assert_eq!(
             timescale_interval(6),
             TIMESCALE_INTERVAL_BASE,
-            "ADB (target 6, band 1) must be bit-identical to the flat constant",
+            "legacy capture (target 6, band 1) must be bit-identical to the flat constant",
         );
         assert_eq!(
             timescale_interval(13),
@@ -3983,7 +3983,7 @@ mod timescale_cooldown {
     /// quality control, and this only decides how often it is consulted.
     ///
     /// Paired with the small-target end, which must *not* be floored down —
-    /// scaling that shortened ADB too would be a behavioural change on the one
+    /// scaling that shortened legacy capture too would be a behavioural change on the one
     /// link with four artifact-free rounds behind it.
     #[test]
     fn the_cooldown_must_not_fall_below_the_adb_floor_at_a_small_target() {
@@ -3991,7 +3991,7 @@ mod timescale_cooldown {
             assert_eq!(
                 timescale_interval(target),
                 TIMESCALE_INTERVAL_BASE,
-                "target {target} has a 1-frame band and must keep the ADB-calibrated \
+                "target {target} has a 1-frame band and must keep the legacy-capture-calibrated \
                      interval — nothing about a small buffer justifies splicing faster",
             );
         }
@@ -5043,7 +5043,7 @@ mod pitch_concealment {
 /// a virgin decoder's zeros — and left the gain schedule that was written for the
 /// output it replaced. That schedule reached exact digital silence at
 /// `conceal_run == 7` (60ms), and across 64 rebuffer holds on five links it muted
-/// **382 frames / 3820ms** to zero: 57.9% of every 2.4GHz hold, 77.5% of ADB's,
+/// **382 frames / 3820ms** to zero: 57.9% of every 2.4GHz hold, 77.5% of legacy capture's,
 /// with **39/64 holds running past frame 7**. That is the "dropout" the field
 /// reported. See [`super::super::consts::CONCEAL_FADE_FLOOR`].
 ///
