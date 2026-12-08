@@ -512,6 +512,7 @@ class GemaCastService : Service() {
         // The foreground service owns playback independently of the Activity task.
         // Swiping the UI from recents must not disconnect an active stream.
         // The notification's explicit Disconnect action remains the stop path.
+        logDebugMulticastLockState("TASK_REMOVED")
         super.onTaskRemoved(rootIntent)
     }
 

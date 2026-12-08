@@ -43,6 +43,27 @@ assert_foreground_service() {
   echo "PASS: playback foreground service active during $phase"
 }
 
+remove_activity_task_from_recents() {
+  local dump task_id
+  dump="$(adb shell dumpsys activity activities 2>/dev/null)"
+  task_id="$(printf '%s\\n' "$dump" | awk -v package="$PACKAGE" '
+    /Task\\{/ { task_line = $0 }
+    index($0, package) && task_line ~ /Task\\{/ {
+      if (match(task_line, /#[0-9]+/)) {
+        print substr(task_line, RSTART + 1, RLENGTH - 1)
+        exit
+      }
+    }
+  ')"
+  if [[ -z "$task_id" ]]; then
+    echo "FAIL: could not resolve Audio-Go task ID before Recents removal"
+    printf '%s\\n' "$dump" | grep -C 3 -F "$PACKAGE" || printf '%s\\n' "$dump" | tail -100
+    exit 1
+  fi
+  echo "Removing Audio-Go Activity task #$task_id from Recents (without force-stop)"
+  adb shell am stack remove "$task_id"
+}
+
 assert_lock_log() {
   local expected="$1"
   local attempt
@@ -94,7 +115,28 @@ echo "PASS: app process alive (PID $PID)"
 assert_foreground_service "screen-on playback"
 assert_lock_log "SERVICE phase=PLAYING held=true"
 
-# Pause while the Activity is still foreground. The service must retain its
+# Remove the Activity task exactly as a user swiping Audio-Go away from Recents
+# would, without force-stopping the package. The started foreground service must
+# outlive its UI task and retain its own multicast lock.
+remove_activity_task_from_recents
+sleep 3
+assert_foreground_service "after Activity task removal from Recents"
+assert_lock_log "SERVICE phase=TASK_REMOVED held=true"
+PID="$(adb shell pidof "$PACKAGE" || true)"
+if [ -z "$PID" ]; then
+  echo "FAIL: app process died after its Recents task was removed"
+  dump_debug_logs
+  exit 1
+fi
+echo "PASS: app process remains alive after Recents task removal (PID $PID)"
+
+# Reopen the UI to continue the pause/screen-off checks and then stop the
+# service through the same app-owned debug path.
+adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
+sleep 3
+assert_foreground_service "after reopening UI from Recents removal"
+
+# Pause while the Activity is foreground. The service must retain its
 # discovery multicast lock even though CPU/Wi-Fi performance locks are released.
 send_debug_service_action "SYNC_PAUSED" >/dev/null
 sleep 3
