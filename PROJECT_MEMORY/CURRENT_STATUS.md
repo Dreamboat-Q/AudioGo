@@ -65,3 +65,15 @@ Discovery starts automatically on app open. With auto-reconnect enabled, the app
 - Exact-head Test Builds run `47876500680`: Windows desktop test build and Android arm64 test APK were still running; no artifact or emulator acceptance is claimed yet.
 - Physical Windows/Android acceptance remains NOT TESTED (0/15 groups). No public v1.0.0 release or tag is claimed. Android keystore/GPG secret availability remains unconfirmed.
 - Next: wait for Windows/Android backend checks and both package builds; inspect failures on this exact SHA; verify Android emulator lifecycle gate if included in the build workflow; then update exact-SHA evidence. Continue release-signing and physical-device gates separately.
+
+
+## 2026-12-08 live reconciliation — PR #7 head `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`
+
+- Protected `main` is `a587fc2d4a31eeb7cca1f22783350061785d1bde`; PR #7 is open against main and not merged.
+- Exact-head CI `47884484237` and Test Builds `47884484375` both SUCCESS.
+- Windows test: EXE build and MSI install/launch/uninstall passed. Firewall test verified only installer-owned rules were removed and a user-owned rule was preserved.
+- Android test: Universal and ARM64 debug APKs built. Universal APK passed API 31 x86_64 emulator install/launch/process/Activity-lock/service-lock/screen-off-paused/stop/uninstall checks. This is emulator lifecycle validation, not a physical phone playback test.
+- Frontend: 344 tests across 36 files passed. Windows Rust test binaries reported 480 + 91 + 77 passing; Windows Volume Reader tests 20 + 8 passed. Android JVM test task and Clippy passed. Website tests: 4 passed. Release rollback safety: all 5 scenarios passed.
+- Artifacts: portable Windows x64 `16089561011`; MSI install-test `16089286454`; Android Universal debug `16090351285`; Android ARM64 debug `16090550322`; Opus benchmark `16088947140`.
+- Physical acceptance remains 0/15 groups. No stable release/tag exists. Keystore/GPG secrets remain unconfirmed.
+- Audit gap: Android AudioFocus `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` branch is a no-op; actual ducking and its dedicated tests are absent. It is not one of the 15 currently defined release tasks.

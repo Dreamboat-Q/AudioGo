@@ -1,6 +1,6 @@
 # Audio-Go task tracker
 
-Last reconciled: 2026-12-06 · **First-release denominator: 15 tasks** (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 are future backlog only and excluded from progress/workload.
+Last reconciled: 2026-12-08 · **First-release denominator: 15 tasks** (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 are future backlog only and excluded from progress/workload.
 
 Status means source state only unless physical acceptance is explicitly recorded.
 
@@ -114,3 +114,13 @@ When a reported defect is fixed, record the fix and matching regression test and
 - Exact-head Test Builds run `47876500680`: Windows desktop test build and Android arm64 test APK were still running; no artifact or emulator acceptance is claimed yet.
 - Physical Windows/Android acceptance remains NOT TESTED (0/15 groups). No public v1.0.0 release or tag is claimed. Android keystore/GPG secret availability remains unconfirmed.
 - Next: wait for Windows/Android backend checks and both package builds; inspect failures on this exact SHA; verify Android emulator lifecycle gate if included in the build workflow; then update exact-SHA evidence. Continue release-signing and physical-device gates separately.
+
+
+## 2026-12-08 exact-head reconciliation — PR #7 `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`
+
+- All 15 fixed first-release tasks (#1–#7, #18–#20, #22–#26) have corresponding implementation/source work in the candidate. Automated tests/builds pass on the exact PR head as listed in TEST_RESULTS.md. This does **not** mean all 15 are physically accepted.
+- Automatic discovery now has code/tests for startup and offline recovery, stable paired-device identity, DHCP address refresh, concurrent RTT probing of paired PCs, fastest available selection, fallback, and rejection of unpaired PCs. Dynamic mDNS address refresh and USB/RNDIS exclusion also have regression tests.
+- Windows EXE/MSI build and MSI install/launch/uninstall/firewall cleanup passed in CI. Android Universal/ARM64 debug APKs built; Universal passed API 31 x86_64 emulator lifecycle and multicast-lock checks.
+- Physical acceptance: 0/15 groups. Volume/mute/keepalive, audible continuity, screen-off on OEM hardware, Wi-Fi/AP/hotspot switching, route changes, packet-loss/jitter audio quality and calibrated latency remain unverified on real devices.
+- Audio ducking is not a first-release task. Current Android AudioFocus callback explicitly does nothing on `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK`; no actual ducking or dedicated test exists. Do not mark complete or silently add to the 15-task denominator.
+- No public Release/tag. Debug/test artifacts are not production release assets. Android signing keystore and GPG secret access have not been confirmed.

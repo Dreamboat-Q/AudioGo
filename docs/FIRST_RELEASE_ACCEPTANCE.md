@@ -62,3 +62,8 @@ Only explicit device results count as physical acceptance. Use NOT TESTED rather
 - Exact-head Test Builds run `47876500680`: Windows desktop test build and Android arm64 test APK were still running; no artifact or emulator acceptance is claimed yet.
 - Physical Windows/Android acceptance remains NOT TESTED (0/15 groups). No public v1.0.0 release or tag is claimed. Android keystore/GPG secret availability remains unconfirmed.
 - Next: wait for Windows/Android backend checks and both package builds; inspect failures on this exact SHA; verify Android emulator lifecycle gate if included in the build workflow; then update exact-SHA evidence. Continue release-signing and physical-device gates separately.
+
+
+## Additional audit finding — Android audio-focus ducking (not in the 15-task scope)
+
+The current Android service requests audio focus only in Exclusive mode. Its `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` callback currently does nothing and lets notification audio mix over the stream. No dedicated unit/integration test covers this callback. This is not proof of audio ducking. If ducking is required, define the desired behavior and add a separate acceptance item; do not silently mark it complete or change the fixed 15-task denominator.

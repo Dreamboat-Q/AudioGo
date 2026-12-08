@@ -520,3 +520,34 @@ Morning comparison baseline PR head: `480d02cd2b398f19d3accb49905eda08c39d6295`.
 - Exact-head Test Builds run `47876500680`: Windows desktop test build and Android arm64 test APK were still running; no artifact or emulator acceptance is claimed yet.
 - Physical Windows/Android acceptance remains NOT TESTED (0/15 groups). No public v1.0.0 release or tag is claimed. Android keystore/GPG secret availability remains unconfirmed.
 - Next: wait for Windows/Android backend checks and both package builds; inspect failures on this exact SHA; verify Android emulator lifecycle gate if included in the build workflow; then update exact-SHA evidence. Continue release-signing and physical-device gates separately.
+
+
+## 2026-12-08 — exact PR #7 build and release readiness audit
+
+### Work completed
+- Recovered live repository state rather than relying on the previous handoff: protected main `a587fc2d4a31eeb7cca1f22783350061785d1bde`; PR #7 head `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`, open and unmerged.
+- Verified exact-head CI Validation `47884484237` and Test Builds `47884484375` are both successful.
+- Inspected Windows MSI logs: install, app launch, uninstall, installer-owned TCP/UDP firewall creation/removal, preservation of a user-owned firewall rule, and TCP/UDP port exclusion cleanup all passed.
+- Inspected Android emulator logs: Universal APK installed/launched/uninstalled; Activity multicast lock, foreground playback service and service multicast lock were verified while playing/paused/screen-off-paused; stop released locks cleanly.
+- Inspected auto-discovery tests: reconnect without cached last-PC address, offline startup and Wi-Fi recovery, DHCP fresh-address reconnect, paired-server lowest measured probe RTT, fallback to next available paired PC, unpaired-PC rejection, dynamic mDNS address, AP change with same local IP, and USB/RNDIS exclusion.
+- Inspected Android AudioFocus handling. `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` is explicitly a no-op ("just mix over it"); no actual ducking and no dedicated test exists. Current first-release 15-task scope does not include audio ducking.
+- Confirmed no public Release/tag exists. Current build artifacts are debug/test only; formal release workflow needs Android keystore and GPG secrets and has not run.
+
+### Exact-SHA evidence
+- Frontend: 344 tests across 36 files passed.
+- Windows Rust: test groups 480, 91 and 77 passed; Windows Volume Reader groups 20 and 8 passed.
+- Android Clippy/JVM test task passed; Website 4 tests passed; dependency audit and 5 release rollback scenarios passed.
+- Artifacts: portable Windows x64 `16089561011`, Windows MSI install-test `16089286454`, Android Universal `16090351285`, Android ARM64 `16090550322`, Opus benchmark `16088947140`.
+
+### Not done / not claimed
+- No physical PC + Android phone end-to-end acceptance (0/15 groups).
+- No calibrated acoustic ear-to-ear latency measurement.
+- No screen-off/OEM battery-policy, AP/hotspot handover, real packet-loss audio quality, physical route switching or real hardware volume/mute test.
+- No signed production APK, public Release, GPG signatures or updater manifest.
+- Audio ducking is not implemented/tested and remains outside current 15-task scope unless explicitly added.
+
+### Next
+1. Do not publish stable release until physical acceptance is recorded.
+2. Ask for the coordinated real-device acceptance when user can run it; do not pretend emulator is physical handset.
+3. If ducking is desired in v1.0.0, define behavior and add source + regression tests before release.
+4. After acceptance, merge through protected PR path and run the formal tag-driven Release workflow; share actual EXE/MSI and signed APK assets from the public Release.

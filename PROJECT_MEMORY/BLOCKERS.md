@@ -127,3 +127,23 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - Exact-head Test Builds run `47876500680`: Windows desktop test build and Android arm64 test APK were still running; no artifact or emulator acceptance is claimed yet.
 - Physical Windows/Android acceptance remains NOT TESTED (0/15 groups). No public v1.0.0 release or tag is claimed. Android keystore/GPG secret availability remains unconfirmed.
 - Next: wait for Windows/Android backend checks and both package builds; inspect failures on this exact SHA; verify Android emulator lifecycle gate if included in the build workflow; then update exact-SHA evidence. Continue release-signing and physical-device gates separately.
+
+
+## 2026-12-08 current release blockers
+
+### Physical acceptance — blocks stable release
+- **State:** 0/15 task groups recorded as physically accepted. CI and emulator tests are green, but no real Windows PC + Android handset end-to-end playback/network test is recorded.
+- **User impact:** Actual audible quality, Windows gain/mute propagation, keepalive audibility, screen-off reliability under OEM battery policy, route switching, network handover and acoustic latency remain unknown.
+- **Next:** One coordinated physical acceptance pass using `docs/FIRST_RELEASE_ACCEPTANCE.md`; record exact device/build/network and PASS/FAIL/NOT TESTED per group.
+- **Blocks other work:** Does not block documentation or code review; blocks public stable release under the project's acceptance policy.
+
+### Android AudioFocus ducking — scope gap, not silently complete
+- **Evidence:** `GemaCastService.kt` handles `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` by doing nothing and mixing notification audio over the stream. No dedicated AudioFocus/ducking test exists.
+- **User impact:** If the user expects Audio-Go playback to lower during notification/other-app interruptions, it currently will not do so through this callback.
+- **Scope:** Not included in the fixed 15 tasks. Do not count as a completed feature or silently add it to the denominator. Requires explicit behavior specification before implementation.
+- **Blocks:** Stable release only if the user confirms ducking is a first-release requirement; physical acceptance already blocks release regardless.
+
+### Production signing — unverified
+- **Evidence:** Formal workflow expects Android keystore secrets and GPG private key/passphrase matching fingerprint `39CC5E917268B9C8BCDF8808CD07F0895F742E6F`. No formal Release run has verified them.
+- **User impact:** Current APKs are debug/test builds and cannot be represented as signed production APKs.
+- **Next:** Formal release workflow after physical acceptance; it keeps the Release Draft until signed assets, Windows/Android installer gates, GPG signatures and updater metadata succeed.

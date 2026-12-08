@@ -80,3 +80,15 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - Exact-head Test Builds run `47876500680`: Windows desktop test build and Android arm64 test APK were still running; no artifact or emulator acceptance is claimed yet.
 - Physical Windows/Android acceptance remains NOT TESTED (0/15 groups). No public v1.0.0 release or tag is claimed. Android keystore/GPG secret availability remains unconfirmed.
 - Next: wait for Windows/Android backend checks and both package builds; inspect failures on this exact SHA; verify Android emulator lifecycle gate if included in the build workflow; then update exact-SHA evidence. Continue release-signing and physical-device gates separately.
+
+
+## 2026-12-08 — PR #7 exact-head CI and build evidence
+
+- Candidate SHA: `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`; branch `work/v1.0.0-release-remediation`; PR #7 open against protected main `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI Validation run `47884484237`: SUCCESS. Jobs: Windows backend, Android backend, frontend, website, Rust dependency audit, release rollback safety and aggregate CI all passed. Frontend: 344 tests / 36 files; Windows Rust groups: 480 + 91 + 77; Windows Volume Reader groups: 20 + 8; website: 4 tests. Android Clippy and JVM unit test task passed.
+- Test Builds run `47884484375`: SUCCESS. Windows executable built; MSI built and passed custom-folder install cleanup, install/launch/uninstall, TCP/UDP LocalSubnet firewall checks, firewall preservation, and port-exclusion cleanup. Android Universal and ARM64 debug APKs built.
+- Android x86_64 emulator job `146864106539`: SUCCESS. Universal APK installed, app launched, Activity multicast lock acquired, process alive, playback foreground service and service multicast lock checked in playing/paused/screen-off-paused states, locks released on stop, APK uninstalled.
+- Artifacts: Windows portable x64 `16089561011` (5,410,644 bytes); Windows MSI install-test `16089286454` (4,700,338 bytes); Android Universal debug APK `16090351285` (269,600,478 bytes compressed artifact); Android ARM64 debug APK `16090550322` (72,216,060 bytes compressed artifact); Opus benchmark `16088947140` (906 bytes).
+- Test builds are debug/test artifacts. They are not signed production installers/APKs. No public Release or v1.0.0 tag exists. Formal Android keystore/GPG signing not run.
+- Physical Windows + Android acceptance: NOT TESTED (0/15 groups).
+- AudioFocus audit: `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` is a no-op/mix-through branch; no actual volume ducking and no dedicated regression test. This is outside the currently fixed 15 tasks.
