@@ -5,7 +5,7 @@ Repository: https://github.com/Dreamboat-Q/AudioGo
 Active branch: `work/v1.0.0-release-remediation`  
 Active PR: [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7) → `main`  
 Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
-Latest fully validated PR / workflow / documentation head: `d81265469a0456b1db50756f2bbb8bbf3033a0ec` (no application audio code change after the application SHA).  
+Latest fully validated PR / workflow head before the current documentation-only checkpoint: `5a3ac799f51ec48244a75855b409f1280a5fe4d9` (no application audio code change after the application SHA).  
 Protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged).
 
 ## Current exact-head gates
@@ -123,3 +123,10 @@ Never infer local working-tree cleanliness from GitHub. Never reuse an old perce
 - Artifacts: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus benchmark `16192063675`.
 - Android API 31 x86_64 emulator lifecycle passed. This is not physical audio acceptance.
 - PR #6 closed as superseded, not merged. PR #7 remains active; PR #4 remains Draft/dirty. No Release/tag.
+
+
+## 2026-12-09 — overnight continuation checkpoint
+
+- Latest docs-only commits: `4d08f0d32f5a8e0357c8cf45e2c8fdaf3fb2c731` (LATEST_HANDOFF) and `cc047c8508ad77bc33e8847b1760d0de81f00be0` (SESSION_LOG). Current branch head is the latter.
+- Exact parent PR head `5a3ac799f51ec48244a75855b409f1280a5fe4d9` passed CI `48119694131` (7/7) and Test Builds `48119693839` (3/3). The two documentation commits above require their own exact-head CI/build validation before being called validated.
+- No application source changed in this continuation. Physical acceptance remains 0/15; no release/tag/signing run. Keep PR #7 open until device acceptance and protected review.
