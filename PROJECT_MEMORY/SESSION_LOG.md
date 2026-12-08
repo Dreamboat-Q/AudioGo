@@ -564,3 +564,24 @@ Morning comparison baseline PR head: `480d02cd2b398f19d3accb49905eda08c39d6295`.
 - First-release denominator remains 15. The task tracker reports source implementation for all 15, but that must not be reported as 15/15 physically accepted: physical acceptance remains 0/15. No percentage baseline with agreed task weights exists in the tracker; do not invent a weighted overall percentage. Report implementation, automated verification, cloud/emulator and physical acceptance separately.
 - No formal Release or `v1.0.0` tag exists. Android release keystore and GPG signing secret availability remain unverified. No physical Windows + Android acceptance has been recorded.
 - Previous numeric progress report baseline could not be recovered from chat history. The closest evidence-backed code baseline for the immediate delta is `7c7ec3f`; the previous fully green packaged/emulator checkpoint was `90c11ad`.
+
+
+## 2026-12-08 — continued release-remediation review and exact-head verification
+
+### Work completed
+- Rechecked PR #7 and branch protection: PR #7 remains open; branch `work/v1.0.0-release-remediation` head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`; protected `main` remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`. No merge, tag or release was performed.
+- CI Validation `48025615054` passed all seven jobs on the exact PR head.
+- Test Builds `48025615062` attempt 1 hit Maven Central HTTP 429 while Gradle resolved Kotlin 2.0.21. Reran only the failed Android job; attempt 2 built Universal + ARM64 APKs and the Android x86_64 emulator lifecycle gate passed.
+- Audited discovery/mDNS/UDP worker ownership, Wi-Fi-only interface classification, active-network identity, paired-server probe ranking/fallback, Windows endpoint + Audio-Go session volume handling, volume propagation, output-route restart coalescing, Android foreground service and lock lifecycle.
+- The multi-server metric is HTTPS control-probe RTT, not audio UDP RTT or calibrated end-to-end latency.
+- No reproducible new source defect was demonstrated; no product code was changed solely to create a commit. Documentation records were synchronized with exact run/artifact evidence.
+- Artifact IDs: Windows x64 `16151984162`; MSI `16151448843`; Android Universal `16155346607`; Android ARM64 `16153693916`; Opus benchmark `16151879865`.
+
+### Not done / remaining
+- No physical Windows/Android playback or Wi-Fi/AP/hotspot handover acceptance: 0/15.
+- No release signing run; Android keystore and GPG secret access remain unverified.
+- Android API 37+ same-configuration routing callback remains parked. AudioFocus CAN_DUCK remains a known no-op outside the fixed first-release task list.
+- No PR merge, tag or public GitHub Release.
+
+### Next
+Complete the single coordinated physical acceptance procedure in `docs/FIRST_RELEASE_ACCEPTANCE.md`; only then proceed to formal signing/release verification.

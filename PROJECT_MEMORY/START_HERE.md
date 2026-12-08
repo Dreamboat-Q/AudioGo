@@ -4,16 +4,19 @@ Updated: 2026-12-08
 Repository: https://github.com/Dreamboat-Q/AudioGo  
 Active branch: `work/v1.0.0-release-remediation`  
 Active PR: [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7) → `main`  
-Latest code checkpoint: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
-Latest project-memory checkpoint: pending this reconciliation commit (documentation-only; exact application code remains `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`).  
+Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
+Latest branch / PR head: `4849b137660e9e330a27cdba5bbc40b107ef6e9d` (documentation-only after the application-code SHA above).  
 `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged).
 
 ## Current exact-head gates
 
-- CI Validation `47993812554`: SUCCESS on `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
-- Test Builds `47993812533`: SUCCESS on the same SHA; Windows MSI and Android emulator checks passed.
-- Artifacts: Windows portable `16089561011`, MSI test `16089286454`, Android Universal `16090351285`, Android ARM64 `16090550322`, Opus benchmark `16088947140`.
-- Physical acceptance remains 0/15; no public Release; signing secrets unverified.
+- CI Validation run `48025615054`: **SUCCESS** on PR head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`; all seven jobs passed (Windows backend, Android backend, frontend, website, Rust dependency audit, release rollback safety and aggregate CI).
+- Test Builds run `48025615062`: **SUCCESS on attempt 2** for the same PR head. Attempt 1 failed at Gradle dependency resolution because Maven Central returned HTTP 429 for Kotlin 2.0.21 artifacts; only the failed Android job was rerun. Attempt 2 built both APKs and passed the API 31 x86_64 emulator install/launch/uninstall gate.
+- Windows desktop build and MSI install-test build passed; the MSI test retains the firewall cleanup / user-rule preservation checks.
+- Artifacts: Windows x64 test `16151984162`; Windows MSI install-test `16151448843`; Android Universal Debug APK `16155346607`; Android ARM64 Debug APK `16153693916`; Opus benchmark `16151879865`.
+- Android emulator verified Activity launch, app-owned foreground playback service, multicast lock while playing/paused/screen-off-paused, clean stop and lock release, and uninstall. This is emulator lifecycle evidence only, not physical handset or audio-path acceptance.
+- Physical acceptance remains **0/15**. No public Release or `v1.0.0` tag exists; signing-secret availability is unverified. Android API 37+ same-configuration routing callback remains parked.
+
 
 ## Recovery order
 
@@ -84,3 +87,11 @@ Never infer local working-tree cleanliness from GitHub. Never reuse an old perce
 - First-release denominator remains 15. The task tracker reports source implementation for all 15, but that must not be reported as 15/15 physically accepted: physical acceptance remains 0/15. No percentage baseline with agreed task weights exists in the tracker; do not invent a weighted overall percentage. Report implementation, automated verification, cloud/emulator and physical acceptance separately.
 - No formal Release or `v1.0.0` tag exists. Android release keystore and GPG signing secret availability remain unverified. No physical Windows + Android acceptance has been recorded.
 - Previous numeric progress report baseline could not be recovered from chat history. The closest evidence-backed code baseline for the immediate delta is `7c7ec3f`; the previous fully green packaged/emulator checkpoint was `90c11ad`.
+
+
+## 2026-12-08 — PR #7 validation refresh
+
+- Current PR head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`; application source remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
+- CI `48025615054` and Test Builds `48025615062` attempt 2 passed. See `TEST_RESULTS.md` for exact artifact IDs and the Maven Central retry history.
+- The source review of connection discovery, network handover, Windows session-volume reading, volume watcher, Android output-route recovery and foreground-service lifecycle found no evidence-backed reason for an additional source change. Do not change code merely to create a commit.
+- Next release blockers are physical Windows + Android acceptance (0/15), Android/GPG signing verification, and the documented API 37+ route callback limitation.

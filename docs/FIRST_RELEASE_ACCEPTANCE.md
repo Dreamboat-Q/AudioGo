@@ -80,3 +80,12 @@ The current Android service requests audio focus only in Exclusive mode. Its `AU
 - First-release denominator remains 15. The task tracker reports source implementation for all 15, but that must not be reported as 15/15 physically accepted: physical acceptance remains 0/15. No percentage baseline with agreed task weights exists in the tracker; do not invent a weighted overall percentage. Report implementation, automated verification, cloud/emulator and physical acceptance separately.
 - No formal Release or `v1.0.0` tag exists. Android release keystore and GPG signing secret availability remain unverified. No physical Windows + Android acceptance has been recorded.
 - Previous numeric progress report baseline could not be recovered from chat history. The closest evidence-backed code baseline for the immediate delta is `7c7ec3f`; the previous fully green packaged/emulator checkpoint was `90c11ad`.
+
+
+## 2026-12-08 — latest CI/build evidence (not physical acceptance)
+
+- Application source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; exact PR/documentation head: `4849b137660e9e330a27cdba5bbc40b107ef6e9d`.
+- CI Validation `48025615054`: SUCCESS. Test Builds `48025615062` attempt 2: SUCCESS after attempt 1's Maven Central HTTP 429 dependency-resolution failure.
+- Windows x64 test package artifact `16151984162`; MSI install-test artifact `16151448843`; Android Universal debug APK `16155346607`; Android ARM64 debug APK `16153693916`; Opus benchmark `16151879865`.
+- API 31 x86_64 emulator lifecycle passed: install, Activity launch, playback foreground service, multicast lock while playing/paused/screen-off-paused, stop/release and uninstall.
+- **Do not fill the setup/result tables from CI evidence.** The combined physical result record remains NOT TESTED (0/15) until Windows and a real Android handset run the actual audio/network procedure.

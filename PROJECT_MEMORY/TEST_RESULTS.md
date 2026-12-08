@@ -105,3 +105,21 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - First-release denominator remains 15. The task tracker reports source implementation for all 15, but that must not be reported as 15/15 physically accepted: physical acceptance remains 0/15. No percentage baseline with agreed task weights exists in the tracker; do not invent a weighted overall percentage. Report implementation, automated verification, cloud/emulator and physical acceptance separately.
 - No formal Release or `v1.0.0` tag exists. Android release keystore and GPG signing secret availability remain unverified. No physical Windows + Android acceptance has been recorded.
 - Previous numeric progress report baseline could not be recovered from chat history. The closest evidence-backed code baseline for the immediate delta is `7c7ec3f`; the previous fully green packaged/emulator checkpoint was `90c11ad`.
+
+
+## 2026-12-08 — latest exact PR-head validation — `4849b137660e9e330a27cdba5bbc40b107ef6e9d`
+
+- Application source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` (documentation-only changes after this source SHA).
+- CI Validation run `48025615054`: **SUCCESS**, all seven jobs:
+  - Windows backend: Rustfmt, Clippy, Cargo tests and Windows Volume Reader tests passed.
+  - Android backend: Rustfmt, Android Clippy and JVM unit tests passed.
+  - Frontend: Prettier, ESLint, TypeScript and Bun tests passed (344 tests across 36 files).
+  - Website unit tests/build, Rust dependency audit, release rollback safety and aggregate CI passed.
+- Test Builds run `48025615062`: **SUCCESS on attempt 2**:
+  - Windows desktop x64 test build passed.
+  - MSI installer test artifact built; Windows install/launch/uninstall and firewall cleanup checks are part of this workflow.
+  - Android Universal and ARM64 debug APKs both built.
+  - Android API 31 x86_64 emulator successfully installed/launched the Universal APK, verified Activity multicast lock, foreground playback service and service multicast lock during playing, paused and screen-off-paused states, then verified clean stop/lock release and uninstall.
+- Retry history: attempt 1 Android Gradle dependency resolution failed after Maven Central returned HTTP 429 for Kotlin 2.0.21 dependencies across retries. Only the failed Android job was rerun; attempt 2 succeeded. No application code or tests were changed to get the retry green.
+- Artifact IDs: Windows x64 `16151984162` (5,410,642 bytes); MSI install-test `16151448843` (4,700,470 bytes); Android Universal Debug APK `16155346607` (269,576,077 bytes compressed artifact); Android ARM64 Debug APK `16153693916` (72,234,685 bytes compressed artifact); Opus benchmark `16151879865` (911 bytes). These are debug/test artifacts, not signed production assets.
+- Emulator and cloud tests are not physical-device acceptance. Physical Windows + Android acceptance remains **0/15**. No formal tag, Release, Android keystore check or GPG signing run exists.

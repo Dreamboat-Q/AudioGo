@@ -2,7 +2,8 @@
 
 Last reconciled: 2026-12-08  
 Branch: `work/v1.0.0-release-remediation` · PR #7 open, not merged  
-Latest code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
+Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
+Latest PR/documentation head: `4849b137660e9e330a27cdba5bbc40b107ef6e9d`  
 Main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 
 ## Historical validation on prior code SHA 415a544
@@ -25,7 +26,7 @@ Exactly 15 tasks: #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are
 - #18: production Opus frame duration remains 10 ms; codec-only benchmark is not end-to-end evidence.
 - #19/#23: adaptive jitter, packet loss, reorder and PLC have automated coverage; congested-LAN audible quality remains.
 - #20: 2 s recovery probe / 2 s request timeout / 60 s budget; separate 5 s HTTPS fallback for missing WebSocket heartbeat.
-- #22: app-open discovery, mDNS/UDP presence, DHCP address refresh and reconnect using fresh IP are implemented. New code also probes already-paired candidates, selects lowest HTTPS control-probe RTT and falls back to the next candidate. Unit tests are present but not yet executed on latest SHA.
+- #22: app-open discovery, mDNS/UDP presence, DHCP address refresh and reconnect using fresh IP are implemented. New code also probes already-paired candidates, selects lowest HTTPS control-probe RTT and falls back to the next candidate. The latest application-source SHA passed the 344-test / 36-file frontend suite in exact-head CI; the documentation-only PR head also passed CI run `48025615054`.
 - #24: backend-owned route recovery; API 37+ same-configuration AAudio routing callback remains parked.
 - #25: WASAPI format validation, bounded staging, discontinuity reset and packed signed PCM24 sign extension. PCM24 regression passed in earlier Windows CI.
 - #26: foreground media playback service and wake/Wi-Fi locks; screen-off, Doze and OEM behaviour remain physical checks. START_NOT_STICKY does not guarantee process-death restart.
@@ -36,7 +37,7 @@ Dormant microphone implementation files have been removed in PR #7. Android mani
 
 ## Automatic connection
 
-Discovery starts automatically on app open. With auto-reconnect enabled, the app reconnects to previously paired PCs when fresh presence arrives. DHCP changes discard stale IP and use the newly discovered address. Multi-server selection is implemented in source using HTTPS control-probe RTT among already-paired candidates, with fallback; current-head unit tests still need to execute and pass. Unknown PCs still require explicit six-digit identity confirmation.
+Discovery starts automatically on app open. With auto-reconnect enabled, the app reconnects to previously paired PCs when fresh presence arrives. DHCP changes discard stale IP and use the newly discovered address. Multi-server selection is implemented in source using HTTPS control-probe RTT among already-paired candidates, with fallback; frontend regression tests passed in the 344-test suite. This is control-plane RTT, not audio-path RTT. Unknown PCs still require explicit six-digit identity confirmation.
 
 ## Release and device acceptance
 
@@ -48,10 +49,10 @@ Discovery starts automatically on app open. With auto-reconnect enabled, the app
 
 ## Immediate priorities
 
-1. Fix the frontend formatting gate, run frontend unit tests and validate multi-server selection.
-2. Finish Android Universal/ARM64 build and emulator lifecycle test on exact current SHA.
-3. Verify signing prerequisites and perform formal release.
-4. Complete one physical Windows + Android acceptance pass.
+1. Complete one physical Windows + Android acceptance pass for all 15 first-release task groups.
+2. Verify Android keystore and GPG signing secrets through the formal release workflow only after physical acceptance.
+3. Keep API 37+ same-configuration AAudio route callback explicitly parked unless device evidence makes it a required blocker.
+4. Do not publish debug artifacts as production packages; no Release/tag exists.
 
 
 ## 2026-12-08 live checkpoint — cbabafa25ecd663d2a2cf6b82e00ef874dedd597
@@ -90,3 +91,13 @@ Discovery starts automatically on app open. With auto-reconnect enabled, the app
 - First-release denominator remains 15. The task tracker reports source implementation for all 15, but that must not be reported as 15/15 physically accepted: physical acceptance remains 0/15. No percentage baseline with agreed task weights exists in the tracker; do not invent a weighted overall percentage. Report implementation, automated verification, cloud/emulator and physical acceptance separately.
 - No formal Release or `v1.0.0` tag exists. Android release keystore and GPG signing secret availability remain unverified. No physical Windows + Android acceptance has been recorded.
 - Previous numeric progress report baseline could not be recovered from chat history. The closest evidence-backed code baseline for the immediate delta is `7c7ec3f`; the previous fully green packaged/emulator checkpoint was `90c11ad`.
+
+
+## 2026-12-08 — exact PR-head validation and source review
+
+- PR/documentation head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`; application code `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; protected `main` remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI Validation `48025615054`: SUCCESS, all seven jobs passed.
+- Test Builds `48025615062`, attempt 2: SUCCESS. Windows desktop build, Windows MSI install-test artifact, Android Universal and ARM64 debug APK builds, and API 31 x86_64 emulator install/launch/uninstall passed. Attempt 1 failed only because Maven Central returned HTTP 429 while resolving Kotlin 2.0.21; rerun passed without source or test changes.
+- New artifacts: Windows x64 `16151984162`; MSI `16151448843`; Android Universal `16155346607`; Android ARM64 `16153693916`; Opus benchmark `16151879865`.
+- The Android emulator test checked Activity launch, foreground playback service, multicast-lock ownership while playing/paused/screen-off paused, release after stop and uninstall. This is not a real handset or audio-playback acceptance.
+- Physical acceptance remains 0/15. Release signing remains unverified. No tag or public Release.

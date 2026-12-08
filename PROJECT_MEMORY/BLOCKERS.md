@@ -1,6 +1,6 @@
 # Active blockers and next actions
 
-Last reconciled: 2026-12-06 · Latest application-code SHA: `cd8da28debc7aacc36d8d2a61bd81fdcd435e205`
+Last reconciled: 2026-12-08 · Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` · Latest PR head: `4849b137660e9e330a27cdba5bbc40b107ef6e9d`
 
 ## #22 — Network discovery worker lifecycle
 
@@ -87,11 +87,10 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 
 ## 2026-12-07 — active gaps after PR #7 head `20646548`
 
-### Automatic multi-server choice — not implemented
-- Current startup discovery and last-PC auto-reconnect work, including fresh-address rediscovery after DHCP changes.
-- The client does not yet measure all discovered/paired candidates and choose the lowest-latency usable server.
-- Implement candidate probing/RTT measurement, stable tie/failure handling and fallback to the next usable already-paired server. Do not bypass six-digit pairing for unknown PCs.
-- Add tests: multiple paired servers with different RTT, preferred server unavailable, stale address after DHCP, all candidates unavailable, app reopen and network switch.
+### Automatic multi-server choice — implemented (supersedes this historical 2026-12-07 checkpoint)
+- Implemented in the current application source SHA `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`: candidates are restricted to previously paired PC identities, probed concurrently using the HTTPS control endpoint, ranked by measured probe RTT, and connected in order with fallback if a candidate becomes unavailable.
+- Frontend regression tests passed in the 344-test / 36-file suite on the exact source lineage. Tests cover paired-only selection, fastest measured probe RTT, no saved last-PC pointer, fallback to the next candidate and rejection of unpaired PCs.
+- This is **control-plane RTT**, not actual UDP audio RTT or guaranteed lowest ear-to-ear latency. Physical multi-PC, DHCP and AP-switch acceptance remains outstanding.
 
 ### Physical acceptance and formal release
 - Physical Windows + Android acceptance remains 0/15; Xiaomi 13 Ultra / HyperOS 3 untested.
@@ -160,3 +159,13 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - First-release denominator remains 15. The task tracker reports source implementation for all 15, but that must not be reported as 15/15 physically accepted: physical acceptance remains 0/15. No percentage baseline with agreed task weights exists in the tracker; do not invent a weighted overall percentage. Report implementation, automated verification, cloud/emulator and physical acceptance separately.
 - No formal Release or `v1.0.0` tag exists. Android release keystore and GPG signing secret availability remain unverified. No physical Windows + Android acceptance has been recorded.
 - Previous numeric progress report baseline could not be recovered from chat history. The closest evidence-backed code baseline for the immediate delta is `7c7ec3f`; the previous fully green packaged/emulator checkpoint was `90c11ad`.
+
+
+## 2026-12-08 — exact PR-head validation
+
+- PR head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`, application source `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
+- CI `48025615054`: SUCCESS; all seven jobs passed.
+- Test Builds `48025615062` attempt 2: SUCCESS. Attempt 1 hit Maven Central HTTP 429 for Kotlin 2.0.21; Android-job-only rerun passed, and both Universal/ARM64 APKs plus emulator lifecycle gate completed.
+- Artifact IDs: Windows x64 `16151984162`; MSI `16151448843`; Android Universal `16155346607`; Android ARM64 `16153693916`; Opus benchmark `16151879865`.
+- No physical acceptance (0/15), no public Release/tag. Android keystore and GPG secret availability remain unverified. API 37+ same-configuration routing callback remains parked.
+- Source review of discovery, network identity, Windows volume read/propagation, route restart and Android FGS/lock lifecycle found no reproducible defect requiring a code change in this session.
