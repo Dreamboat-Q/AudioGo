@@ -4,11 +4,11 @@ Updated: 2026-12-09 (Asia/Singapore)
 Repository: `Dreamboat-Q/AudioGo`  
 Active branch: `work/v1.0.0-release-remediation` · PR [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7)  
 Protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde`  
-Latest fully validated PR head: `d81265469a0456b1db50756f2bbb8bbf3033a0ec` · application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`
+Latest fully validated PR head: `5a3ac799f51ec48244a75855b409f1280a5fe4d9` · application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`
 
 ## Current verified state
 
-- PR #7 is open, non-draft, mergeable and `clean`; its head is `deac92e0b050b7766f34ad76ba11d1a28f790559`, based on protected `main` `a587fc2d4a31eeb7cca1f22783350061785d1bde`. No merge was performed.
+- PR #7 is open, non-draft and mergeable; its exact head is `5a3ac799f51ec48244a75855b409f1280a5fe4d9`, based on protected `main` `a587fc2d4a31eeb7cca1f22783350061785d1bde`. No merge was performed.
 - Application audio/source SHA remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; later commits are documentation or CI workflow changes.
 - CI Validation `48035914541`: **SUCCESS**, all seven jobs passed.
 - Test Builds `48035914523`: **SUCCESS**, all three jobs passed on attempt 1.
@@ -85,3 +85,16 @@ Do not publish a stable release yet. CI and cloud install checks are green, but 
 - Artifacts: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
 - PR #6 is closed as superseded by #7, not merged. PR #7 has no submitted formal review yet; protected review/merge remains. PR #4 remains Draft/dirty.
 - Physical acceptance 0/15; no tag, public Release or formal signing run.
+
+
+## 2026-12-09 — latest exact-head validation, audit and continuation checkpoint
+
+- Live PR #7 head: `5a3ac799f51ec48244a75855b409f1280a5fe4d9`; base/protected main remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`. PR #7 is open, non-draft, mergeable; no formal review submissions exist. No merge was performed.
+- Exact-head CI Validation `48119694131`: **SUCCESS**, all 7 jobs. Windows Rustfmt/Clippy/Cargo/Volume Reader; Android Rustfmt/Clippy/JVM; frontend Prettier/ESLint/TypeScript/Bun; website; dependency audit; rollback safety; aggregate CI passed.
+- Exact-head Test Builds `48119693839`: **SUCCESS**, all 3 jobs. Windows x64 + MSI built; MSI install/launch/uninstall and firewall preservation/cleanup passed. Android Universal + ARM64 debug APKs built; API 31 x86_64 emulator install/launch/uninstall passed.
+- Artifacts: Windows x64 `16195151255` (5,410,643 bytes); MSI install-test `16193403667` (4,700,591 bytes); Android Universal Debug `16193819570` (269,576,085 bytes); Android ARM64 Debug `16195562246` (72,234,679 bytes); Opus benchmark `16194986390` (907 bytes). These are debug/test artifacts, not production-signed outputs.
+- Exact-head review sampled the MSI firewall rule ownership/scope test, emulator debug-only playback-service test hook, keepalive digital-silence format handling, WASAPI PCM8/24/64 and float64 decoding, updater fail-closed behavior and rollback safeguards. No new defect was demonstrated in this sample. Debug service test entry is gated by `BuildConfig.DEBUG`; signed release APK path remains separately smoke-tested.
+- PR #6 is closed and unmerged (superseded by #7). PR #4 remains Draft/dirty and must not be merged wholesale because it contains out-of-scope USB/ADB and microphone work.
+- Application-source SHA remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; latest changes after it are project memory/CI workflow documentation and retry hardening, not a new user-facing audio feature.
+- Physical Windows + Android acceptance remains **0/15**. No public Release/tag and no formal signing run; Android keystore and GPG secret availability remain unverified. Do not merge/publish before physical acceptance and protected review.
+- No local checkout was inspected; local uncommitted working-tree state remains unknown.
