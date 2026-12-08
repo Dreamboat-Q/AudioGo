@@ -1,12 +1,19 @@
 # Audio-Go — recovery entry
 
-Updated: 2026-12-07  
+Updated: 2026-12-08  
 Repository: https://github.com/Dreamboat-Q/AudioGo  
 Active branch: `work/v1.0.0-release-remediation`  
 Active PR: [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7) → `main`  
-Latest code checkpoint: `415a54430f288ae9bf5b9c839adb122fa92db61d`  
-Latest project-memory checkpoint follows the code checkpoint and is documentation-only; it is marked `[skip ci]`.  
+Latest code checkpoint: `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`  
+Latest project-memory checkpoint: `6715a04ba291646d42b434328adb0cc1a21e2a91` (documentation-only; exact application code remains `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`).  
 `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged).
+
+## Current exact-head gates
+
+- CI Validation `47884484237`: SUCCESS on `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`.
+- Test Builds `47884484375`: SUCCESS on the same SHA; Windows MSI and Android emulator checks passed.
+- Artifacts: Windows portable `16089561011`, MSI test `16089286454`, Android Universal `16090351285`, Android ARM64 `16090550322`, Opus benchmark `16088947140`.
+- Physical acceptance remains 0/15; no public Release; signing secrets unverified.
 
 ## Recovery order
 

@@ -1,11 +1,11 @@
 # Current project status
 
-Last reconciled: 2026-12-07  
+Last reconciled: 2026-12-08  
 Branch: `work/v1.0.0-release-remediation` · PR #7 open, not merged  
-Latest code SHA: `415a54430f288ae9bf5b9c839adb122fa92db61d`  
+Latest code SHA: `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`  
 Main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 
-## Validation on latest code SHA 415a544
+## Historical validation on prior code SHA 415a544
 
 | Gate | Run | Status |
 |---|---:|---|
