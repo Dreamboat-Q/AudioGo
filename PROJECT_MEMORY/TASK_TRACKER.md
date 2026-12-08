@@ -160,3 +160,10 @@ When a reported defect is fixed, record the fix and matching regression test and
 - First-release denominator unchanged at 15. No task moved into physical acceptance; 0/15 at both checkpoints. No new user-facing feature in the delta.
 - Latest pipeline: CI 7/7 passed; Test Builds 3/3 passed. These are pipeline job counts, not project completion percentages.
 - A weighted overall percentage is intentionally not published because no agreed task weights exist. Keep each task's source, automated, build and physical acceptance stages separate.
+
+
+## 2026-12-09 — exact-head and PR status
+
+- Exact PR head `d81265469a0456b1db50756f2bbb8bbf3033a0ec`: CI `48116772158` SUCCESS (7/7); Test Builds `48116772197` SUCCESS (3/3).
+- Artifact IDs: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
+- PR #6 closed as superseded, not merged. PR #7 remains active; PR #4 remains Draft/dirty.

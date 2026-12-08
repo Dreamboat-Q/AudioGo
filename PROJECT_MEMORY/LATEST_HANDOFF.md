@@ -4,7 +4,7 @@ Updated: 2026-12-09 (Asia/Singapore)
 Repository: `Dreamboat-Q/AudioGo`  
 Active branch: `work/v1.0.0-release-remediation` · PR [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7)  
 Protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde`  
-Latest PR head: `deac92e0b050b7766f34ad76ba11d1a28f790559` · application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`
+Latest fully validated PR head: `d81265469a0456b1db50756f2bbb8bbf3033a0ec` · application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`
 
 ## Current verified state
 
@@ -76,3 +76,12 @@ Do not publish a stable release yet. CI and cloud install checks are green, but 
 - Do not report an overall weighted percent: no approved task weights or baseline percentage exist. Count source coverage and physical acceptance separately.
 - PR #6 remains open and diverged (8 commits on #6 vs 88 on #7, merge base `main`); PR #4 is Draft/dirty and has a stale base. PR #7 is the active clean candidate; do not merge the other branches wholesale.
 - No tags/releases; formal signing not tested; physical acceptance 0/15.
+
+
+## 2026-12-09 — final exact-head verification
+
+- CI Validation `48116772158`: SUCCESS (7/7). Test Builds `48116772197`: SUCCESS (3/3).
+- Windows MSI install-test, Android Universal/ARM64 Debug APKs and API31 x86_64 emulator lifecycle all passed.
+- Artifacts: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
+- PR #6 is closed as superseded by #7, not merged. PR #7 has no submitted formal review yet; protected review/merge remains. PR #4 remains Draft/dirty.
+- Physical acceptance 0/15; no tag, public Release or formal signing run.

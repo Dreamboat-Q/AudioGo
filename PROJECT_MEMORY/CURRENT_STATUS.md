@@ -118,3 +118,11 @@ Discovery starts automatically on app open. With auto-reconnect enabled, the app
 - Fixed first-release scope remains 15 tasks. Source/test coverage exists across the 15 items, but physical acceptance is still **0/15**. Do not count CI, cloud builds or emulator lifecycle as physical audio acceptance.
 - No weighted overall progress figure can be computed because the project has not defined task weights. Current status must be expressed by gate: source work exists across the scope; CI 7/7 green; Test Builds 3/3 green; physical acceptance 0/15; formal release/signing not run.
 - PRs: #7 open and clean; #6 open, 8 commits and diverged from #7; #4 draft and dirty/outdated base. No tags or releases. main protected and unchanged.
+
+
+## 2026-12-09 — final exact-head result
+
+- PR #7 head `d81265469a0456b1db50756f2bbb8bbf3033a0ec`: CI `48116772158` SUCCESS 7/7; Test Builds `48116772197` SUCCESS 3/3.
+- Both Android APKs, Windows x64/MSI and API31 x86_64 emulator lifecycle passed. Artifacts are recorded in TEST_RESULTS.md.
+- PR #6 closed as superseded without merge. PR #7 remains open, clean/mergeable, but has no formal review submissions. PR #4 remains Draft/dirty on stale base.
+- Physical acceptance remains 0/15. No signed production Release, tag or public Release.

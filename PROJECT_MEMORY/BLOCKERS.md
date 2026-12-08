@@ -199,3 +199,11 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - PR #7: open, non-draft, mergeable and `clean`; head `deac92e0b050b7766f34ad76ba11d1a28f790559`.
 - PR #6: open, 8 commits ahead of main; diverged from PR #7 (PR #7 has 88 commits ahead of the common main base and does not share PR #6's commit ancestry). It touches overlapping validation, emulator, microphone-removal and service files; do not merge it wholesale or close it before a path-by-path final diff review.
 - PR #4: open Draft, `dirty`, based on a stale commit rather than current `main`; do not merge wholesale (USB/ADB paths and microphone work are not in first-release scope).
+
+
+## 2026-12-09 — latest status
+
+- CI `48116772158`: SUCCESS 7/7. Test Builds `48116772197`: SUCCESS 3/3, including Windows MSI tests, both Android APKs and API31 emulator lifecycle.
+- Artifacts: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
+- PR #6 closed as superseded by #7 without merge. PR #7 has no formal review submissions; review/merge is still outstanding.
+- Physical acceptance 0/15; formal signing unverified; no tag/public Release.

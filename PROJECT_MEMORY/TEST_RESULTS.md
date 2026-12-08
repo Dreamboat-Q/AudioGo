@@ -154,3 +154,12 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - CI and Test Builds ran on the same workflow/PR head `deac92e0b050b7766f34ad76ba11d1a28f790559`. The application code itself remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
 - The Test Builds retry policy (3 attempts, 60s/120s backoff) and formal Release APK retry blocks are part of this exact head. The run passed on attempt 1; the backoff branch was not exercised by this run.
 - All APKs/EXE/MSI here are debug/test artifacts, not signed production release assets. Emulator/cloud tests are not physical acceptance. Physical acceptance remains **0/15**. No tag, public Release or formal signing run exists.
+
+
+## 2026-12-09 — final exact PR-head validation — `d81265469a0456b1db50756f2bbb8bbf3033a0ec`
+
+- CI `48116772158`: SUCCESS, all 7 jobs passed.
+- Test Builds `48116772197`: SUCCESS, all 3 jobs passed.
+- Windows x64 `16194510226` (5,410,642 B); MSI `16191858828` (4,701,727 B); Android Universal Debug `16194705420` (269,576,086 B); Android ARM64 Debug `16192164056` (72,234,673 B); Opus benchmark `16192063675` (910 B).
+- API31 x86_64 emulator passed install, Activity launch, FGS, multicast-lock checks during playing/paused/screen-off-paused, stop/release and uninstall.
+- These are test/debug artifacts and emulator evidence only. Physical acceptance 0/15; no signed production assets, tag, public Release or formal signing run.

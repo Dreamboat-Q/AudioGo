@@ -637,3 +637,11 @@ Complete the single coordinated physical acceptance procedure in `docs/FIRST_REL
 - The first-release denominator is unchanged at 15 (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain excluded.
 - Source/automated work exists across the 15 task items, but no item can be marked physically accepted from CI or emulator evidence alone. Physical acceptance is 0/15 now and was 0/15 at baseline.
 - No weighted overall percent or workstream percentages are stored; task weights are undefined. Report stage results separately (source, automated, package, physical).
+
+
+## 2026-12-09 — validation closeout and PR cleanup
+
+- Current documentation head before this closeout: `d81265469a0456b1db50756f2bbb8bbf3033a0ec`. Its CI `48116772158` passed 7/7 and Test Builds `48116772197` passed 3/3.
+- Artifacts: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
+- PR #6 was closed as superseded by PR #7, not merged. Its branch history remains. PR #7 has no formal review submissions yet. PR #4 remains Draft/dirty.
+- No application source changed; physical acceptance remains 0/15; no Release/tag/signing run.
