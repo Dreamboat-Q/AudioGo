@@ -508,13 +508,39 @@ jobs:
 
       - name: Build Unsigned APK via Tauri
         working-directory: ./gemacast-mobile
+        shell: bash
         run: |
-          bunx tauri android build --apk
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if bunx tauri android build --apk; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Universal Android release APK build failed after 3 attempts"
+              exit 1
+            fi
+            delay_seconds=$((60 * (2 ** (attempt - 1))))
+            echo "Universal Android release APK build failed; retrying in ${delay_seconds}s ($attempt/3)"
+            sleep "$delay_seconds"
+          done
 
       - name: Build ARM64 APK via Tauri
         working-directory: ./gemacast-mobile
+        shell: bash
         run: |
-          bunx tauri android build --apk --target aarch64 --split-per-abi
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if bunx tauri android build --apk --target aarch64 --split-per-abi; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Android ARM64 release APK build failed after 3 attempts"
+              exit 1
+            fi
+            delay_seconds=$((60 * (2 ** (attempt - 1))))
+            echo "Android ARM64 release APK build failed; retrying in ${delay_seconds}s ($attempt/3)"
+            sleep "$delay_seconds"
+          done
 
       - name: Cryptographically Sign APK
         uses: r0adkll/sign-android-release@v1

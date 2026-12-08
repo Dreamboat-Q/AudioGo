@@ -64,7 +64,7 @@ These 11 microphone tasks are deliberately excluded from first release and do no
 
 1. Competitor audit: LAN Audio (MIT), Audio Share (Apache-2.0), AudioRelay proprietary (behaviour reference only), Audio Plus/AS2P license/source not verified. PR #4 includes USB/ADB TCP adaptation outside the wireless-only scope; never merge it wholesale. Reuse only the relevant Wi-Fi/LAN UDP pieces after scope filtering and MIT notice preservation.
 2. Product scope: Windows + Android only; Wi-Fi/LAN wireless only. Legacy `ConnectReq.mode` is fixed to `Wifi` for wire compatibility, not a selectable mode.
-3. Latest exact-PR-head validation: CI `48025615054` and Test Builds `48025615062` attempt 2 both succeeded on PR/documentation head `4849b137660e9e330a27cdba5bbc40b107ef6e9d` (application source remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`). Windows x64 `16151984162`, MSI install-test `16151448843`, Android Universal `16155346607`, Android ARM64 `16153693916`, Opus benchmark `16151879865`.
+3. Last completed validation before build-retry hardening: CI `48033540914` and Test Builds `48033540789` both succeeded on PR head `e1131f4727a5060942e63b23cf728f0b968ff568` (application source remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`). Windows x64 `16155976624`, MSI install-test `16155571600`, Android Universal `16156053089`, Android ARM64 `16156013544`, Opus benchmark `16155788266`. The current workflow candidate adds finite 60s/120s Android build retries; its exact-head checks are pending.
 4. One coordinated physical Windows + Android playback acceptance after all non-microphone implementation and automated checks.
 5. Microphone is a separate future iteration, not a first-release task or acceptance condition.
 
@@ -145,3 +145,9 @@ When a reported defect is fixed, record the fix and matching regression test and
 - Test Builds `48025615062` attempt 2: SUCCESS. Attempt 1 failed due Maven Central HTTP 429 while resolving Kotlin 2.0.21 dependencies; failed Android job rerun passed. Both APKs built; emulator install/launch/uninstall and service-lock lifecycle passed.
 - Application source SHA remains `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; no product source code was changed during this audit.
 - Physical acceptance remains 0/15. No numeric weighted overall percentage is reported because no task weights have been agreed. Control-plane RTT must not be represented as audio RTT or end-to-end latency.
+
+
+## 2026-12-08 — Android APK retry policy
+
+- Test Builds and formal Release Android Universal/ARM64 APK tasks now use three bounded attempts with 60-second then 120-second backoff. The final failed attempt exits non-zero.
+- This is build infrastructure resilience only; task denominator, application functionality and physical acceptance requirements are unchanged.

@@ -5,17 +5,16 @@ Repository: https://github.com/Dreamboat-Q/AudioGo
 Active branch: `work/v1.0.0-release-remediation`  
 Active PR: [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7) → `main`  
 Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
-Latest branch / PR head: `4849b137660e9e330a27cdba5bbc40b107ef6e9d` (documentation-only after the application-code SHA above).  
+Last fully validated PR head before build-retry hardening: `e1131f4727a5060942e63b23cf728f0b968ff568` (documentation-only after the application-code SHA above).  
 `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged).
 
 ## Current exact-head gates
 
-- CI Validation run `48025615054`: **SUCCESS** on PR head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`; all seven jobs passed (Windows backend, Android backend, frontend, website, Rust dependency audit, release rollback safety and aggregate CI).
-- Test Builds run `48025615062`: **SUCCESS on attempt 2** for the same PR head. Attempt 1 failed at Gradle dependency resolution because Maven Central returned HTTP 429 for Kotlin 2.0.21 artifacts; only the failed Android job was rerun. Attempt 2 built both APKs and passed the API 31 x86_64 emulator install/launch/uninstall gate.
-- Windows desktop build and MSI install-test build passed; the MSI test retains the firewall cleanup / user-rule preservation checks.
-- Artifacts: Windows x64 test `16151984162`; Windows MSI install-test `16151448843`; Android Universal Debug APK `16155346607`; Android ARM64 Debug APK `16153693916`; Opus benchmark `16151879865`.
-- Android emulator verified Activity launch, app-owned foreground playback service, multicast lock while playing/paused/screen-off-paused, clean stop and lock release, and uninstall. This is emulator lifecycle evidence only, not physical handset or audio-path acceptance.
-- Physical acceptance remains **0/15**. No public Release or `v1.0.0` tag exists; signing-secret availability is unverified. Android API 37+ same-configuration routing callback remains parked.
+- Last fully validated PR head `e1131f4727a5060942e63b23cf728f0b968ff568`: CI Validation `48033540914` **SUCCESS**; Test Builds `48033540789` **SUCCESS** on attempt 1.
+- Test Builds attempt 1 on earlier PR head `4849b13` initially hit Maven Central HTTP 429 for Kotlin 2.0.21; rerunning only the failed Android job succeeded. The next full build on `e1131f4` passed without a retry.
+- e1131f4 artifacts: Windows x64 test `16155976624`; Windows MSI install-test `16155571600`; Android Universal Debug APK `16156053089`; Android ARM64 Debug APK `16156013544`; Opus benchmark `16155788266`.
+- Android API 31 x86_64 emulator verified install, Activity launch, app-owned foreground playback service, multicast lock while playing/paused/screen-off-paused, clean stop/release and uninstall. Emulator lifecycle only; not physical handset or real audio-path acceptance.
+- A build-hardening patch now adds finite 3-attempt Android APK retries with 60s/120s exponential backoff to Test Builds and the formal Release workflow. The new workflow changes are awaiting their own exact-head validation.
 
 
 ## Recovery order
@@ -95,3 +94,10 @@ Never infer local working-tree cleanliness from GitHub. Never reuse an old perce
 - CI `48025615054` and Test Builds `48025615062` attempt 2 passed. See `TEST_RESULTS.md` for exact artifact IDs and the Maven Central retry history.
 - The source review of connection discovery, network handover, Windows session-volume reading, volume watcher, Android output-route recovery and foreground-service lifecycle found no evidence-backed reason for an additional source change. Do not change code merely to create a commit.
 - Next release blockers are physical Windows + Android acceptance (0/15), Android/GPG signing verification, and the documented API 37+ route callback limitation.
+
+
+## 2026-12-08 — Maven Central retry hardening
+
+- The previous exact PR head `e1131f4727a5060942e63b23cf728f0b968ff568` passed CI run `48033540914` and Test Builds run `48033540789`; both APKs and the API 31 x86_64 emulator lifecycle test passed.
+- This commit increases Test Builds Android retry cooldowns from 25 seconds to exponential 60/120 seconds and adds the same bounded three-attempt retry to both Universal and ARM64 APK builds in the formal Release workflow.
+- Third failure remains a hard failure. No tests are removed, no acceptance thresholds are changed, and no signing secrets are read or exposed. Exact validation of this workflow change will be reported after its triggered runs complete.

@@ -169,3 +169,11 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - Artifact IDs: Windows x64 `16151984162`; MSI `16151448843`; Android Universal `16155346607`; Android ARM64 `16153693916`; Opus benchmark `16151879865`.
 - No physical acceptance (0/15), no public Release/tag. Android keystore and GPG secret availability remain unverified. API 37+ same-configuration routing callback remains parked.
 - Source review of discovery, network identity, Windows volume read/propagation, route restart and Android FGS/lock lifecycle found no reproducible defect requiring a code change in this session.
+
+
+## 2026-12-08 — Maven Central / Gradle throttling mitigation
+
+- Evidence: Test Builds run `48025615062` attempt 1 failed at Gradle dependency resolution because Maven Central returned HTTP 429 for Kotlin 2.0.21 artifacts across three attempts separated by 25 seconds. Rerunning only the failed Android job later passed without source/test changes.
+- Next full exact-head build `48033540789` then passed on its first attempt, including both APKs and emulator lifecycle.
+- Mitigation in the current candidate: both Test Builds APK tasks and both formal Release APK tasks now retry up to three times with 60-second then 120-second backoff. No retry bypasses the final failure.
+- Release signing and installer gates remain fail-closed; no formal signing run or physical acceptance is implied.

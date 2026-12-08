@@ -585,3 +585,22 @@ Morning comparison baseline PR head: `480d02cd2b398f19d3accb49905eda08c39d6295`.
 
 ### Next
 Complete the single coordinated physical acceptance procedure in `docs/FIRST_RELEASE_ACCEPTANCE.md`; only then proceed to formal signing/release verification.
+
+
+## 2026-12-08 — exact-head verification and Android build resiliency hardening
+
+### Completed before workflow edit
+- PR head `e1131f4727a5060942e63b23cf728f0b968ff568` passed CI `48033540914` (all seven jobs) and Test Builds `48033540789` (attempt 1).
+- Windows x64 build/MSI test, Android Universal and ARM64 debug APKs and API 31 x86_64 emulator install/launch/service-lock/screen-off-paused/stop/uninstall all passed.
+- Artifacts: Windows x64 `16155976624`; MSI `16155571600`; Android Universal `16156053089`; Android ARM64 `16156013544`; Opus benchmark `16155788266`.
+- Corrected the MSI artifact byte count in the prior test-results entry from 4,700,470 to 4,702,153 bytes.
+
+### Workflow changes made in this candidate
+- Test Builds Universal and ARM64 APK retry waits changed from fixed 25s to exponential 60s/120s across three attempts.
+- Formal Release Universal and ARM64 APK generation now also uses three bounded attempts and 60s/120s backoff.
+- Third failure still exits non-zero. No test assertions, acceptance gates, audio code or signing behavior were altered.
+- The current candidate's CI and Test Builds are triggered on push/PR and must be inspected before treating this workflow change as validated.
+
+### Remaining
+- Physical Windows + Android acceptance remains 0/15.
+- No PR merge, tag, public Release or formal signing test. Android API 37+ same-configuration routing callback remains parked.

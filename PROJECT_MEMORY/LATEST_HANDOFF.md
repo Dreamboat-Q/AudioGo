@@ -4,17 +4,16 @@ Updated: 2026-12-08
 Repository: `Dreamboat-Q/AudioGo`  
 Active branch: `work/v1.0.0-release-remediation` · PR [#7](https://github.com/Dreamboat-Q/AudioGo/pull/7)  
 Protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde`  
-PR #7 head: `4849b137660e9e330a27cdba5bbc40b107ef6e9d`
+Last fully validated PR head before retry-hardening change: `e1131f4727a5060942e63b23cf728f0b968ff568`
 
 ## Current verified state
 
 - PR #7 is open against protected `main`; branch head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`; application source SHA `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`; not merged.
-- CI Validation run `48025615054`: **SUCCESS**, all seven jobs passed.
-- Test Builds run `48025615062`: **SUCCESS on attempt 2**. Attempt 1 hit Maven Central HTTP 429 while Gradle resolved Kotlin 2.0.21 dependencies. The failed Android job alone was rerun; no tests were removed or weakened.
-- Windows: x64 desktop test package built; MSI installer test package built. The Windows MSI install/launch/uninstall and firewall ownership/cleanup test had passed on this build path.
-- Android: Universal and ARM64 debug APKs both built. API 31 x86_64 emulator install/launch/uninstall passed. The emulator test also verified the app-owned playback foreground service and multicast lock while playing, paused, Activity screen-off paused, and clean stop/release.
-- Artifacts: Windows portable x64 `16151984162`; Windows MSI install-test `16151448843`; Android Universal debug `16155346607`; Android ARM64 debug `16153693916`; Opus benchmark `16151879865`. All are test/debug outputs, not signed production release assets.
-- Frontend checks passed including the 344-test / 36-file suite; Windows Rust backend and volume-reader tests passed; Android Rustfmt, Clippy and JVM unit tests passed; website tests/build, dependency audit and all five rollback-safety scenarios passed.
+- CI Validation run `48033540914`: **SUCCESS**, all seven jobs passed.
+- Test Builds run `48033540789`: **SUCCESS on attempt 1**. Windows desktop x64 and MSI install-test build passed; Android Universal and ARM64 debug APKs both built; API 31 x86_64 emulator install/launch/uninstall passed.
+- Emulator checks verified the app-owned foreground playback service, multicast lock while playing/paused/screen-off-paused, clean stop/release and uninstall. This is emulator lifecycle evidence only.
+- Artifacts: Windows x64 `16155976624` (5,410,644 bytes); MSI install-test `16155571600` (4,701,851 bytes); Android Universal debug `16156053089` (269,576,097 bytes); Android ARM64 debug `16156013544` (72,234,671 bytes); Opus benchmark `16155788266` (911 bytes). All are test/debug outputs, not signed production assets.
+- Frontend checks passed including 344 tests / 36 files; Windows Rust backend and volume-reader tests passed; Android Rustfmt, Clippy and JVM tests passed; website checks, dependency audit and rollback safety passed.
 - Auto-discovery tests cover startup/offline recovery, fresh DHCP address, stable paired identity, lowest measured HTTPS control-probe RTT among paired PCs, fallback, unknown-PC rejection and same-IP active-network changes. This RTT is a control-plane selection metric, **not** actual UDP audio RTT or guaranteed lowest end-to-end audio latency.
 - Production Opus frame duration remains 10 ms.
 - Physical acceptance remains **0/15**. Emulator checks do not prove real-phone audio, Wi-Fi handover, OEM Doze or acoustic latency.
@@ -56,3 +55,10 @@ Do not publish a stable release yet. CI and cloud install checks are green, but 
 - Test Builds `48025615062` attempt 2 finished SUCCESS after the first attempt's transient Maven Central 429. Both Android APKs were built and the Android x86_64 emulator job passed.
 - Source review covered mDNS/UDP discovery lifecycle, Wi-Fi-only interface filtering, network/AP identity change, paired-PC selection, Windows endpoint + process-session volume combination, volume propagation, output-route restart coalescing and Android service locks. No additional source edit was justified by the evidence.
 - The known AudioFocus CAN_DUCK no-op remains outside the 15-task first-release scope. API 37+ AAudio same-configuration route callback remains parked; pre-37 stream disconnect recovery is covered by the existing Oboe disconnect path.
+
+
+## Build reliability improvement in current candidate
+
+- Test Builds now use three bounded Android APK attempts with 60-second then 120-second backoff (replacing the previous 25-second pauses).
+- Formal Release now applies the same bounded backoff to Universal and ARM64 APK generation before signing. Three failed attempts still fail the job and keep the release fail-closed.
+- These changes address transient Maven/Gradle dependency throttling only; they do not change app audio behavior, acceptance criteria or signing requirements. Exact-head workflows are pending for this candidate commit.

@@ -3,7 +3,7 @@
 Last reconciled: 2026-12-08  
 Branch: `work/v1.0.0-release-remediation` · PR #7 open, not merged  
 Latest application-code SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`  
-Latest PR/documentation head: `4849b137660e9e330a27cdba5bbc40b107ef6e9d`  
+Last fully validated PR/documentation head before retry-hardening change: `e1131f4727a5060942e63b23cf728f0b968ff568`  
 Main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
 
 ## Historical validation on prior code SHA 415a544
@@ -101,3 +101,10 @@ Discovery starts automatically on app open. With auto-reconnect enabled, the app
 - New artifacts: Windows x64 `16151984162`; MSI `16151448843`; Android Universal `16155346607`; Android ARM64 `16153693916`; Opus benchmark `16151879865`.
 - The Android emulator test checked Activity launch, foreground playback service, multicast-lock ownership while playing/paused/screen-off paused, release after stop and uninstall. This is not a real handset or audio-playback acceptance.
 - Physical acceptance remains 0/15. Release signing remains unverified. No tag or public Release.
+
+
+## 2026-12-08 — Android build retry hardening
+
+- Last completed validation before this workflow change: CI `48033540914` SUCCESS and Test Builds `48033540789` SUCCESS on PR head `e1131f4727a5060942e63b23cf728f0b968ff568`.
+- Both Android APKs built and API 31 x86_64 emulator lifecycle passed. Artifact IDs: Windows x64 `16155976624`; MSI `16155571600`; Android Universal `16156053089`; Android ARM64 `16156013544`; Opus benchmark `16155788266`.
+- Test Builds Android retries now wait 60s then 120s (maximum three attempts); the formal Release Universal and ARM64 APK steps now use the same bounded backoff. Third failure remains fatal. The workflow change is undergoing exact-head CI/build validation.

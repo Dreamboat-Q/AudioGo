@@ -150,8 +150,9 @@ jobs:
               echo "::error::Universal Android debug build failed after 3 attempts"
               exit 1
             fi
-            echo "Universal Android build failed; waiting before retry ($attempt/3)"
-            sleep 25
+            delay_seconds=$((60 * (2 ** (attempt - 1))))
+            echo "Universal Android build failed; retrying in ${delay_seconds}s ($attempt/3)"
+            sleep "$delay_seconds"
           done
           mapfile -t apks < <(find "$apk_root" -type f -name '*.apk')
           if [ "${#apks[@]}" -eq 0 ]; then
@@ -187,8 +188,9 @@ jobs:
               echo "::error::Android ARM64 debug build failed after 3 attempts"
               exit 1
             fi
-            echo "Android ARM64 build failed; waiting before retry ($attempt/3)"
-            sleep 25
+            delay_seconds=$((60 * (2 ** (attempt - 1))))
+            echo "Android ARM64 build failed; retrying in ${delay_seconds}s ($attempt/3)"
+            sleep "$delay_seconds"
           done
           mapfile -t apks < <(find "$apk_root" -type f -name '*.apk')
           if [ "${#apks[@]}" -eq 0 ]; then
