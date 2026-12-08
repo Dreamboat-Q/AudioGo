@@ -310,11 +310,7 @@ impl TargetController {
     /// observability line can never drift from the behaviour it reports.
     ///
     /// Callers that only want the number take `.raw`.
-    pub fn target_breakdown(
-        &self,
-        config: &JitterConfig,
-        stats: &JitterStats,
-    ) -> TargetBreakdown {
+    pub fn target_breakdown(&self, config: &JitterConfig, stats: &JitterStats) -> TargetBreakdown {
         // Static mode: lock buffer to exact user-specified depth, bypass all adaptive math.
         // min_depth is intentionally not applied — the user's explicit target is authoritative.
         if let Some(static_ms) = config.static_target_ms {

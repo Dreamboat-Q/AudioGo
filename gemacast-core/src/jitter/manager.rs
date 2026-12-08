@@ -563,7 +563,7 @@ impl JitterBufferManager {
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
         config_ref: Arc<RwLock<JitterConfig>>,
-            network_link: NetworkLink,
+        network_link: NetworkLink,
     ) -> Self {
         let initial_config = config_ref.read().unwrap().clone();
         let stats = JitterStats::new();
