@@ -130,17 +130,11 @@ if [ -z "$PID" ]; then
 fi
 echo "PASS: app process remains alive after Recents task removal (PID $PID)"
 
-# Reopen the UI to continue the pause/screen-off checks and then stop the
-# service through the same app-owned debug path.
-adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
-sleep 3
-assert_foreground_service "after reopening UI from Recents removal"
-
-# Pause while the Activity is foreground. The service must retain its
-# discovery multicast lock even though CPU/Wi-Fi performance locks are released.
+# Reopen the UI and transition to paused in one DEBUG-only intent. This
+# avoids displaying the first-run battery-optimization prompt during the test.
 send_debug_service_action "SYNC_PAUSED" >/dev/null
 sleep 3
-assert_foreground_service "screen-on paused session"
+assert_foreground_service "after reopening UI from Recents removal"
 assert_lock_log "SERVICE phase=PAUSED held=true"
 
 # The Activity now leaves the foreground and releases its own discovery lock.
