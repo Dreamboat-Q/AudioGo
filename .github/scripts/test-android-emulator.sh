@@ -46,9 +46,9 @@ assert_foreground_service() {
 remove_activity_task_from_recents() {
   local dump task_id
   dump="$(adb shell dumpsys activity activities 2>/dev/null)"
-  task_id="$(printf '%s\\n' "$dump" | awk -v package="$PACKAGE" '
-    /Task\\{/ { task_line = $0 }
-    index($0, package) && task_line ~ /Task\\{/ {
+  task_id="$(printf '%s\n' "$dump" | awk -v package="$PACKAGE" '
+    /Task\{/ { task_line = $0 }
+    index($0, package) && task_line ~ /Task\{/ {
       if (match(task_line, /#[0-9]+/)) {
         print substr(task_line, RSTART + 1, RLENGTH - 1)
         exit
@@ -57,7 +57,7 @@ remove_activity_task_from_recents() {
   ')"
   if [[ -z "$task_id" ]]; then
     echo "FAIL: could not resolve Audio-Go task ID before Recents removal"
-    printf '%s\\n' "$dump" | grep -C 3 -F "$PACKAGE" || printf '%s\\n' "$dump" | tail -100
+    printf '%s\n' "$dump" | grep -C 3 -F "$PACKAGE" || printf '%s\n' "$dump" | tail -100
     exit 1
   fi
   echo "Removing Audio-Go Activity task #$task_id from Recents (without force-stop)"
