@@ -314,7 +314,6 @@ impl TargetController {
         &self,
         config: &JitterConfig,
         stats: &JitterStats,
-        tcp_cap_override: Option<f32>,
     ) -> TargetBreakdown {
         // Static mode: lock buffer to exact user-specified depth, bypass all adaptive math.
         // min_depth is intentionally not applied — the user's explicit target is authoritative.
@@ -401,7 +400,7 @@ impl TargetController {
         } else {
             TargetTerm::GapFloor
         };
-        let cap = tcp_cap_override.unwrap_or(Self::comfort_cap_frames(config));
+        let cap = Self::comfort_cap_frames(config);
         let safe_cap = cap.max(min_depth);
         let raw = target.ceil().clamp(min_depth, safe_cap) as u32;
         TargetBreakdown {
@@ -911,7 +910,7 @@ mod tests {
                 "precondition: the gap window must already cover the starved depth",
             );
 
-            let unaided = control.target_breakdown(&config, &stats, None);
+            let unaided = control.target_breakdown(&config, &stats);
             assert!(
                 unaided.raw > control.effective_target,
                 "the gap term alone must already lift the target above the starved depth ({} vs {})",
@@ -979,7 +978,7 @@ mod tests {
                 "precondition: the bare comparison holds here — only `gap > 1.0` saves it",
             );
             assert!(
-                control.target_breakdown(&config, &stats, None).gap_floor < 1e-6,
+                control.target_breakdown(&config, &stats).gap_floor < 1e-6,
                 "precondition: at or below 1.0 frames the gap term is not live",
             );
             control.apply_starvation_floor(&config, &stats);
@@ -1059,14 +1058,14 @@ mod tests {
         let config = cfg();
         let mut stats = JitterStats::new();
         let control = TargetController::new();
-        let baseline = control.target_breakdown(&config, &stats, None).raw;
+        let baseline = control.target_breakdown(&config, &stats).raw;
 
         // One 200ms DTIM-shaped gap.
         let t0 = Instant::now();
         stats.observe(1, t0);
         stats.observe(2, t0 + Duration::from_millis(210));
 
-        let raised = control.target_breakdown(&config, &stats, None).raw;
+        let raised = control.target_breakdown(&config, &stats).raw;
         assert!(
             raised >= 21 && raised > baseline,
             "a 200ms delivery gap must lift the target to at least 21 frames (was {baseline}, got {raised})",
@@ -1103,7 +1102,7 @@ mod tests {
             // The measured ADB peak, verbatim.
             stats.force_burst_state(true, 5783.5);
 
-            let b = control.target_breakdown(&config, &stats, None);
+            let b = control.target_breakdown(&config, &stats);
             assert!(
                 b.burst_floor > 5000.0,
                 "the term must still be computed for the log, got {:.1}",
@@ -1141,7 +1140,7 @@ mod tests {
                 }
                 stats.force_burst_state(true, gap.max(1.0) * 10.0 + 300.0);
 
-                let b = control.target_breakdown(&config, &stats, None);
+                let b = control.target_breakdown(&config, &stats);
                 // What the honest signals justify, with `burst_floor` excluded by
                 // construction: the config floor, the histogram, or the burst-aware
                 // gap floor — whichever is largest.
@@ -1169,14 +1168,14 @@ mod tests {
             let mut quiet = JitterStats::new();
             quiet.record_gap(gap, Instant::now());
             assert!(!quiet.burst_detected());
-            let without = control.target_breakdown(&config, &quiet, None);
+            let without = control.target_breakdown(&config, &quiet);
 
             let mut bursty = JitterStats::new();
             bursty.record_gap(gap, Instant::now());
             // A burst term *below* the gap floor, so the only thing under test is
             // the headroom multiplier and not the removed term leaking back in.
             bursty.force_burst_state(true, 1.0);
-            let with = control.target_breakdown(&config, &bursty, None);
+            let with = control.target_breakdown(&config, &bursty);
 
             assert!(
                 with.gap_floor > without.gap_floor,
@@ -1225,7 +1224,7 @@ mod tests {
                 stats.burst_detected(),
                 "fixture must trip the real detector",
             );
-            let b = control.target_breakdown(&config, &stats, None);
+            let b = control.target_breakdown(&config, &stats);
             let honest = b.min_depth.max(b.histogram_base).max(b.gap_floor);
             assert!(
                 (b.pre_clamp - honest).abs() < 1e-3,
@@ -1262,7 +1261,7 @@ mod tests {
         let mut stats = JitterStats::new();
         let control = TargetController::new();
         let min_depth = TargetController::min_depth_frames(&config);
-        let baseline = control.target_breakdown(&config, &stats, None).raw;
+        let baseline = control.target_breakdown(&config, &stats).raw;
         assert!(
             baseline <= min_depth + 2,
             "a virgin stats object must sit near the floor (min_depth={min_depth}), got {baseline}",
@@ -1270,7 +1269,7 @@ mod tests {
 
         // A 500ms gap, recorded with nothing else touched.
         stats.record_gap(50.0, Instant::now());
-        let raised = control.target_breakdown(&config, &stats, None).raw;
+        let raised = control.target_breakdown(&config, &stats).raw;
         assert!(
             raised >= 51,
             "the delivery-gap window alone must cover a 500ms gap (≥51 frames), got {raised}",
@@ -1298,7 +1297,7 @@ mod tests {
         // seed's claim, not the floor's, and the log must say so — otherwise a
         // cold start reads identically to an observed 4-frame demand.
         let stats = JitterStats::new();
-        let b = control.target_breakdown(&config, &stats, None);
+        let b = control.target_breakdown(&config, &stats);
         assert_eq!(
             b.winning,
             TargetTerm::Histogram,
@@ -1316,7 +1315,7 @@ mod tests {
             min_depth_ms: 40, // == the 4-frame histogram seed
             ..cfg()
         };
-        let b = control.target_breakdown(&tied, &JitterStats::new(), None);
+        let b = control.target_breakdown(&tied, &JitterStats::new());
         assert_eq!(b.min_depth, b.histogram_base, "precondition: a real tie");
         assert_eq!(
             b.winning,
@@ -1327,7 +1326,7 @@ mod tests {
         // An isolated delivery gap: only `gap_floor` can see it.
         let mut stats = JitterStats::new();
         stats.record_gap(50.0, Instant::now());
-        let b = control.target_breakdown(&config, &stats, None);
+        let b = control.target_breakdown(&config, &stats);
         assert_eq!(b.winning, TargetTerm::GapFloor);
         assert!(
             (b.pre_clamp - b.gap_floor).abs() < 1e-6,
@@ -1343,7 +1342,7 @@ mod tests {
             if gap > 0.0 {
                 stats.record_gap(gap, Instant::now());
             }
-            let b = control.target_breakdown(&config, &stats, None);
+            let b = control.target_breakdown(&config, &stats);
             let reported = match b.winning {
                 TargetTerm::MinDepth => b.min_depth,
                 TargetTerm::Histogram => b.histogram_base,
@@ -1372,7 +1371,7 @@ mod tests {
 
         let mut stats = JitterStats::new();
         stats.record_gap(cap * 3.0, Instant::now());
-        let b = control.target_breakdown(&config, &stats, None);
+        let b = control.target_breakdown(&config, &stats);
         assert_eq!(b.raw, cap as u32, "raw is clamped to the comfort cap");
         assert!(
             b.pre_clamp > cap,
@@ -1420,7 +1419,7 @@ mod tests {
                 t += Duration::from_millis(1);
                 seq += 1;
                 stats.observe(seq, t);
-                let target = control.target_breakdown(&config, &stats, None).raw;
+                let target = control.target_breakdown(&config, &stats).raw;
                 let bound = (min_depth as f32)
                     .max(stats.max_gap_frames() * 1.25 + quantum as f32 + 1.0)
                     .ceil() as u32;
@@ -1439,7 +1438,7 @@ mod tests {
             seq += 1;
             stats.observe(seq, t);
         }
-        let settled = control.target_breakdown(&config, &stats, None).raw;
+        let settled = control.target_breakdown(&config, &stats).raw;
         assert!(
             settled <= min_depth + quantum,
             "after 22s of a clean link the target must be back at the floor \

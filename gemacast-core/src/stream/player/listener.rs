@@ -42,7 +42,6 @@ pub struct AudioStreamPlayer {
 impl AudioStreamPlayer {
     pub fn new(
         config_ref: Arc<std::sync::RwLock<JitterConfig>>,
-        is_tcp_mode: Arc<AtomicBool>,
         network_link: NetworkLink,
         volume: Arc<AtomicU32>,
         _exclusive_mode: bool,
@@ -61,7 +60,6 @@ impl AudioStreamPlayer {
         let playback_stream = PlaybackOutput::build(
             packet_consumer,
             config_ref,
-            is_tcp_mode,
             network_link,
             render_enabled.clone(),
             reset_requested.clone(),
@@ -81,7 +79,6 @@ impl AudioStreamPlayer {
             match PlaybackOutput::build(
                 packet_consumer,
                 config_ref.clone(),
-                is_tcp_mode.clone(),
                 network_link,
                 render_enabled.clone(),
                 reset_requested.clone(),
@@ -99,7 +96,6 @@ impl AudioStreamPlayer {
                     let stream = PlaybackOutput::build_cpal_fallback(
                         fb_consumer,
                         config_ref,
-                        is_tcp_mode,
                         network_link,
                         render_enabled.clone(),
                         reset_requested.clone(),

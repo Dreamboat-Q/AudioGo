@@ -29,14 +29,12 @@ fn setup_env() -> (
     let encoder = Encoder::new(OPUS_SAMPLE_RATE, Channels::Stereo, Application::Audio).unwrap();
     let atomic = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let config_ref = Arc::new(std::sync::RwLock::new(test_config()));
-    let is_tcp_mode = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // Default to Unknown → default REORDER_TOLERANCE, matching legacy behaviour.
     let manager = JitterBufferManager::new(
         decoder,
         atomic,
         Arc::new(std::sync::atomic::AtomicU32::new(0)),
         config_ref,
-        is_tcp_mode,
         NetworkLink::Unknown,
     );
     let rb = HeapRb::<RawPacket>::new(1000);
@@ -287,13 +285,11 @@ fn setup_env_with(
     let encoder = Encoder::new(OPUS_SAMPLE_RATE, Channels::Stereo, Application::Audio).unwrap();
     let atomic = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let config_ref = Arc::new(std::sync::RwLock::new(config));
-    let is_tcp_mode = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let manager = JitterBufferManager::new(
         decoder,
         atomic,
         Arc::new(std::sync::atomic::AtomicU32::new(0)),
         config_ref,
-        is_tcp_mode,
         link,
     );
     let rb = HeapRb::<RawPacket>::new(4000);
@@ -507,7 +503,7 @@ mod startup_flush {
         let target = manager.control.effective_target;
         let unpause = ((target as f32 * manager.config.resume_threshold_pct) as u32)
             .max(manager.min_depth_frames());
-        let raw_target = manager.target_breakdown(None).raw;
+        let raw_target = manager.target_breakdown().raw;
         let resume_depth = TargetController::buffer_limits(target.max(raw_target))
             .high
             .max(unpause);
@@ -617,19 +613,17 @@ mod depth_control {
             static_target_ms: Some(100), // Lock to 100ms
         };
         let config_ref = Arc::new(std::sync::RwLock::new(static_config));
-        let is_tcp_mode = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut manager = JitterBufferManager::new(
             decoder,
             atomic,
             Arc::new(std::sync::atomic::AtomicU32::new(0)),
             config_ref,
-            is_tcp_mode,
             NetworkLink::Unknown,
         );
 
         // Static mode should lock target to ceil(100ms / MILLIS_PER_FRAME)
         let expected = 100 / MILLIS_PER_FRAME;
-        let target = manager.target_breakdown(None).raw;
+        let target = manager.target_breakdown().raw;
         assert_eq!(
             target, expected,
             "Static target should be exactly {} frames for 100ms",
@@ -639,7 +633,7 @@ mod depth_control {
         // Even with massive jitter, static target should not change
         manager.stats.ema_jitter = 50.0;
         manager.stats.record_gap(100.0, Instant::now());
-        let target_after_jitter = manager.target_breakdown(None).raw;
+        let target_after_jitter = manager.target_breakdown().raw;
         assert_eq!(
             target_after_jitter, expected,
             "Static target should ignore jitter"
@@ -661,13 +655,11 @@ mod depth_control {
             static_target_ms: Some(60), // Fixed 60ms = 6 frames
         };
         let config_ref = Arc::new(std::sync::RwLock::new(static_config));
-        let is_tcp_mode = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut manager = JitterBufferManager::new(
             decoder,
             atomic,
             Arc::new(std::sync::atomic::AtomicU32::new(0)),
             config_ref,
-            is_tcp_mode,
             NetworkLink::Unknown,
         );
 
@@ -1952,7 +1944,7 @@ mod rebuffer_resume {
         }
         manager.ingest_packets(&mut cons);
         let occupied_at_release = manager.buffer.occupied_count();
-        let raw_target = manager.target_breakdown(None).raw;
+        let raw_target = manager.target_breakdown().raw;
         let stale_high = TargetController::buffer_limits(TARGET).high;
         let Band {
             low: live_low,
@@ -2047,7 +2039,7 @@ mod rebuffer_resume {
         let occupied_at_release = manager.buffer.occupied_count();
         // The short outage leaves `raw_target` far below the ramped target — the
         // descent case. Read after ingest, since the burst is what records the gap.
-        let raw_target = manager.target_breakdown(None).raw;
+        let raw_target = manager.target_breakdown().raw;
         assert!(
             raw_target < TARGET,
             "precondition: raw_target ({raw_target}) must sit below the ramped \
@@ -2569,7 +2561,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         // The emergency (fast, no-cooldown, NCC-0.5) tier triggers at
         // `emergency_threshold(high_limit)` of the NetEQ decision band.
@@ -2647,7 +2639,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
         let fast_threshold = emergency_threshold(high_limit);
@@ -2708,7 +2700,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
 
@@ -2848,7 +2840,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
 
@@ -2984,7 +2976,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
 
@@ -4342,7 +4334,7 @@ mod unplayed_frame_ledger {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
 

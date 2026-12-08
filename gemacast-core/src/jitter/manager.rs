@@ -15,10 +15,10 @@ use ringbuf::{HeapCons, traits::*};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-/// Default stream reset timeout: 1000ms for clean links (5GHz, Ethernet, ADB).
+/// Default stream reset timeout: 1000ms for clean links (5GHz and Ethernet).
 const MAX_MISSING_DEFAULT: u32 = 1000 / MILLIS_PER_FRAME;
 /// Extended stream reset timeout for 2.4GHz: DTIM batching routinely produces
 /// 1000ms+ silence gaps that are NOT genuine disconnects.
@@ -26,7 +26,7 @@ const MAX_MISSING_2_4GHZ: u32 = 3000 / MILLIS_PER_FRAME;
 /// Extended stream reset timeout for unknown Wi-Fi links (may be 2.4GHz).
 const MAX_MISSING_UNKNOWN: u32 = 2000 / MILLIS_PER_FRAME;
 /// Default reorder tolerance: ~30ms window to wait for a reordered packet
-/// before skipping a hole. Used for clean links (5GHz / Ethernet / cable).
+/// before skipping a hole. Used for clean links (5GHz / Ethernet).
 const REORDER_TOLERANCE: u32 = 30 / MILLIS_PER_FRAME;
 /// Reorder tolerance for congested 2.4 GHz: ~60ms. The 2.4 GHz band reorders
 /// and micro-bursts far more than 5 GHz, so waiting one extra ~30ms window for
@@ -448,9 +448,6 @@ struct FrameContext {
     min_depth: u32,
     /// `static_target_ms == Some(0)` — the user asked for no buffering at all.
     is_no_buffer: bool,
-    /// ADB/USB transport, which needs its own target cap and skips the
-    /// starvation floor bump.
-    tcp_mode: bool,
 }
 
 /// Everything the 1 Hz depth line accumulates, plus the anchor it measures its
@@ -517,12 +514,11 @@ pub struct JitterBufferManager {
     jitter_metric: Arc<AtomicU32>,
     config: JitterConfig,
     config_ref: Arc<RwLock<JitterConfig>>,
-    is_tcp_mode: Arc<AtomicBool>,
     /// The detected network link for this session. Constant for the session's
     /// lifetime (cached at connect, so passed by value rather than shared),
     /// it lets the runtime tune link-specific policy — currently the reorder
     /// tolerance — instead of collapsing everything to the connect-time
-    /// `JitterConfig` snapshot plus the coarse `is_tcp_mode` bool.
+    /// `JitterConfig` snapshot.
     network_link: NetworkLink,
     /// WSOLA time-scaler (crossfade ramp + scratch buffer for expand/accelerate/splice).
     timescale: TimeScaler,
@@ -567,8 +563,7 @@ impl JitterBufferManager {
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
         config_ref: Arc<RwLock<JitterConfig>>,
-        is_tcp_mode: Arc<AtomicBool>,
-        network_link: NetworkLink,
+            network_link: NetworkLink,
     ) -> Self {
         let initial_config = config_ref.read().unwrap().clone();
         let stats = JitterStats::new();
@@ -581,7 +576,6 @@ impl JitterBufferManager {
             jitter_metric,
             config: initial_config,
             config_ref,
-            is_tcp_mode,
             network_link,
             timescale: TimeScaler::new(),
             config_check_countdown: 0,
@@ -679,9 +673,8 @@ impl JitterBufferManager {
     /// Pure computation of the target buffer depth from observed jitter statistics,
     /// retaining every input term so the once-per-second observability line can name
     /// the winner. Delegates to the [`TargetController`] actor.
-    fn target_breakdown(&self, tcp_cap_override: Option<f32>) -> TargetBreakdown {
-        self.control
-            .target_breakdown(&self.config, &self.stats, tcp_cap_override)
+    fn target_breakdown(&self) -> TargetBreakdown {
+        self.control.target_breakdown(&self.config, &self.stats)
     }
 
     /// Drain all pending raw packets from the SPSC channel into the jitter buffer.
@@ -824,28 +817,7 @@ impl JitterBufferManager {
     /// Resolve this callback's depth authority and emit the 1Hz depth line.
     fn resolve_target(&mut self, now: Instant) -> FrameContext {
         let min_depth = self.min_depth_frames();
-        let tcp_mode = self.is_tcp_mode.load(Ordering::Relaxed);
-        // USB/ADB multiplexing proxy naturally introduces transient OS locks and micro-jitter.
-        let breakdown = if tcp_mode {
-            // Cap at 12 frames (60ms) to prevent overbuffering on USB.
-            // If the user selected a low-latency preset like Wired, this also overrides their
-            // native comfort cap (e.g. 4 frames) so ADB can safely absorb massive USB-transit batching.
-            let dynamic = self.target_breakdown(Some(12.0));
-            // Allow user to overwrite natively if they chose Static
-            if let Some(static_ms) = self.config.static_target_ms {
-                let raw = ms_to_frames_ceil(static_ms).max(self.min_depth_frames());
-                TargetBreakdown {
-                    pre_clamp: raw as f32,
-                    winning: TargetTerm::Static,
-                    raw,
-                    ..dynamic
-                }
-            } else {
-                dynamic
-            }
-        } else {
-            self.target_breakdown(None)
-        };
+        let breakdown = self.target_breakdown();
         let raw_target = breakdown.raw;
 
         let is_no_buffer = self.config.static_target_ms == Some(0);
@@ -865,7 +837,6 @@ impl JitterBufferManager {
             raw_target,
             min_depth,
             is_no_buffer,
-            tcp_mode,
         }
     }
 
@@ -1211,34 +1182,33 @@ impl JitterBufferManager {
         // Apply starvation bump if we just emerged from starvation,
         // but only if the cooldown has expired (prevents ratcheting).
         if self.flow.starvation_count > 0 {
-            if !ctx.tcp_mode {
-                // Only bump probe_floor on the FIRST starvation event.
-                // If starvation_recovery > 0, we're still recovering from a
-                // recent starvation — bumping again would cascade the floor
-                // upward (observed on 2.4GHz: 155→159→163→...→175 in 300ms).
-                if self.flow.starvation_recovery == 0 {
-                    self.control.record_starvation(ctx.now);
-                    self.control
-                        .apply_starvation_floor(&self.config, &self.stats);
-                    self.control.jump_to_floor();
-                }
-                // Refresh the floor-bump cooldown. Scaled to the target: a
-                // fixed 500ms is shorter than a 2.4GHz DTIM cycle, so the
-                // guard expired mid-cascade and the floor got re-bumped —
-                // three "Starvation floor set" logs inside 3s in the field log.
-                // This countdown is re-armable *because* its job is to span a
-                // whole starvation cluster; the time-stretch gate below is a
-                // separate, wall-clock-bounded window for exactly that reason.
-                self.flow.starvation_recovery = self
-                    .control
-                    .effective_target
-                    .saturating_mul(2)
-                    .clamp(50, 200);
-                // Suppress WSOLA for 500ms from the *first* starvation of this
-                // episode only — do not extend it on every recovery.
-                self.flow.arm_recovery_window(ctx.now);
+            // Only bump probe_floor on the FIRST starvation event.
+            // If starvation_recovery > 0, we're still recovering from a
+            // recent starvation — bumping again would cascade the floor
+            // upward (observed on 2.4GHz: 155→159→163→...→175 in 300ms).
+            if self.flow.starvation_recovery == 0 {
+                self.control.record_starvation(ctx.now);
+                self.control
+                    .apply_starvation_floor(&self.config, &self.stats);
+                self.control.jump_to_floor();
             }
-            // Always reset — prevents permanent fade-in loop in TCP/ADB mode.
+            // Refresh the floor-bump cooldown. Scaled to the target: a
+            // fixed 500ms is shorter than a 2.4GHz DTIM cycle, so the
+            // guard expired mid-cascade and the floor got re-bumped —
+            // three "Starvation floor set" logs inside 3s in the field log.
+            // This countdown is re-armable *because* its job is to span a
+            // whole starvation cluster; the time-stretch gate below is a
+            // separate, wall-clock-bounded window for exactly that reason.
+            self.flow.starvation_recovery = self
+                .control
+                .effective_target
+                .saturating_mul(2)
+                .clamp(50, 200);
+            // Suppress WSOLA for 500ms from the *first* starvation of this
+            // episode only — do not extend it on every recovery.
+            self.flow.arm_recovery_window(ctx.now);
+
+            // Always reset the starvation counter after recovery.
             self.flow.starvation_count = 0;
         }
 

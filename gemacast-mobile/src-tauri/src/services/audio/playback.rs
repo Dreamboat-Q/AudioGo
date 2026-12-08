@@ -1,5 +1,5 @@
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, AtomicU32};
+use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, RwLock};
 
 use gemacast_core::domain::error::{GemaCastError, NetworkError};
@@ -40,13 +40,11 @@ impl SessionPlayer {
 
     pub fn spawn(&self, request: SessionPlayerRequest) -> Result<SessionPlayerHandle, String> {
         let jitter_config = Arc::new(RwLock::new(request.jitter_config.clone()));
-        let transport_mode = Arc::new(AtomicBool::new(false));
         let volume = Arc::new(AtomicU32::new(f32::to_bits(request.initial_volume)));
         let (shutdown, shutdown_rx) = oneshot::channel();
 
         let player = AudioStreamPlayer::new(
             jitter_config.clone(),
-            transport_mode.clone(),
             request.network_link,
             volume.clone(),
             request.exclusive_mode,
