@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Debug-build Android emulator acceptance:
-# install -> app-owned FGS start -> multicast lock -> screen-off -> paused-session
-# lock continuity -> stop and lock release -> uninstall.
+# install -> app-owned FGS -> Recents task removal -> service continuity ->
+# screen-off -> stop and lock release -> uninstall.
 # Expects APK_PATH and must run inside android-emulator-runner.
 set -euo pipefail
 
@@ -128,7 +128,7 @@ if [ -z "$PID" ]; then
   dump_debug_logs
   exit 1
 fi
-echo "PASS: app process remains alive after Recents task removal (PID $PID)"
+echo "PASS: playback service and app process survived Recents task removal (PID $PID)"
 
 # Reopen the UI and transition to paused in one DEBUG-only intent. This
 # avoids displaying the first-run battery-optimization prompt during the test.
@@ -165,4 +165,4 @@ if adb shell pm list packages 2>/dev/null | grep -q "$PACKAGE"; then
   exit 1
 fi
 trap - EXIT
-echo "All Android FGS and multicast lifecycle checks passed"
+echo "All Android FGS, Recents and multicast lifecycle checks passed"
