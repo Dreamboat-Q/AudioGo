@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Debug-build Android emulator acceptance:
-# install -> app-owned FGS -> Recents task removal -> service continuity ->
+# install -> app-owned FGS -> Android Back/ExitRequested -> service continuity ->
 # screen-off -> stop and lock release -> uninstall.
 # Expects APK_PATH and must run inside android-emulator-runner.
 set -euo pipefail
@@ -50,53 +50,30 @@ assert_foreground_service() {
   echo "PASS: playback foreground service active during $phase"
 }
 
-remove_activity_task_from_recents() {
-  local dump attempt removed=0
-  dump="$(adb shell dumpsys activity recents 2>/dev/null)"
-  if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
-    echo "FAIL: Audio-Go Activity task is not present before Recents removal"
-    printf '%s\n' "$dump" | tail -100
+close_activity_with_back_key() {
+  local dump resumed
+  dump="$(adb shell dumpsys activity activities 2>/dev/null)"
+  if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+    echo "FAIL: Audio-Go Activity is not present before Back"
+    printf '%s\\n' "$dump" | tail -100
     exit 1
   fi
 
-  # Android 12's ActivityManagerShellCommand exposes stack removal but no
-  # task-remove subcommand. Use the actual Recents UI gesture instead of
-  # removing an Activity stack (which can disturb unrelated system state).
-  echo "Opening Android Recents and swiping the Audio-Go task away"
-  adb shell input keyevent 187 # KEYCODE_APP_SWITCH
-  sleep 2
+  # Back at the root Activity exercises Tauri's Android ExitRequested path
+  # without relying on device-specific Recents card coordinates.
+  echo "Pressing Android Back to close the Audio-Go Activity"
+  adb shell input keyevent 4 # KEYCODE_BACK
+  sleep 3
 
-  # Start the upward fling in the lower half of the Recents card. The prior
-  # midpoint gesture could land in the overview background and leave the card.
-  adb shell input swipe 160 500 160 24 500
-  for attempt in $(seq 1 5); do
-    dump="$(adb shell dumpsys activity recents 2>/dev/null)"
-    if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
-      removed=1
-      break
-    fi
-    sleep 1
-  done
-
-  # Some launcher builds use horizontally paged cards. Try a lateral dismiss
-  # once if the vertical gesture did not remove the target task.
-  if [[ "$removed" -ne 1 ]]; then
-    adb shell input swipe 300 320 20 320 450
-    for attempt in $(seq 1 5); do
-      dump="$(adb shell dumpsys activity recents 2>/dev/null)"
-      if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
-        removed=1
-        break
-      fi
-      sleep 1
-    done
-  fi
-  if [[ "$removed" -ne 1 ]]; then
-    echo "FAIL: Audio-Go Activity task remained after the Recents swipe"
-    printf '%s\n' "$dump" | grep -C 4 -F "$PACKAGE" || printf '%s\n' "$dump" | tail -100
+  dump="$(adb shell dumpsys activity activities 2>/dev/null)"
+  resumed="$(printf '%s\\n' "$dump" | grep -E 'mResumedActivity|topResumedActivity' || true)"
+  if printf '%s\\n' "$resumed" | grep -Fq "$PACKAGE"; then
+    echo "FAIL: Audio-Go Activity remains resumed after Back"
+    printf '%s\\n' "$resumed"
+    dump_debug_logs
     exit 1
   fi
-  echo "PASS: Audio-Go Activity task removed through the Recents UI"
+  echo "PASS: Audio-Go Activity left the foreground through Back"
 }
 
 assert_lock_log() {
@@ -151,27 +128,27 @@ echo "PASS: app process alive (PID $PID)"
 assert_foreground_service "screen-on playback"
 assert_lock_log "SERVICE phase=PLAYING held=true"
 
-# Remove the Activity task exactly as a user swiping Audio-Go away from Recents
-# would, without force-stopping the package. The started foreground service must
-# outlive its UI task and retain its own multicast lock.
+# Close the UI through Android Back. This raises Tauri ExitRequested on
+# Android; the native foreground service must veto process teardown while the
+# stream is active, so playback and the service-owned multicast lock survive.
 APP_PID="$PID"
-remove_activity_task_from_recents
-sleep 3
+close_activity_with_back_key
+assert_lock_log "SERVICE event=exit-request-query running=true"
 PID="$(adb shell pidof "$PACKAGE" || true)"
 if [ -z "$PID" ]; then
-  echo "FAIL: app process died after its Recents task was removed"
+  echo "FAIL: app process exited despite an active native playback service"
   dump_debug_logs
   exit 1
 fi
-assert_foreground_service "after Activity task removal from Recents"
-assert_lock_log "SERVICE phase=TASK_REMOVED held=true"
-echo "PASS: playback service and app process survived Recents task removal (PID $PID)"
+assert_foreground_service "after Android Back closed the Activity"
+assert_lock_log "SERVICE phase=PLAYING held=true"
+echo "PASS: playback service and app process survived Android Back (PID $PID)"
 
 # Reopen the UI and transition to paused in one DEBUG-only intent. This
 # avoids displaying the first-run battery-optimization prompt during the test.
 send_debug_service_action "SYNC_PAUSED" >/dev/null
 sleep 3
-assert_foreground_service "after reopening UI from Recents removal"
+assert_foreground_service "after reopening UI from Back"
 assert_lock_log "SERVICE phase=PAUSED held=true"
 
 # The Activity now leaves the foreground and releases its own discovery lock.
@@ -202,4 +179,4 @@ if adb shell pm list packages 2>/dev/null | grep -q "$PACKAGE"; then
   exit 1
 fi
 trap - EXIT
-echo "All Android FGS, Recents and multicast lifecycle checks passed"
+echo "All Android FGS, Back-close and multicast lifecycle checks passed"
