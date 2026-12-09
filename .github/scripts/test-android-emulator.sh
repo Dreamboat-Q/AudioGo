@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Debug-build Android emulator acceptance:
-# install -> app-owned FGS -> Home/background -> service continuity ->
+# install -> app-owned FGS -> Recents task removal -> service continuity ->
 # screen-off -> stop and lock release -> uninstall.
 # Expects APK_PATH and must run inside android-emulator-runner.
 set -euo pipefail
@@ -50,30 +50,52 @@ assert_foreground_service() {
   echo "PASS: playback foreground service active during $phase"
 }
 
-background_activity_to_home() {
-  local dump resumed
-  dump="$(adb shell dumpsys activity activities 2>/dev/null)"
+dismiss_activity_from_recents() {
+  local dump size_output dimensions width height start_x start_y end_y attempt removed=0
+  dump="$(adb shell dumpsys activity recents 2>/dev/null)"
   if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
-    echo "FAIL: Audio-Go Activity is not present before backgrounding"
+    echo "FAIL: Audio-Go Activity task is not present before Recents dismissal"
     printf '%s\n' "$dump" | tail -100
     exit 1
   fi
 
-  # Home is the stable, platform-defined way to close the UI while keeping the
-  # app task available. Recents swipe coordinates vary by AVD profile/launcher.
-  echo "Sending Audio-Go to the Android Home screen"
-  adb shell input keyevent 3 # KEYCODE_HOME
-  sleep 3
+  # Read the active emulator display size rather than assuming a fixed 320x640
+  # coordinate space. The previous hard-coded swipe missed the task card on the
+  # runner's actual AVD resolution.
+  size_output="$(adb shell wm size 2>/dev/null | tr -d '\r')"
+  dimensions="$(printf '%s\n' "$size_output" | sed -nE 's/.*size: ([0-9]+)x([0-9]+).*/\1 \2/p' | tail -1)"
+  read -r width height <<< "$dimensions"
+  if [[ ! "$width" =~ ^[0-9]+$ || ! "$height" =~ ^[0-9]+$ || "$width" -lt 200 || "$height" -lt 200 ]]; then
+    echo "FAIL: could not determine Android display dimensions for Recents swipe"
+    printf '%s\n' "$size_output"
+    exit 1
+  fi
 
-  dump="$(adb shell dumpsys activity activities 2>/dev/null)"
-  resumed="$(printf '%s\n' "$dump" | grep -E 'mResumedActivity|topResumedActivity' || true)"
-  if printf '%s\n' "$resumed" | grep -Fq "$PACKAGE"; then
-    echo "FAIL: Audio-Go Activity remains resumed after Home"
-    printf '%s\n' "$resumed"
+  start_x=$((width / 2))
+  start_y=$((height * 70 / 100))
+  end_y=$((height * 10 / 100))
+  echo "Opening Android Recents and dismissing Audio-Go task (${width}x${height}, swipe ${start_x},${start_y} -> ${start_x},${end_y})"
+  adb shell input keyevent 187 # KEYCODE_APP_SWITCH
+  sleep 2
+  adb shell input swipe "$start_x" "$start_y" "$start_x" "$end_y" 450
+
+  for attempt in $(seq 1 10); do
+    dump="$(adb shell dumpsys activity recents 2>/dev/null)"
+    if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
+      removed=1
+      break
+    fi
+    sleep 1
+  done
+
+  if [[ "$removed" -ne 1 ]]; then
+    echo "FAIL: Audio-Go Activity task remained after the resolution-aware Recents swipe"
+    printf '%s\n' "$size_output"
+    printf '%s\n' "$dump" | grep -C 4 -F "$PACKAGE" || printf '%s\n' "$dump" | tail -100
     dump_debug_logs
     exit 1
   fi
-  echo "PASS: Audio-Go Activity moved to the background through Home"
+  echo "PASS: Audio-Go Activity task removed through Android Recents"
 }
 
 assert_lock_log() {
@@ -128,26 +150,25 @@ echo "PASS: app process alive (PID $PID)"
 assert_foreground_service "screen-on playback"
 assert_lock_log "SERVICE phase=PLAYING held=true"
 
-# Move the UI to the Android Home screen. The app process and native FGS
-# must remain alive while the Activity is backgrounded and unbound.
+# Dismiss the Activity task from Android Recents, as a user would. The native
+# playback FGS must survive removal of its UI task and retain its multicast lock.
 APP_PID="$PID"
-background_activity_to_home
+dismiss_activity_from_recents
 PID="$(adb shell pidof "$PACKAGE" || true)"
 if [ -z "$PID" ]; then
-  echo "FAIL: app process died after Home backgrounding"
+  echo "FAIL: app process died after its Recents task was removed"
   dump_debug_logs
   exit 1
 fi
-assert_foreground_service "after Home backgrounded the Activity"
+assert_foreground_service "after Activity task removal from Recents"
 assert_lock_log "SERVICE phase=PLAYING held=true"
-assert_lock_log "ACTIVITY phase=onPause held=false"
-echo "PASS: playback service and app process survived Home backgrounding (PID $PID)"
+echo "PASS: playback service and app process survived Recents task removal (PID $PID)"
 
-# Reopen the UI and transition to paused in one DEBUG-only intent. This
-# avoids displaying the first-run battery-optimization prompt during the test.
+# Reopen the UI after task removal and transition to paused in one DEBUG-only
+# intent. This avoids the first-run battery-optimization prompt during testing.
 send_debug_service_action "SYNC_PAUSED" >/dev/null
 sleep 3
-assert_foreground_service "after reopening UI from Home"
+assert_foreground_service "after reopening UI from Recents removal"
 assert_lock_log "SERVICE phase=PAUSED held=true"
 
 # The Activity now leaves the foreground and releases its own discovery lock.
@@ -178,4 +199,4 @@ if adb shell pm list packages 2>/dev/null | grep -q "$PACKAGE"; then
   exit 1
 fi
 trap - EXIT
-echo "All Android FGS, Home-background and multicast lifecycle checks passed"
+echo "All Android FGS, Recents-removal and multicast lifecycle checks passed"
