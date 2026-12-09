@@ -53,9 +53,9 @@ assert_foreground_service() {
 close_activity_with_back_key() {
   local dump resumed
   dump="$(adb shell dumpsys activity activities 2>/dev/null)"
-  if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+  if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
     echo "FAIL: Audio-Go Activity is not present before Back"
-    printf '%s\\n' "$dump" | tail -100
+    printf '%s\n' "$dump" | tail -100
     exit 1
   fi
 
@@ -66,10 +66,10 @@ close_activity_with_back_key() {
   sleep 3
 
   dump="$(adb shell dumpsys activity activities 2>/dev/null)"
-  resumed="$(printf '%s\\n' "$dump" | grep -E 'mResumedActivity|topResumedActivity' || true)"
-  if printf '%s\\n' "$resumed" | grep -Fq "$PACKAGE"; then
+  resumed="$(printf '%s\n' "$dump" | grep -E 'mResumedActivity|topResumedActivity' || true)"
+  if printf '%s\n' "$resumed" | grep -Fq "$PACKAGE"; then
     echo "FAIL: Audio-Go Activity remains resumed after Back"
-    printf '%s\\n' "$resumed"
+    printf '%s\n' "$resumed"
     dump_debug_logs
     exit 1
   fi
