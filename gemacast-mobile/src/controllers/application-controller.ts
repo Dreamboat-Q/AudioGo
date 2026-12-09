@@ -46,12 +46,12 @@ export class ApplicationController {
     void appEventsController
       .start()
       .then((cleanupEvents) => {
-      if (stopped) {
-        cleanupEvents();
-        return;
-      }
-      stopEvents = cleanupEvents;
-      stopNetwork = networkController.start();
+        if (stopped) {
+          cleanupEvents();
+          return;
+        }
+        stopEvents = cleanupEvents;
+        stopNetwork = networkController.start();
         void discoveryController.start();
       })
       .catch((error) => {
