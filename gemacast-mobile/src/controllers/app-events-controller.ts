@@ -1,4 +1,4 @@
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { listen, type Event as TauriEvent, type UnlistenFn } from '@tauri-apps/api/event';
 import { useAppStore } from '../stores/app-store';
 import { useToastStore } from '../stores/toast-store';
 import { connectionController } from './connection-controller';
@@ -6,12 +6,19 @@ import { playbackController } from './playback-controller';
 import { GemaCastError } from '../core/error';
 import type { DiscoveredStreamer } from '../core/types';
 
+export type AppEventListen = <T>(
+  eventName: string,
+  handler: (event: TauriEvent<T>) => void,
+) => Promise<UnlistenFn>;
+
 export class AppEventsController {
-  start(): () => void {
+  constructor(private readonly listenEvent: AppEventListen = listen) {}
+
+  async start(): Promise<() => void> {
     const unlisteners: Promise<UnlistenFn>[] = [];
 
     unlisteners.push(
-      listen<{ latency: number; isActive: boolean; jitter: number }>('audio-telemetry', (event) => {
+      this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>('audio-telemetry', (event) => {
         useAppStore.getState().updateMetrics({
           bufferMs: Math.round(event.payload.latency),
           jitterMs: Math.round(event.payload.jitter),
@@ -21,7 +28,7 @@ export class AppEventsController {
     );
 
     unlisteners.push(
-      listen<number | null>('output-buffer-ms', (event) => {
+      this.listenEvent<number | null>('output-buffer-ms', (event) => {
         useAppStore.getState().updateMetrics({
           outputBufferMs:
             typeof event.payload === 'number' && Number.isFinite(event.payload)
@@ -32,13 +39,13 @@ export class AppEventsController {
     );
 
     unlisteners.push(
-      listen<number>('network-rtt', (event) => {
+      this.listenEvent<number>('network-rtt', (event) => {
         useAppStore.getState().updateMetrics({ networkRttMs: Math.round(event.payload) });
       }),
     );
 
     unlisteners.push(
-      listen<number | { level: number; muted?: boolean }>('pc-volume-changed', (event) => {
+      this.listenEvent<number | { level: number; muted?: boolean }>('pc-volume-changed', (event) => {
         const payload = event.payload;
         if (typeof payload === 'number') {
           useAppStore.getState().setPcOutputState(payload, false);
@@ -50,26 +57,26 @@ export class AppEventsController {
     );
 
     unlisteners.push(
-      listen<string>('playback-error', (event) => {
+      this.listenEvent<string>('playback-error', (event) => {
         useAppStore.getState().displayError(GemaCastError.playbackError(event.payload));
       }),
     );
 
     unlisteners.push(
-      listen<string>('discovery-error', (event) => {
+      this.listenEvent<string>('discovery-error', (event) => {
         useAppStore.getState().displayError(GemaCastError.discoveryError(event.payload));
       }),
     );
 
     unlisteners.push(
-      listen<DiscoveredStreamer>('streamer-discovered', (event) => {
+      this.listenEvent<DiscoveredStreamer>('streamer-discovered', (event) => {
         useAppStore.getState().updateDiscoveredStreamer(event.payload);
         if (!event.payload.isOffline) connectionController.scheduleAutoReconnect();
       }),
     );
 
     unlisteners.push(
-      listen<string>('streamer-timeout', (event) => {
+      this.listenEvent<string>('streamer-timeout', (event) => {
         connectionController.streamerTimedOut(event.payload);
       }),
     );
@@ -88,7 +95,7 @@ export class AppEventsController {
     );
 
     unlisteners.push(
-      listen<{ deviceRegistered: boolean | null }>('link-recovered', (event) => {
+      this.listenEvent<{ deviceRegistered: boolean | null }>('link-recovered', (event) => {
         void connectionController.linkRecovered(event.payload.deviceRegistered);
       }),
     );
@@ -107,13 +114,13 @@ export class AppEventsController {
     );
 
     unlisteners.push(
-      listen<string>('ws-error', (event) => {
+      this.listenEvent<string>('ws-error', (event) => {
         useToastStore.getState().show('warning', event.payload);
       }),
     );
 
     unlisteners.push(
-      listen<string>('service-command', async (event) => {
+      this.listenEvent<string>('service-command', async (event) => {
         const cmd = event.payload;
         if (cmd === 'DISCONNECT') {
           await connectionController.disconnect(true);
@@ -125,8 +132,18 @@ export class AppEventsController {
       }),
     );
 
+    const registrations = await Promise.allSettled(unlisteners);
+    const registeredListeners: UnlistenFn[] = [];
+    for (const registration of registrations) {
+      if (registration.status === 'fulfilled') {
+        registeredListeners.push(registration.value);
+      } else {
+        console.warn('Failed to register an app event listener:', registration.reason);
+      }
+    }
+
     return () => {
-      unlisteners.forEach((p) => p.then((unlisten) => unlisten()));
+      registeredListeners.forEach((unlisten) => unlisten());
     };
   }
 }
