@@ -16,7 +16,7 @@ export class AppEventsController {
 
   async start(): Promise<() => void> {
     const unlisteners: Promise<UnlistenFn>[] = [];
-    let requiredDiscoveryRegistration: Promise<UnlistenFn> | null = null;
+    let requiredDiscoveryIndex = -1;
 
     unlisteners.push(
       this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>(
@@ -82,7 +82,7 @@ export class AppEventsController {
         if (!event.payload.isOffline) connectionController.scheduleAutoReconnect();
       },
     );
-    requiredDiscoveryRegistration = streamerDiscoveredRegistration;
+    requiredDiscoveryIndex = unlisteners.length;
     unlisteners.push(streamerDiscoveredRegistration);
 
     unlisteners.push(
@@ -152,15 +152,12 @@ export class AppEventsController {
       }
     }
 
-    if (requiredDiscoveryRegistration) {
-      const requiredIndex = unlisteners.indexOf(requiredDiscoveryRegistration);
-      const requiredResult = registrations[requiredIndex];
-      if (requiredResult?.status === 'rejected') {
-        registeredListeners.forEach((unlisten) => unlisten());
-        throw new Error(
-          `Failed to register required streamer-discovered listener: ${String(requiredResult.reason)}`,
-        );
-      }
+    const requiredResult = registrations[requiredDiscoveryIndex];
+    if (requiredResult?.status === 'rejected') {
+      registeredListeners.forEach((unlisten) => unlisten());
+      throw new Error(
+        `Failed to register required streamer-discovered listener: ${String(requiredResult.reason)}`,
+      );
     }
 
     return () => {
