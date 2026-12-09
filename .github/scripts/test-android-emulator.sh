@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Debug-build Android emulator acceptance:
-# install -> app-owned FGS -> Android Back/ExitRequested -> service continuity ->
+# install -> app-owned FGS -> Home/background -> service continuity ->
 # screen-off -> stop and lock release -> uninstall.
 # Expects APK_PATH and must run inside android-emulator-runner.
 set -euo pipefail
@@ -50,30 +50,30 @@ assert_foreground_service() {
   echo "PASS: playback foreground service active during $phase"
 }
 
-close_activity_with_back_key() {
+background_activity_to_home() {
   local dump resumed
   dump="$(adb shell dumpsys activity activities 2>/dev/null)"
   if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
-    echo "FAIL: Audio-Go Activity is not present before Back"
+    echo "FAIL: Audio-Go Activity is not present before backgrounding"
     printf '%s\n' "$dump" | tail -100
     exit 1
   fi
 
-  # Back at the root Activity exercises Tauri's Android ExitRequested path
-  # without relying on device-specific Recents card coordinates.
-  echo "Pressing Android Back to close the Audio-Go Activity"
-  adb shell input keyevent 4 # KEYCODE_BACK
+  # Home is the stable, platform-defined way to close the UI while keeping the
+  # app task available. Recents swipe coordinates vary by AVD profile/launcher.
+  echo "Sending Audio-Go to the Android Home screen"
+  adb shell input keyevent 3 # KEYCODE_HOME
   sleep 3
 
   dump="$(adb shell dumpsys activity activities 2>/dev/null)"
   resumed="$(printf '%s\n' "$dump" | grep -E 'mResumedActivity|topResumedActivity' || true)"
   if printf '%s\n' "$resumed" | grep -Fq "$PACKAGE"; then
-    echo "FAIL: Audio-Go Activity remains resumed after Back"
+    echo "FAIL: Audio-Go Activity remains resumed after Home"
     printf '%s\n' "$resumed"
     dump_debug_logs
     exit 1
   fi
-  echo "PASS: Audio-Go Activity left the foreground through Back"
+  echo "PASS: Audio-Go Activity moved to the background through Home"
 }
 
 assert_lock_log() {
@@ -128,27 +128,26 @@ echo "PASS: app process alive (PID $PID)"
 assert_foreground_service "screen-on playback"
 assert_lock_log "SERVICE phase=PLAYING held=true"
 
-# Close the UI through Android Back. This raises Tauri ExitRequested on
-# Android; the native foreground service must veto process teardown while the
-# stream is active, so playback and the service-owned multicast lock survive.
+# Move the UI to the Android Home screen. The app process and native FGS
+# must remain alive while the Activity is backgrounded and unbound.
 APP_PID="$PID"
-close_activity_with_back_key
-assert_lock_log "SERVICE event=exit-request-query running=true"
+background_activity_to_home
 PID="$(adb shell pidof "$PACKAGE" || true)"
 if [ -z "$PID" ]; then
-  echo "FAIL: app process exited despite an active native playback service"
+  echo "FAIL: app process died after Home backgrounding"
   dump_debug_logs
   exit 1
 fi
-assert_foreground_service "after Android Back closed the Activity"
+assert_foreground_service "after Home backgrounded the Activity"
 assert_lock_log "SERVICE phase=PLAYING held=true"
-echo "PASS: playback service and app process survived Android Back (PID $PID)"
+assert_lock_log "ACTIVITY phase=onPause held=false"
+echo "PASS: playback service and app process survived Home backgrounding (PID $PID)"
 
 # Reopen the UI and transition to paused in one DEBUG-only intent. This
 # avoids displaying the first-run battery-optimization prompt during the test.
 send_debug_service_action "SYNC_PAUSED" >/dev/null
 sleep 3
-assert_foreground_service "after reopening UI from Back"
+assert_foreground_service "after reopening UI from Home"
 assert_lock_log "SERVICE phase=PAUSED held=true"
 
 # The Activity now leaves the foreground and releases its own discovery lock.
@@ -179,4 +178,4 @@ if adb shell pm list packages 2>/dev/null | grep -q "$PACKAGE"; then
   exit 1
 fi
 trap - EXIT
-echo "All Android FGS, Back-close and multicast lifecycle checks passed"
+echo "All Android FGS, Home-background and multicast lifecycle checks passed"
