@@ -206,8 +206,14 @@ jobs:
           path: gemacast-mobile/target/test-apks/arm64/*.apk
 
   android-emulator:
-    name: Android x86_64 emulator install, launch, and uninstall
+    name: Android API ${{ matrix.api-level }} x86_64 emulator install, launch, and uninstall
     needs: android-apk
+    strategy:
+      fail-fast: false
+      matrix:
+        # API 31 preserves the existing baseline; API 36 exercises the current
+        # target-SDK generation and modern foreground-service restrictions.
+        api-level: [31, 36]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -223,7 +229,7 @@ jobs:
         # The preflight makes /dev/kvm accessible when present. The action's
         # auto mode selects KVM; the preflight opts into TCG only when needed.
         with:
-          api-level: 31
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
           ram-size: 4096M
           heap-size: 1024M
