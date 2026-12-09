@@ -18,13 +18,16 @@ export class AppEventsController {
     const unlisteners: Promise<UnlistenFn>[] = [];
 
     unlisteners.push(
-      this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>('audio-telemetry', (event) => {
+      this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>(
+        'audio-telemetry',
+        (event) => {
         useAppStore.getState().updateMetrics({
           bufferMs: Math.round(event.payload.latency),
           jitterMs: Math.round(event.payload.jitter),
         });
         playbackController.reportActivity(event.payload.isActive);
-      }),
+        },
+      ),
     );
 
     unlisteners.push(
@@ -45,7 +48,9 @@ export class AppEventsController {
     );
 
     unlisteners.push(
-      this.listenEvent<number | { level: number; muted?: boolean }>('pc-volume-changed', (event) => {
+      this.listenEvent<number | { level: number; muted?: boolean }>(
+        'pc-volume-changed',
+        (event) => {
         const payload = event.payload;
         if (typeof payload === 'number') {
           useAppStore.getState().setPcOutputState(payload, false);
@@ -53,7 +58,8 @@ export class AppEventsController {
         }
 
         useAppStore.getState().setPcOutputState(payload.level, payload.muted ?? false);
-      }),
+        },
+      ),
     );
 
     unlisteners.push(
@@ -82,14 +88,14 @@ export class AppEventsController {
     );
 
     unlisteners.push(
-      listen('force-disconnect', () => {
+      this.listenEvent('force-disconnect', () => {
         const isSuspended = useAppStore.getState().isSuspended;
         connectionController.forceDisconnect(!isSuspended);
       }),
     );
 
     unlisteners.push(
-      listen('link-lost', () => {
+      this.listenEvent('link-lost', () => {
         void connectionController.linkLost();
       }),
     );
@@ -101,13 +107,13 @@ export class AppEventsController {
     );
 
     unlisteners.push(
-      listen('link-recovery-gave-up', () => {
+      this.listenEvent('link-recovery-gave-up', () => {
         connectionController.linkRecoveryGaveUp();
       }),
     );
 
     unlisteners.push(
-      listen('ws-disconnect', () => {
+      this.listenEvent('ws-disconnect', () => {
         const isSuspended = useAppStore.getState().isSuspended;
         connectionController.forceDisconnect(!isSuspended);
       }),
