@@ -233,3 +233,12 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - First-release scope remains #1–#7, #18–#20, #22–#26 (15 groups). Tracker source implementation is 15/15; physical acceptance 0/15. No agreed task weights exist, so no defensible weighted overall percentage can be computed.
 - No `v1.0.0` tag/public Release or successful signing run. Keystore and GPG credentials remain unverified. Physical PC+handset acceptance not recorded.
 - Physical checks remain Windows mixer/device/mute/keepalive; Android volume/gain; real audio and calibrated latency; Wi-Fi/router/hotspot/DHCP change; multi-PC selection; jitter/loss; screen-off/Doze/OEM policy; Bluetooth/output routes; capture formats and Recents swipe. API37+ same-config AAudio callback remains parked.
+
+
+## 2026-12-09 — final release gate reconciliation
+
+- Application source b2cea6544a7e95ff72e3c78e342d9754751a724f. CI 48282632161 SUCCESS 7/7; Test Builds 48282632544 SUCCESS 3/3. No active automated blocker remains on this exact source.
+- Windows MSI, Windows portable, Android Universal/ARM64 debug APKs and Android emulator lifecycle all passed.
+- Physical acceptance remains 0/15. Required real PC + handset audio, Wi-Fi/router/hotspot/DHCP, multi-PC physical failover, volume/routes, screen-off/Doze/OEM policy, packet loss/jitter and measured ear-to-ear latency are not established by cloud testing.
+- Android keystore and GPG signing credentials have not been verified. No signed public Release exists. PR #7 still needs protected review/merge.
+- PR #4 is Draft and contains microphone/reverse-microphone and USB/ADB paths; do not merge wholesale.

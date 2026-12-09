@@ -128,3 +128,17 @@ The current Android service requests audio focus only in Exclusive mode. Its `AU
 - Opus production frame remains 10 ms. Android manifest contains no microphone recording permission. The mediaPlayback foreground service uses the Android platform notification. OS process death is not guaranteed to restart the service.
 - **Physical acceptance remains NOT TESTED (0/15).** Do not copy emulator/MSI/CI evidence into any physical PASS row. Real PC + Android handset audio, Wi-Fi/hotspot/DHCP transitions, volume, routes, latency, jitter/loss, screen-off/Doze and Recents swipe remain for the physical acceptance pass.
 - No public Release/tag or confirmed signing credentials; no production signing run was performed.
+
+
+## 2026-12-09 — exact-source cloud evidence; physical status unchanged
+
+- Source b2cea6544a7e95ff72e3c78e342d9754751a724f; CI 48282632161 SUCCESS 7/7; Test Builds 48282632544 SUCCESS 3/3.
+- Frontend tests 347/347; Windows backend tests and Windows Volume Reader tests passed; Android Rustfmt/Clippy/JVM passed; website 2 files / 4 tests; dependency audit no critical vulnerabilities; rollback safety passed.
+- Windows MSI: custom install, TCP/UDP LocalSubnet firewall rules, port exclusions, shortcut and process start passed; uninstall terminated app, removed its files/rules/port exclusions and preserved user-owned firewall rule.
+- Android Universal/ARM64 debug APKs built; API31 x86_64 emulator verified install, launch, mediaPlayback FGS during Home backgrounding, UI reopen, multicast-lock held/released correctly, stop and uninstall.
+- Artifacts: MSI 16273281182, Windows x64 16272557483, Opus benchmark 16271888396, Android Universal 16271908810, Android ARM64 16272664853.
+- Discovery uses independent UDP Presence 224.0.0.124 and standard mDNS 224.0.0.251:5353. Auto-connect uses paired identities, fresh DHCP IP discovery, concurrent HTTPS control RTT ranking and fallback. HTTPS RTT is not acoustic latency.
+- Startup awaits event listeners; failure of streamer-discovered event registration cleans up partial listeners and blocks discovery.
+- Opus production remains 10 ms. Android manifest excludes microphone recording permission; standard mediaPlayback foreground notification is required.
+- PHYSICAL ACCEPTANCE NOT TESTED: 0/15. No real Windows PC + Android handset acceptance has been performed. Wireless audio, DHCP/AP/hotspot, physical multi-host failover, device volume/routes, screen-off/Doze/OEM behavior, jitter/loss and calibrated ear-to-ear latency remain physical tests.
+- No signed public Release; Android keystore/GPG signing credentials not verified.

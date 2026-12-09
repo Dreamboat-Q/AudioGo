@@ -693,3 +693,18 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Verified production 10 ms Opus frame and Android manifest without microphone permission. Android mediaPlayback FGS has its standard platform notification; do not remove the required service mechanism.
 - PR #4 still contains mic/reverse-mic and USB/ADB paths; not eligible for wholesale first-release merge. Fixed 15-task scope and physical acceptance 0/15 unchanged.
 - No release/tag/signing completed. Next: poll latest exact SHA workflows, fix any real failures, record artifacts, then physical acceptance and gated signing.
+
+
+## 2026-12-09 — continuous recovery and delivery session
+
+- Live repository verified; main stayed at a587fc2d4a31eeb7cca1f22783350061785d1bde; PR #7 remains open/unmerged.
+- Fixed Rustfmt formatting in native discovery code; then fixed app startup race by awaiting native event listeners before discovery starts; first network snapshot now establishes a baseline.
+- Made streamer-discovered event registration fail closed with cleanup of all successfully registered listeners; added regression test.
+- Corrected project memory to distinguish custom UDP Presence 224.0.0.124 from standard mDNS 224.0.0.251:5353.
+- Latest source is b2cea6544a7e95ff72e3c78e342d9754751a724f. CI 48282632161 passed 7/7 and Test Builds 48282632544 passed 3/3.
+- Frontend: 347 tests / 37 files / 0 failures; Windows test groups 480, 91, 77, 20 and 8 passed respectively; Android JVM, Clippy and formatting passed; website 4 tests passed; dependency audit no critical vulnerabilities; rollback safety passed.
+- Windows MSI test passed custom folder, TCP/UDP LocalSubnet firewall, port exclusions, launch, uninstall, cleanup and preservation of user-owned firewall rule. Windows x64 portable package and Opus benchmark uploaded.
+- Android Universal and ARM64 debug APKs uploaded. API31 x86_64 emulator passed install/launch, foreground service through Home, UI reopen, multicast lock lifecycle and uninstall.
+- Artifacts: MSI 16273281182; Windows x64 16272557483; Opus 16271888396; Android Universal 16271908810; Android ARM64 16272664853.
+- Opus production remains fixed 10 ms. Benchmark is encoder-only, not ear-to-ear latency. Android manifest has no microphone recording permission; platform mediaPlayback notification remains a system requirement.
+- First-release source status remains 15/15 according to tracker; physical acceptance 0/15. No task weights available for a defensible overall percentage. No signing credentials verified; no public signed Release. PR #4 remains Draft with out-of-scope microphone and USB/ADB code.

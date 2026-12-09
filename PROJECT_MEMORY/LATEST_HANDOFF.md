@@ -1,50 +1,32 @@
 # Audio-Go — Latest Handoff
 
 Date: 2026-12-09 (Asia/Singapore)
-Repository: `Dreamboat-Q/AudioGo`
-Protected main: `a587fc2d4a31eeb7cca1f22783350061785d1bde`
-Working branch: `work/v1.0.0-release-remediation`; PR #7 open, not merged
-Application/source SHA: `ffa9604615092f4d48fbafecd42a29db518b115f`
-CI Validation: `48279859027`
-Test Builds: `48279859504`
+Repository: Dreamboat-Q/AudioGo
+Protected main: a587fc2d4a31eeb7cca1f22783350061785d1bde
+Working branch: work/v1.0.0-release-remediation
+Application source SHA: b2cea6544a7e95ff72e3c78e342d9754751a724f
+PR #7: open, non-draft, mergeable, not merged
+CI Validation 48282632161: SUCCESS 7/7
+Test Builds 48282632544: SUCCESS 3/3
 
-## Current exact-source gates
+## Verified source and tests
+Frontend: Prettier, ESLint and TypeScript passed; Bun 347 tests across 37 files, 0 failures. Windows: Rustfmt, Clippy PC, Cargo tests and Volume Reader tests passed. Android: Rustfmt, Clippy Android, JVM/Gradle unit tests passed. Website: 2 files / 4 tests passed. Dependency audit: no critical vulnerabilities. Rollback safety tests passed.
 
-Frontend passed Prettier, ESLint, TypeScript and Bun tests (0 failures, 652 expect calls). Website, dependency audit and Release rollback safety passed. Windows and Android backend jobs and Windows/Android package jobs were still running when this handoff was written. Android emulator is downstream of Android APK build and had not yet reported for this SHA.
+## Test/build results
+Windows x64 build completed, including MSI installation/uninstallation and portable package. Android Universal and ARM64 debug APKs built. API31 x86_64 emulator installed/launched Universal APK, verified mediaPlayback foreground service and multicast-lock lifecycle through Home/background/reopen/stop, then uninstalled. These are cloud runner/emulator checks only.
 
-Previous exact source SHA `304ed96f69c2b1e76a586dc3fdffd7993ada5688` has CI 7/7 and Test Builds 3/3, including MSI install/launch/uninstall and Android API31 x86_64 emulator lifecycle. Those are debug/test artifacts, not production packages.
+Artifact IDs (debug/test only): MSI 16273281182; Windows x64 portable 16272557483; Opus benchmark 16271888396; Android Universal 16271908810; Android ARM64 16272664853.
 
-## Code changes this session
+## Source changes this session
+- Fixed native.rs Rustfmt failure (commit 304ed96f69c2b1e76a586dc3fdffd7993ada5688).
+- Await all 15 Tauri event listener registrations before network monitoring and discovery.
+- First network-state read establishes a baseline and does not spuriously restart discovery.
+- Required streamer-discovered event registration fails closed: clean up partial successful registrations, raise error and do not start discovery.
+- Added tests for listener readiness/cleanup, initial network snapshot and fail-closed behavior.
+- Protocol memory corrected: custom UDP Presence group 224.0.0.124; standard mDNS group 224.0.0.251:5353; service _gemacast._tcp.local.
 
-- Fixed Rustfmt failure in PR #7 native discovery file: `304ed96f69c2b1e76a586dc3fdffd7993ada5688`.
-- Fixed Android discovery startup ordering: register all 15 native event listeners before starting LAN discovery.
-- Fixed initial network snapshot so the first read updates baseline/IP but does not restart discovery.
-- Added regression tests for listener registration/cleanup and initial network baseline. Frontend gate passes on current source SHA.
-- All changes are on this work branch; protected main is unchanged.
+## Automatic discovery
+PC uses custom UDP broadcast/multicast and mDNS; Android listens on Wi-Fi interfaces, refreshes multicast membership and probes Wi-Fi/SoftAP /24 every 5 seconds. Reconnect key is stable identity of already-paired PC, not cached IP. Fresh discovery updates changed DHCP address. Concurrent HTTPS control RTT probes rank paired candidates; client silently falls back if selected PC disappears. Unknown PCs still require explicit pairing. RTT is not acoustic latency.
 
-## Automatic discovery and selection
-
-PC discovery has two distinct channels: custom UDP Presence (per-interface/global broadcast plus multicast `224.0.0.124`) and standard mDNS advertising/browsing `_gemacast._tcp.local.` on `224.0.0.251:5353`. Android listens on Wi-Fi/SoftAP interfaces, refreshes multicast membership, receives UDP/mDNS and sends 5-second /24 probes. Stable PC device ID is the reconnect key; fresh discovery provides the current DHCP IP. Cached address is not used for reconnect.
-
-Auto-connect considers already-paired PCs only, probes HTTPS control endpoint RTT concurrently, ranks measured RTT and silently tries the next candidate if the chosen server disappears. Unknown PCs still require explicit pairing. Tests cover DHCP change, stale-IP refusal, same-IP network switch, offline-open/Wi-Fi return, multiple candidates, no saved PC, fallback and unpaired rejection. This is control-plane latency, not ear-to-ear.
-
-## First release and truth boundary
-
-Scope is 15 groups: #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are deferred. Tracker source implementation is 15/15; physical acceptance is 0/15. No agreed task weights exist, so don't invent a weighted overall percent.
-
-Production Opus is 48 kHz stereo / 480 per-channel samples / 960 interleaved samples = 10 ms. Android manifest lacks microphone recording permission. Playback uses the normal Android mediaPlayback foreground-service system notification; no extra app-authored toast/status lamp is intended. `START_NOT_STICKY` is not a process-death restart guarantee.
-
-## PR / release state
-
-- PR #7: first-release remediation, open/unmerged.
-- PR #4: Draft, includes microphone and USB/ADB code/build paths; do not merge wholesale.
-- Main protected and unchanged.
-- No `v1.0.0` tag, public Release or successful production signing run. Keystore/GPG credentials remain unverified.
-
-## Next steps
-
-1. Poll CI `48279859027` and Test Builds `48279859504` on `ffa9604615092f4d48fbafecd42a29db518b115f`.
-2. Inspect failures and rerun without lowering acceptance requirements.
-3. Update final run/artifact evidence after completion.
-4. Keep PR #7 unmerged until review; never bypass protection.
-5. Complete 15-group physical acceptance on a real Windows PC + Android handset; only then run gated signing/publish.
+## Remaining acceptance and release blockers
+Physical acceptance is 0/15. Real PC + Android handset wireless audio, DHCP/router/hotspot, multiple-host selection, volume/routes, screen-off/Doze/OEM policy, packet loss/jitter and calibrated ear-to-ear latency remain untested on actual hardware. Android keystore/GPG signing credentials remain unverified. No signed public Release. Keep PR #7 unmerged until protected review and physical acceptance. PR #4 is Draft and includes microphone and USB/ADB work; do not merge wholesale.
