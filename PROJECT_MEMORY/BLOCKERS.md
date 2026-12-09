@@ -207,3 +207,11 @@ No physical Windows/Android playback acceptance is recorded. Run one combined ac
 - Artifacts: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
 - PR #6 closed as superseded by #7 without merge. PR #7 has no formal review submissions; review/merge is still outstanding.
 - Physical acceptance 0/15; formal signing unverified; no tag/public Release.
+
+
+## 2026-12-09 — current blockers
+
+1. **Physical acceptance (0/15):** no real Windows + Android handset result is recorded. Volume/mute, routes, Wi-Fi/AP changes, DHCP IP change, reconnect/fallback, jitter/loss, capture conversion, latency calibration and screen-off/Doze remain NOT TESTED.
+2. **Recents dismissal:** automated AVD gestures failed to remove the task after multiple distinct approaches. Stop further gesture guessing in CI. The Home/background lifecycle test passes; real Recents swipe and FGS continuity must be checked on the physical phone.
+3. **Signed Release:** no tag or public Release. Previous Release workflow failed before signing/publishing. Android keystore/GPG secret availability has not been verified.
+4. **ExitRequested path:** code to query native playback-service state and veto exit while playback is active exists, but the current Home-background emulator check does not directly exercise that path.

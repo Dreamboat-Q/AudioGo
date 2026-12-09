@@ -1,3 +1,18 @@
+# Current verified checkpoint — 2026-12-09
+
+- Current PR #7 head: `f571ad471a201e186b383f6bb813f96282b86766`; application-source changes are included in this branch; the latest commit itself updates the deterministic emulator test and acceptance note.
+- Protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde` (unchanged).
+- PR #7 open / not merged / mergeable; PR #4 remains an open draft.
+- Exact-head CI `48262226217`: SUCCESS (7/7). Exact-head Test Builds `48262226101`: SUCCESS (3/3).
+- Windows MSI install/launch/uninstall and Android API 31 x86_64 emulator Home/background FGS lifecycle passed. Recents swipe is NOT automated; it must be tested physically.
+- First-release denominator remains 15: source implementation 15/15; physical acceptance 0/15. No weighted overall percentage is defined.
+- No v1.0.0 tag, signed release or public Release. Signing secret availability is unverified.
+- Read `PROGRESS_RECONCILIATION_2026-12-09.md` for the exact baseline/delta, artifacts, blockers and estimates.
+
+
+
+---
+
 # Audio-Go — recovery entry
 
 Updated: 2026-12-09 (Asia/Singapore)  

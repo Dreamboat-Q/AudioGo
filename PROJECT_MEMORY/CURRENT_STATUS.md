@@ -1,3 +1,18 @@
+## 2026-12-09 exact-head status
+
+PR head `f571ad471a201e186b383f6bb813f96282b86766`; main remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+
+- CI Validation `48262226217`: SUCCESS (7/7).
+- Test Builds `48262226101`: SUCCESS (3/3).
+- Windows MSI install/launch/uninstall, firewall cleanup/preservation, Windows x64 package, Android Universal/ARM64 debug APKs and API31 x86_64 emulator Home/background FGS lifecycle all passed.
+- Emulator proves Home/background survival only. It does not prove Recents swipe, actual PC-to-phone audio, physical Wi-Fi recovery or physical latency.
+- PR #7 open; PR #4 open draft. No merge. No tag or public Release.
+- Physical acceptance remains 0/15. No weighted overall percentage is defined.
+
+
+
+---
+
 # Current project status
 
 Last reconciled: 2026-12-09 (Asia/Singapore)  

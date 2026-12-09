@@ -167,3 +167,13 @@ When a reported defect is fixed, record the fix and matching regression test and
 - Exact PR head `d81265469a0456b1db50756f2bbb8bbf3033a0ec`: CI `48116772158` SUCCESS (7/7); Test Builds `48116772197` SUCCESS (3/3).
 - Artifact IDs: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
 - PR #6 closed as superseded, not merged. PR #7 remains active; PR #4 remains Draft/dirty.
+
+
+## 2026-12-09 progress reconciliation — `f571ad471a201e186b383f6bb813f96282b86766`
+
+- No new first-release product task was completed end-to-end in this work period. The existing 15 tasks remain source-implemented; physical acceptance remains 0/15.
+- Automated gates: CI 7/7 and Test Builds 3/3 passed on the exact current head.
+- Android emulator validates Home/background foreground-service and multicast-lock continuity, paused/screen-off-paused state, clean stop and uninstall.
+- Recents dismissal is not automated after multiple launcher-gesture attempts. The emulator's Recents task remained present; this does not establish that the FGS died. Keep Recents swipe as a manual physical acceptance step.
+- The Android native playback-state query / Tauri ExitRequested guard was added but its exact exit path remains unverified.
+- No agreed weights exist for a single overall progress percentage. Keep source implementation, automated CI/build, cloud emulator and physical acceptance as separate measures.

@@ -666,3 +666,16 @@ Complete the single coordinated physical acceptance procedure in `docs/FIRST_REL
 - No public tag/Release or formal signing run. Android release keystore and GPG secret access remain unverified.
 - Do not merge or publish until physical acceptance and protected review are complete. Do not merge PR #4 wholesale; microphone remains deferred and USB/ADB remains prohibited.
 - Local working-tree cleanliness cannot be determined through GitHub; state remains unknown.
+
+
+## 2026-12-09 — progress reconciliation and Android lifecycle test work
+
+Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a201e186b383f6bb813f96282b86766`. 19 commits across 11 files.
+
+- Added Android service task-removal diagnostics and explicit `stopWithTask=false`; increased emulator memory; added process exit/memory diagnostics.
+- Added Google Maven Central mirror fallback to Android Gradle repositories.
+- Added native playback-service state query and Tauri ExitRequested guard; direct validation of this exact path remains outstanding.
+- Automated Recents swipe approaches did not remove the task. A Home/background emulator check passed; current test remains on this deterministic path and physical Recents dismissal is explicitly required.
+- Current CI `48262226217` SUCCESS 7/7; Test Builds `48262226101` SUCCESS 3/3. Windows MSI install/launch/uninstall, Windows x64, Android Universal/ARM64 builds, and Android API31 emulator Home/background FGS lifecycle passed.
+- No first-release feature task newly completed; source implementation remains 15/15 and physical acceptance 0/15. No tag or public Release.
+- Full comparison: `PROJECT_MEMORY/PROGRESS_RECONCILIATION_2026-12-09.md`.

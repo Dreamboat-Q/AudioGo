@@ -163,3 +163,14 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - Windows x64 `16194510226` (5,410,642 B); MSI `16191858828` (4,701,727 B); Android Universal Debug `16194705420` (269,576,086 B); Android ARM64 Debug `16192164056` (72,234,673 B); Opus benchmark `16192063675` (910 B).
 - API31 x86_64 emulator passed install, Activity launch, FGS, multicast-lock checks during playing/paused/screen-off-paused, stop/release and uninstall.
 - These are test/debug artifacts and emulator evidence only. Physical acceptance 0/15; no signed production assets, tag, public Release or formal signing run.
+
+
+## 2026-12-09 exact-head evidence — `f571ad471a201e186b383f6bb813f96282b86766`
+
+- CI Validation `48262226217`: SUCCESS (7/7).
+- Test Builds `48262226101`: SUCCESS (3/3).
+- Windows MSI install-test artifact `16264427170`; Windows x64 test artifact `16264725305`; Android Universal debug APK `16264560471`; Android ARM64 debug APK `16262924051`; Opus benchmark `16263917423`.
+- MSI checks passed: custom install path, EXE location, TCP/UDP LocalSubnet firewall rules, port exclusions, Start Menu shortcut, launch, uninstall, process termination, installation/firewall/port cleanup, and preservation of user-owned firewall rule.
+- Android API31 x86_64 emulator passed: install, Activity launch, FGS + multicast lock while playing, Home background, Activity onPause/unbind, process/service survival, reopen, paused and screen-off-paused lock state, clean stop/release, uninstall.
+- Explicit limitation: this test does not remove the task from Recents. Recents gesture attempts on earlier heads failed because the task remained in the list. The current acceptance doc reserves Recents dismissal for physical testing.
+- Physical acceptance remains NOT TESTED (0/15). No Release/tag/signing claim.
