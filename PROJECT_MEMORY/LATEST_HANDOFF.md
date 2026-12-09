@@ -24,7 +24,7 @@ Previous exact source SHA `304ed96f69c2b1e76a586dc3fdffd7993ada5688` has CI 7/7 
 
 ## Automatic discovery and selection
 
-PC presence uses UDP broadcast/multicast plus mDNS `_gemacast._tcp.local.` / group `224.0.0.124`. Android listens on Wi-Fi/SoftAP interfaces, refreshes multicast membership, receives UDP/mDNS and sends 5-second /24 probes. Stable PC device ID is the reconnect key; fresh discovery provides the current DHCP IP. Cached address is not used for reconnect.
+PC discovery has two distinct channels: custom UDP Presence (per-interface/global broadcast plus multicast `224.0.0.124`) and standard mDNS advertising/browsing `_gemacast._tcp.local.` on `224.0.0.251:5353`. Android listens on Wi-Fi/SoftAP interfaces, refreshes multicast membership, receives UDP/mDNS and sends 5-second /24 probes. Stable PC device ID is the reconnect key; fresh discovery provides the current DHCP IP. Cached address is not used for reconnect.
 
 Auto-connect considers already-paired PCs only, probes HTTPS control endpoint RTT concurrently, ranks measured RTT and silently tries the next candidate if the chosen server disappears. Unknown PCs still require explicit pairing. Tests cover DHCP change, stale-IP refusal, same-IP network switch, offline-open/Wi-Fi return, multiple candidates, no saved PC, fallback and unpaired rejection. This is control-plane latency, not ear-to-ear.
 
