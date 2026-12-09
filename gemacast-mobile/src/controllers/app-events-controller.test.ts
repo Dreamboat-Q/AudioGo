@@ -40,4 +40,36 @@ describe('AppEventsController', () => {
     stop();
     expect(cleanupCalls).toBe(15);
   });
+
+  it('cleans up partial listeners and fails closed when discovery subscription fails', async () => {
+    let registered = 0;
+    let cleanedUp = 0;
+
+    const listenEvent: AppEventListen = async <T,>(
+      eventName: string,
+      _handler: (event: TauriEvent<T>) => void,
+    ) => {
+      registered += 1;
+      if (eventName === 'streamer-discovered') {
+        throw new Error('native event bridge unavailable');
+      }
+      return () => {
+        cleanedUp += 1;
+      };
+    };
+
+    const controller = new AppEventsController(listenEvent);
+    let startError: unknown;
+
+    try {
+      await controller.start();
+    } catch (error) {
+      startError = error;
+    }
+
+    expect(registered).toBe(15);
+    expect(startError).toBeInstanceOf(Error);
+    expect((startError as Error).message).toContain('streamer-discovered');
+    expect(cleanedUp).toBe(14);
+  });
 });
