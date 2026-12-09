@@ -15,7 +15,7 @@ service_dump() {
 
 dump_debug_logs() {
   echo "=== app-owned Android service diagnostics ==="
-  adb logcat -d -s AudioGoLockTest:I 2>/dev/null | tail -100 || true
+  adb logcat -d -v time -s AudioGoLockTest:I GemaCastService:I ActivityManager:I AndroidRuntime:E 2>/dev/null | tail -160 || true
 }
 
 send_debug_service_action() {
@@ -148,14 +148,14 @@ assert_lock_log "SERVICE phase=PLAYING held=true"
 # outlive its UI task and retain its own multicast lock.
 remove_activity_task_from_recents
 sleep 3
-assert_foreground_service "after Activity task removal from Recents"
-assert_lock_log "SERVICE phase=TASK_REMOVED held=true"
 PID="$(adb shell pidof "$PACKAGE" || true)"
 if [ -z "$PID" ]; then
   echo "FAIL: app process died after its Recents task was removed"
   dump_debug_logs
   exit 1
 fi
+assert_foreground_service "after Activity task removal from Recents"
+assert_lock_log "SERVICE phase=TASK_REMOVED held=true"
 echo "PASS: playback service and app process survived Recents task removal (PID $PID)"
 
 # Reopen the UI and transition to paused in one DEBUG-only intent. This
