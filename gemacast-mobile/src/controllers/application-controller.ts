@@ -43,17 +43,20 @@ export class ApplicationController {
     // Install native event listeners before discovery can receive its first
     // UDP/mDNS announcement. Presence is repeated, but startup must not rely
     // on the first packet being lost harmlessly.
-    void appEventsController.start().then((cleanupEvents) => {
+    void appEventsController
+      .start()
+      .then((cleanupEvents) => {
       if (stopped) {
         cleanupEvents();
         return;
       }
       stopEvents = cleanupEvents;
       stopNetwork = networkController.start();
-      void discoveryController.start();
-    }).catch((error) => {
-      console.warn('Failed to initialize app event listeners:', error);
-    });
+        void discoveryController.start();
+      })
+      .catch((error) => {
+        console.warn('Failed to initialize app event listeners:', error);
+      });
 
     const stopUpdater = updateController.start();
 
