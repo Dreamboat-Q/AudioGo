@@ -41,6 +41,24 @@ beforeEach(() => {
 });
 
 describe('NetworkController', () => {
+  it('records the initial network snapshot without restarting discovery', async () => {
+    setupInvokeMock({
+      get_network_state: () => ({
+        localIp: '192.168.42.10',
+        networkId: 'first-wifi-network',
+        wifiAvailable: true,
+      }),
+    });
+    const controller = new NetworkController();
+
+    await controller.refresh();
+
+    const commands = invokeCalls.map((call) => call.cmd);
+    expect(commands).not.toContain('stop_listening_for_streamers');
+    expect(commands).not.toContain('start_listening_for_streamers');
+    expect(useAppStore.getState().deviceInfo.ip).toBe('192.168.42.10');
+  });
+
   it('rebinds discovery after a link cycle even when the same network returns', async () => {
     const controller = new NetworkController();
     await controller.refresh();
