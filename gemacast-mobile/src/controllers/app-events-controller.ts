@@ -21,11 +21,11 @@ export class AppEventsController {
       this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>(
         'audio-telemetry',
         (event) => {
-        useAppStore.getState().updateMetrics({
-          bufferMs: Math.round(event.payload.latency),
-          jitterMs: Math.round(event.payload.jitter),
-        });
-        playbackController.reportActivity(event.payload.isActive);
+          useAppStore.getState().updateMetrics({
+            bufferMs: Math.round(event.payload.latency),
+            jitterMs: Math.round(event.payload.jitter),
+          });
+          playbackController.reportActivity(event.payload.isActive);
         },
       ),
     );
@@ -51,13 +51,13 @@ export class AppEventsController {
       this.listenEvent<number | { level: number; muted?: boolean }>(
         'pc-volume-changed',
         (event) => {
-        const payload = event.payload;
-        if (typeof payload === 'number') {
-          useAppStore.getState().setPcOutputState(payload, false);
-          return;
-        }
+          const payload = event.payload;
+          if (typeof payload === 'number') {
+            useAppStore.getState().setPcOutputState(payload, false);
+            return;
+          }
 
-        useAppStore.getState().setPcOutputState(payload.level, payload.muted ?? false);
+          useAppStore.getState().setPcOutputState(payload.level, payload.muted ?? false);
         },
       ),
     );
