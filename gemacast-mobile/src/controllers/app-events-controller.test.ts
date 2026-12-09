@@ -6,14 +6,18 @@ describe('AppEventsController', () => {
   it('waits until every native event listener is registered before resolving', async () => {
     const pending: Array<(unlisten: UnlistenFn) => void> = [];
     const eventNames: string[] = [];
-    const listenEvent: AppEventListen = <T,>(
+
+    function listenEvent<T>(
       eventName: string,
       _handler: (event: TauriEvent<T>) => void,
-    ) => {
+    ): Promise<UnlistenFn> {
       eventNames.push(eventName);
-      return new Promise<UnlistenFn>((resolve) => pending.push(resolve));
-    };
-    const controller = new AppEventsController(listenEvent);
+      return new Promise((resolve) => {
+        pending.push(resolve);
+      });
+    }
+
+    const controller = new AppEventsController(listenEvent as AppEventListen);
     let ready = false;
     let cleanupCalls = 0;
 
