@@ -734,3 +734,24 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - No v1.0.0 tag/public Release; Android keystore and GPG signing secrets unverified.
 - PR #7 open/unmerged; PR #6 closed; PR #4 Draft and out of first-release scope.
 - Physical acceptance 0/15. It is user-owned final acceptance and does not block continued engineering. No weighted overall percentage because no task weights are defined.
+
+
+## 2026-12-10 — release signing preflight and exact-head validation
+
+### Work completed
+- Added `.github/scripts/preflight-release-signing.sh` to validate Android keystore data, alias, store/key passwords, GPG private key against the pinned fingerprint, and GPG passphrase using a temporary workspace. It emits only pass/fail diagnostics and does not print/upload the credential values.
+- Added `.github/scripts/test-release-signing-preflight.sh`, generating disposable JKS and GPG keys and testing valid credentials plus invalid/missing alias, wrong Android key password, wrong GPG fingerprint and wrong GPG passphrase.
+- Wired the preflight into `.github/workflows/ci.yml`, the Production Release workflow before Draft staging/builds, and the v1.0.0 tag workflow before tag creation.
+- Commit: `dd358219947686c424746ead66b050e2dff14bdc`.
+- Exact-head CI `48365591455`: SUCCESS; seven validation gates plus aggregate CI passed. Signing preflight test job passed.
+- Exact-head Test Builds `48365591437`: SUCCESS 4/4. Windows x64 and MSI test passed; Android Universal/ARM64 APKs built; API31/API36 emulator lifecycle both passed.
+- Frontend 347 tests / 37 files; Windows test groups 480 + 91 + 77 and volume-reader groups 20 + 8; Android JVM Gradle BUILD SUCCESSFUL; website 4 tests.
+- Windows MSI passed install/launch/uninstall and cleanup checks, including preservation of user-owned firewall rule.
+- Android emulators passed install, Activity, foreground service, multicast lock, Home/background, UI reopen, paused/screen-off-paused, stop/release and uninstall.
+- Uploaded artifacts: Windows x64 16314243613; MSI 16315595470; Opus 16315980001; Android Universal 16313099147; Android ARM64 16312924497.
+- PR #7 body updated with preflight and exact-head evidence. No tag or public Release was created.
+
+### Remaining
+- The preflight used generated ephemeral CI keys; actual Production signing credentials remain unverified.
+- PR #7 still requires protected review/merge. PR #4 remains Draft/out of scope.
+- Physical acceptance remains 0/15 and belongs to the user's final acceptance pass; engineering continues without waiting for that pass.

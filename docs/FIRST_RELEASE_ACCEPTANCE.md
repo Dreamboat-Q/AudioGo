@@ -154,3 +154,16 @@ The current Android service requests audio focus only in Exclusive mode. Its `AU
 - The previous Android build failure was Maven Central HTTP 429 during buildSrc plugin dependency resolution; adding buildSrc-level plugin/dependency repositories with the Google-hosted Maven Central mirror resolved it. Both APKs built without 429 on the new head.
 - **This is cloud CI/emulator evidence only. Physical result rows remain NOT TESTED (0/15).** The physical Windows + Android handset pass is the user's final acceptance responsibility; it does not block continued engineering.
 - The Opus benchmark is encoder-only. The production frame remains 10 ms; this evidence is not a calibrated ear-to-ear latency measurement.
+
+
+## 2026-12-10 — exact-head cloud and release-preflight evidence (not physical acceptance)
+
+- Exact PR head: `dd358219947686c424746ead66b050e2dff14bdc`.
+- CI `48365591455`: SUCCESS (seven validation jobs and aggregate CI gate). Test Builds `48365591437`: SUCCESS 4/4.
+- Windows MSI install/launch/uninstall passed custom path, EXE-scoped LocalSubnet TCP/UDP rules, port exclusions, shortcut, cleanup and user-owned firewall-rule preservation.
+- Android Universal/ARM64 Debug APKs built. API31 and API36 x86_64 emulator lifecycle checks both passed install, Activity launch, foreground playback service, multicast lock while playing/paused/screen-off-paused, Home/background, UI reopen, stop/release and uninstall.
+- Added signing preflight before Draft Release staging and before v1.0.0 tag creation. Generated disposable CI keystore/GPG tests passed; they validate the preflight script only and do not reveal or verify production secret availability.
+- Artifacts: Windows x64 `16314243613`; MSI `16315595470`; Opus `16315980001`; Android Universal `16313099147`; Android ARM64 `16312924497`.
+- 10 ms Opus benchmark is encoder-only (p50 163.20 µs, p95 180.80 µs); not end-to-end acoustic latency.
+- **Physical acceptance remains NOT TESTED (0/15).** Emulator success does not fill any physical PASS row. The coordinated Windows + Android handset pass remains the user's final acceptance responsibility and does not block further engineering.
+- No v1.0.0 tag/public Release was created.

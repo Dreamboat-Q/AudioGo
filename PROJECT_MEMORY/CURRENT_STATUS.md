@@ -1,3 +1,21 @@
+## 2026-12-10 — latest exact-head engineering checkpoint (dd358219)
+
+- Repository: `Dreamboat-Q/AudioGo`; protected `main` remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`; work branch `work/v1.0.0-release-remediation`; PR #7 open, non-draft, mergeable and unmerged. PR #6 closed; PR #4 remains Draft and is not eligible for wholesale merge.
+- Exact PR head: `dd358219947686c424746ead66b050e2dff14bdc`.
+- CI Validation run `48365591455`: all seven validation jobs SUCCESS plus aggregate CI gate SUCCESS (eight jobs total including the aggregate gate). This includes frontend, Windows backend, Android backend, website, Rust dependency audit, rollback safety and the new Release Signing Preflight Tests.
+- Test Builds run `48365591437`: SUCCESS, 4/4 jobs — Windows desktop/MSI build and install test; Android Universal + ARM64 debug APK build; API 31 and API 36 x86_64 emulator install/launch/uninstall.
+- Frontend: Bun **347 tests across 37 files, 347 passed**. Windows backend test groups: 480, 91 and 77 passed; Windows Volume Reader tests: 20 + 8 passed. Android JVM unit tests: Gradle BUILD SUCCESSFUL. Website unit tests: 4 passed.
+- Release signing preflight: tested against disposable CI-generated Android JKS and GPG keys. It validated a correct keystore/alias/store password/key password, pinned GPG fingerprint and GPG passphrase; negative cases rejected a missing/wrong Android alias, wrong Android key password, wrong GPG fingerprint and wrong GPG passphrase. This validates the preflight code only; Production secrets have not been read or verified.
+- Release workflow now verifies signing material before staging a Draft Release; v1.0.0 tag workflow runs the same preflight before creating the annotated tag. No production signing run was dispatched.
+- Windows MSI: custom install path, LocalSubnet TCP/UDP firewall rules bound to the installed EXE, port exclusions 23555–23559, Start Menu shortcut, launch and uninstall all passed. Uninstall terminated the process, removed installer-owned files/rules/port exclusions and preserved the user-owned firewall rule.
+- Android Universal and ARM64 Debug APKs both built and uploaded. API 31 and API 36 emulator lifecycle tests both passed: install, Activity launch, app process alive, mediaPlayback foreground service and multicast lock through PLAYING, Home/background, UI reopen, PAUSED, screen-off paused, STOPPED/release, uninstall. These are emulator lifecycle results only, not physical audio acceptance.
+- Test artifacts (debug/test only): Windows x64 `16314243613`; MSI `16315595470`; Opus benchmark `16315980001`; Android Universal `16313099147`; Android ARM64 `16312924497`.
+- Opus encoder-only benchmark at 48 kHz stereo/128 kbps: production 10 ms frame, 100 packets/s, p50 encode 163.20 µs, p95 180.80 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. It does not measure capture, network transit, jitter, decode, DAC/Bluetooth or calibrated ear-to-ear latency. Production remains fixed at 10 ms.
+- Fixed first-release scope remains 15 tasks (#1–#7, #18–#20, #22–#26). Source implementation status remains 15/15 per tracker; no new end-user feature task was completed in this release-preflight delta. Physical acceptance remains 0/15.
+- Responsibility split: real Windows PC + Android handset acceptance is the user's final acceptance pass, not an engineering blocker. Continue engineering and cloud tests independently. Cloud API31/API36 lifecycle is assistant-owned and passed.
+- No agreed first-release task weights exist, so a weighted overall project completion percentage cannot be calculated. Report source coverage, automated CI/build, emulator and physical acceptance separately.
+- No `v1.0.0` tag or public Release exists. Android Production keystore and GPG credentials remain unverified; no tag or public Release was created. PR #7 still needs protected review/merge.
+
 ## 2026-12-09 — latest verified engineering checkpoint (PR #7 head b05ba8a)
 
 - Repository: `Dreamboat-Q/AudioGo`; protected `main` remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`; branch `work/v1.0.0-release-remediation`; PR #7 is open, non-draft, mergeable and unmerged. PR #6 is closed; PR #4 remains Draft and must not be merged wholesale.

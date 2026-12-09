@@ -136,3 +136,26 @@ Progress accounting: source implementation status 15/15 per tracker; exact-head 
 - Source implementation is recorded across the 15; automated CI 7/7 and Test Builds 4/4 pass on `b05ba8a`; cloud emulator lifecycle passes API 31 + API 36; physical acceptance remains 0/15.
 - Real-device acceptance is the user's final acceptance pass, not a blocker to independent engineering. No agreed task weights exist, so a single overall percentage/ETA would be fabricated.
 - No `v1.0.0` tag/public Release; Android keystore and GPG signing secret availability unverified; PR #7 remains open/unmerged.
+
+
+## 2026-12-10 — latest delta after b05ba8a / 5ca9d3a
+
+### Actual changes on 2026-12-10
+- Commit `dd358219947686c424746ead66b050e2dff14bdc` adds release signing preflight and its generated-credential test suite; wires preflight into CI, formal Release before Draft staging/build, and the v1.0.0 tag workflow before tag creation.
+- This is release-process reliability and test automation, not a new end-user streaming feature.
+- PR #7 updated with exact-head verification; main remains protected and unchanged.
+- Project memory and first-release acceptance docs synchronized with this evidence.
+
+### Exact-head evidence
+- CI run `48365591455`: SUCCESS; seven validation gates and aggregate CI gate passed.
+- Test Builds run `48365591437`: SUCCESS 4/4. Windows/MSI install test, Android Universal/ARM64 build, and API31/API36 emulator lifecycle passed.
+- Frontend 347/347 tests across 37 files; Windows groups 480 + 91 + 77, Volume Reader 20 + 8; Android JVM Gradle BUILD SUCCESSFUL; website 4 passed.
+- Signing preflight tests passed with disposable generated keys, including four invalid credential cases. Production secret state remains unknown.
+- Artifacts: Windows x64 `16314243613`; MSI `16315595470`; Opus `16315980001`; Android Universal `16313099147`; Android ARM64 `16312924497`.
+- 10 ms Opus encoder-only benchmark: p50 163.20 µs, p95 180.80 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. No acoustic latency claim.
+
+### Progress accounting and responsibility
+- Fixed first-release scope remains 15 tasks. Source implementation status remains 15/15 per tracker, with no new end-user task completed by this preflight work. Physical acceptance remains 0/15.
+- Automated CI and Test Builds are green on dd358; cloud emulator lifecycle passes API31 + API36. These do not establish actual sound output or physical network quality.
+- Real Windows + Android handset acceptance is user-owned final acceptance and does not block independent engineering.
+- No agreed task weights exist; do not publish a weighted overall project completion percentage. There is no v1.0.0 tag/public Release. Actual Production secrets and protected review/merge remain release gates.

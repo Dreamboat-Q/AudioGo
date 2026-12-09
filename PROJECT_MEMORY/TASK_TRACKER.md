@@ -1,6 +1,6 @@
 # Audio-Go task tracker
 
-Last reconciled: 2026-12-09 (PR #7 head b05ba8a; CI 7/7, Test Builds 4/4, API 31 + API 36 emulator pass) · First-release denominator: 15 tasks (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain future backlog only.
+Last reconciled: 2026-12-10 (PR #7 head dd358219; CI 7 validation gates + aggregate pass; Test Builds 4/4; API 31 + API 36 emulator pass; signing-preflight tests pass) · First-release denominator: 15 tasks (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain future backlog only.
 
 Status means source state only unless physical acceptance is explicitly recorded.
 
@@ -224,3 +224,12 @@ When a reported defect is fixed, record the fix and matching regression test and
 - Source implementation status across the fixed 15 tasks is unchanged; no new user-facing product feature was completed in this delta. Physical acceptance remains 0/15.
 - Real-device physical acceptance is user-owned final acceptance, not a developer blocker. Continue engineering, automation and release preparation without waiting for the user to run the PC/phone test.
 - No weighted overall percentage is available because task weights have not been agreed. No v1.0.0 tag/public Release; signing secrets remain unverified.
+
+
+## 2026-12-10 — latest exact-head verification and signing gate
+- Exact PR head `dd358219947686c424746ead66b050e2dff14bdc`: CI Validation `48365591455` SUCCESS (seven component gates and aggregate gate); Test Builds `48365591437` SUCCESS 4/4.
+- Added release signing preflight and generated-key positive/negative CI tests; wired it before release Draft staging and before v1.0.0 tag creation. Production secrets themselves remain unverified.
+- Windows MSI and both Android Debug APKs built; MSI install/launch/uninstall passed; Android API31/API36 emulator lifecycle passed.
+- User-facing first-release task completion remains unchanged at source stage 15/15; physical acceptance remains 0/15. This work does not complete a new product feature task.
+- Physical acceptance is the user's responsibility and not a developer blocker. No task weights agreed; do not calculate a made-up weighted overall percentage.
+- No v1.0.0 tag or public Release. PR #7 open/unmerged; PR #4 remains Draft/out of scope.

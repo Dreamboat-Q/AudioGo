@@ -231,3 +231,19 @@ Artifact links:
 - Opus encoder-only benchmark at 48 kHz stereo / 128 kbps: 2.5 ms = 400 packets/s, p50 81.30 µs, p95 110.60 µs; 5 ms = 200 packets/s, p50 125.70 µs, p95 157.50 µs; 10 ms = 100 packets/s, p50 204.40 µs, p95 233.30 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps; 20 ms = 50 packets/s, p50 369.50 µs, p95 406.20 µs. This is encoder-only and does not measure end-to-end latency. Production remains fixed at 10 ms.
 - The test build contains debug APKs, not signed production APKs. No physical-device audio acceptance is implied.
 - Physical acceptance remains 0/15 and is the user's final acceptance responsibility, not a blocker to continuing engineering. No weighted overall percentage is reported because task weights are undefined.
+
+
+## 2026-12-10 — exact PR-head validation with release signing preflight
+
+- PR head `dd358219947686c424746ead66b050e2dff14bdc`; protected main remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI Validation `48365591455`: SUCCESS. Seven component validation gates passed (frontend, Windows backend, Android backend, website, dependency audit, rollback safety, signing preflight) and the aggregate CI gate passed.
+- Test Builds `48365591437`: SUCCESS 4/4 — Windows desktop/MSI install test; Android Universal and ARM64 APK builds; Android API31 and API36 x86_64 emulator lifecycle jobs.
+- Frontend Bun tests: 347 passed across 37 files. Windows test groups: 480 + 91 + 77 passed; Volume Reader groups: 20 + 8 passed. Android JVM tests: Gradle BUILD SUCCESSFUL. Website: 4 tests passed.
+- Windows MSI test: custom install path, application EXE under expected subfolder, TCP and UDP firewall rules scoped to LocalSubnet and bound to installed EXE, port exclusions 23555–23559, Start Menu shortcut, launch, uninstall termination/cleanup, installer-owned firewall/port removal, and preservation of a user-created firewall rule all passed.
+- Android Universal and ARM64 debug APKs built. API31 and API36 emulator jobs both passed install, Activity launch, app process alive, mediaPlayback foreground service and multicast-lock state through PLAYING, Home/background, UI reopen, PAUSED, screen-off paused, STOPPED/release and uninstall. Emulator-only lifecycle evidence; not physical playback acceptance.
+- Release signing preflight tests generated temporary JKS and GPG keys and verified good credentials. Negative cases correctly rejected missing Android alias, incorrect Android key password, incorrect pinned GPG fingerprint and incorrect GPG passphrase. This is a test of preflight logic, **not verification of production secrets**.
+- The formal Release workflow now gates Draft staging and build jobs on signing-preflight success. The v1.0.0 tag workflow checks production signing materials before pushing the tag. No release/tag workflow was dispatched, so no tag or public Release was created.
+- Artifacts: Windows x64 `16314243613`; MSI `16315595470`; Opus benchmark `16315980001`; Android Universal `16313099147`; Android ARM64 `16312924497`.
+- 10 ms Opus encoder-only benchmark at 48 kHz stereo / 128 kbps: 100 packets/s, p50 163.20 µs, p95 180.80 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. It excludes capture/network/jitter/decode/output and does not represent ear-to-ear latency. Production remains 10 ms.
+- Source implementation remains 15/15 per the tracker; no new first-release end-user feature task was completed in this release-preflight delta. Physical acceptance remains 0/15. No agreed task weights exist; no overall percentage is calculated.
+- Real device acceptance remains the user's final pass and is not a blocker to independent engineering. Actual Production secrets and PR approval/merge remain the gates before publishing.
