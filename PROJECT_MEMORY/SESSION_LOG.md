@@ -679,3 +679,17 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Current CI `48262226217` SUCCESS 7/7; Test Builds `48262226101` SUCCESS 3/3. Windows MSI install/launch/uninstall, Windows x64, Android Universal/ARM64 builds, and Android API31 emulator Home/background FGS lifecycle passed.
 - No first-release feature task newly completed; source implementation remains 15/15 and physical acceptance 0/15. No tag or public Release.
 - Full comparison: `PROJECT_MEMORY/PROGRESS_RECONCILIATION_2026-12-09.md`.
+
+
+## 2026-12-09 — restore, discovery audit and release remediation continuation
+
+- Confirmed live GitHub: protected main a587fc2d4a31eeb7cca1f22783350061785d1bde; PR #7 open/unmerged; PR #4 draft; no v1.0.0 tag or public Release.
+- Fixed rustfmt-only failure on PR #7 in native discovery code; commit 304ed96f69c2b1e76a586dc3fdffd7993ada5688.
+- Investigated current auto-discovery code: UDP broadcast/multicast plus mDNS; Android Wi-Fi interface listener and 5-second subnet probe. Fresh presence updates DHCP IP; reconnect uses stable device identity and does not use stale cached address.
+- Verified automatic selection probes paired devices concurrently by HTTPS control RTT, chooses the lowest measurement, falls back if selected host disappears, and never auto-pairs unknown PCs. Tests cover DHCP changes, offline recovery, same-IP network changes, multi-PC selection/fallback and pairing guard.
+- Fixed startup ordering race: event listeners register before discovery starts; first network snapshot is not misinterpreted as a network change. Added tests. Source commits culminate in ffa9604615092f4d48fbafecd42a29db518b115f.
+- Frontend gate on ffa960 passed: Prettier, ESLint, TypeScript, Bun; 0 failures and 652 expect calls. Website, dependency audit and rollback safety passed. Windows/Android backend and package builds were still in progress at checkpoint (CI 48279859027, builds 48279859504).
+- Previous exact code SHA 304ed96 has green 7/7 CI and 3/3 Test Builds, MSI install/firewall/uninstall and API31 emulator lifecycle. Test/debug only, not physical acceptance.
+- Verified production 10 ms Opus frame and Android manifest without microphone permission. Android mediaPlayback FGS has its standard platform notification; do not remove the required service mechanism.
+- PR #4 still contains mic/reverse-mic and USB/ADB paths; not eligible for wholesale first-release merge. Fixed 15-task scope and physical acceptance 0/15 unchanged.
+- No release/tag/signing completed. Next: poll latest exact SHA workflows, fix any real failures, record artifacts, then physical acceptance and gated signing.

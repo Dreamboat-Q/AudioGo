@@ -117,3 +117,14 @@ The current Android service requests audio focus only in Exclusive mode. Its `AU
 - PR head `d81265469a0456b1db50756f2bbb8bbf3033a0ec`; CI `48116772158` SUCCESS (7/7); Test Builds `48116772197` SUCCESS (3/3).
 - Android API31 x86_64 emulator passed install, Activity launch, foreground playback service, multicast lock while playing/paused/screen-off-paused, stop/release and uninstall.
 - This is emulator lifecycle verification only. All physical result rows remain NOT TESTED (0/15).
+
+
+## 2026-12-09 — current-source evidence and remaining physical acceptance
+
+- Application source candidate: `ffa9604615092f4d48fbafecd42a29db518b115f`; CI `48279859027`; Test Builds `48279859504`.
+- Frontend checks pass (Prettier, ESLint, TypeScript, Bun; 0 failures / 652 assertions); website checks, dependency audit and release rollback safety pass. Windows PC and Android backend checks and Windows/Android package builds were still running at this checkpoint.
+- Previous exact source `304ed96f69c2b1e76a586dc3fdffd7993ada5688` has CI 7/7 and Test Builds 3/3, including Windows MSI install/launch/uninstall and Android API31 x86_64 emulator lifecycle. These are automation/emulator results only.
+- Auto-discovery regression coverage: DHCP address changes, stale-IP refusal, paired-server lowest measured control RTT, fallback after fastest server disappears, same-IP network identity change, Wi-Fi return and unpaired host rejection. The latest source also waits for native event listener registration before discovery starts.
+- Opus production frame remains 10 ms. Android manifest contains no microphone recording permission. The mediaPlayback foreground service uses the Android platform notification. OS process death is not guaranteed to restart the service.
+- **Physical acceptance remains NOT TESTED (0/15).** Do not copy emulator/MSI/CI evidence into any physical PASS row. Real PC + Android handset audio, Wi-Fi/hotspot/DHCP transitions, volume, routes, latency, jitter/loss, screen-off/Doze and Recents swipe remain for the physical acceptance pass.
+- No public Release/tag or confirmed signing credentials; no production signing run was performed.

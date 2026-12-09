@@ -174,3 +174,14 @@ CI validates only completed checks for the exact SHA. A build artifact is not de
 - Android API31 x86_64 emulator passed: install, Activity launch, FGS + multicast lock while playing, Home background, Activity onPause/unbind, process/service survival, reopen, paused and screen-off-paused lock state, clean stop/release, uninstall.
 - Explicit limitation: this test does not remove the task from Recents. Recents gesture attempts on earlier heads failed because the task remained in the list. The current acceptance doc reserves Recents dismissal for physical testing.
 - Physical acceptance remains NOT TESTED (0/15). No Release/tag/signing claim.
+
+
+## 2026-12-09 — current candidate evidence (application source ffa9604615092f4d48fbafecd42a29db518b115f)
+
+- CI Validation `48279859027`: Frontend PASS (format, ESLint, TS typecheck and Bun test; 0 failed, 652 expect calls); Website PASS; Rust dependency audit PASS; Release rollback safety PASS. Windows PC and Android backend checks were still running at checkpoint.
+- Test Builds `48279859504`: Windows x64 test build and Android APK build were still running. Emulator job had not yet reported for this source SHA.
+- Previous exact source `304ed96f69c2b1e76a586dc3fdffd7993ada5688`: CI `48276978394` SUCCESS (7/7) and Test Builds `48276978408` SUCCESS (3/3). MSI install/launch/uninstall and Android API31 x86_64 emulator lifecycle passed. Debug artifacts: Universal `16270897271`; MSI `16270398849`; ARM64 `16270083087`; Windows x64 `16269722534`; Opus benchmark `16269198503`.
+- Startup ordering change: all 15 native event subscriptions are awaited before the discovery controller starts. First network read establishes network ID/local IP baseline and does not stop/restart discovery. Regression tests added; frontend gate passed on current source.
+- Auto-discovery audit: UDP broadcast/multicast + mDNS; Android refreshes Wi-Fi multicast memberships and probes Wi-Fi/SoftAP /24 every 5 seconds. Reconnect keyed by stable paired device ID; fresh presence updates DHCP address. Already-paired hosts only; concurrent HTTPS RTT probes choose lowest measured control latency; fallback to next available paired host.
+- These automated/cloud results are not physical handset+PC acceptance and do not prove acoustic latency. Physical status remains 0/15.
+- No public Release/tag or production signing run. GPG and Android keystore credentials remain unverified.
