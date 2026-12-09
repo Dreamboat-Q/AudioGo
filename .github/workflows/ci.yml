@@ -153,6 +153,18 @@ jobs:
           cargo test -p gemacast-core output_volume -- --nocapture
           cargo test -p gemacast-pc volume_watcher -- --nocapture
 
+  release-signing-preflight:
+    name: Release Signing Preflight Tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Test signing input validation with disposable credentials
+        run: bash .github/scripts/test-release-signing-preflight.sh
+
   release-rollback-safety:
     name: Release Rollback Safety
     runs-on: ubuntu-22.04
@@ -169,6 +181,7 @@ jobs:
       - frontend
       - backend
       - release-rollback-safety
+      - release-signing-preflight
     runs-on: ubuntu-22.04
     steps:
       - name: Require all CI jobs to pass
@@ -178,6 +191,7 @@ jobs:
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
           ROLLBACK_RESULT: ${{ needs.release-rollback-safety.result }}
+          SIGNING_PREFLIGHT_RESULT: ${{ needs.release-signing-preflight.result }}
         run: |
           if [ "$RELEASE_BOT_PR" = true ]; then
             echo "Release bot PR: validation jobs intentionally skipped."
@@ -187,6 +201,7 @@ jobs:
           test "$FRONTEND_RESULT" = success
           test "$BACKEND_RESULT" = success
           test "$ROLLBACK_RESULT" = success
+          test "$SIGNING_PREFLIGHT_RESULT" = success
 
   website-checks:
     name: Website Checks (Vue / Vite)
