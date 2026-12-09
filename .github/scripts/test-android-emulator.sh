@@ -64,7 +64,7 @@ remove_activity_task_from_recents() {
   adb shell input swipe 160 500 160 24 500
   for attempt in $(seq 1 5); do
     dump="$(adb shell dumpsys activity recents 2>/dev/null)"
-    if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+    if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
       removed=1
       break
     fi
@@ -77,7 +77,7 @@ remove_activity_task_from_recents() {
     adb shell input swipe 300 320 20 320 450
     for attempt in $(seq 1 5); do
       dump="$(adb shell dumpsys activity recents 2>/dev/null)"
-      if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+      if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
         removed=1
         break
       fi
