@@ -294,7 +294,9 @@ pub fn call_native_is_playback_service_running(app: &tauri::AppHandle) -> Result
     let (result_tx, result_rx) = mpsc::channel();
     let window = app
         .get_webview_window("main")
-        .ok_or_else(|| "Failed to find main webview window during playback-state query".to_string())?;
+        .ok_or_else(|| {
+            "Failed to find main webview window during playback-state query".to_string()
+        })?;
 
     window
         .with_webview(move |webview| {
@@ -307,24 +309,34 @@ pub fn call_native_is_playback_service_running(app: &tauri::AppHandle) -> Result
                             "()Ljava/lang/String;",
                             &[],
                         )
-                        .map_err(|error| format!("Failed to query native playback service: {error}"))?;
+                        .map_err(|error| {
+                            format!("Failed to query native playback service: {error}")
+                        })?;
                     let value = value
                         .l()
-                        .map_err(|error| format!("Failed to read native playback-service result: {error}"))?;
+                        .map_err(|error| {
+                            format!("Failed to read native playback-service result: {error}")
+                        })?;
                     let value: String = env
                         .get_string(&value.into())
-                        .map_err(|error| format!("Failed to extract native playback-service result: {error}"))?
+                        .map_err(|error| {
+                            format!("Failed to extract native playback-service result: {error}")
+                        })?
                         .into();
                     Ok(value)
                 })();
                 let _ = result_tx.send(result);
             });
         })
-        .map_err(|error| format!("WebView JNI execution failed during playback-state query: {error}"))?;
+        .map_err(|error| {
+            format!("WebView JNI execution failed during playback-state query: {error}")
+        })?;
 
     let value = result_rx
         .recv_timeout(EXIT_QUERY_TIMEOUT)
-        .map_err(|error| format!("Timed out waiting for native playback-service state: {error}"))??;
+        .map_err(|error| {
+            format!("Timed out waiting for native playback-service state: {error}")
+        })??;
 
     match value.as_str() {
         "true" => Ok(true),
