@@ -16,7 +16,6 @@ export class AppEventsController {
 
   async start(): Promise<() => void> {
     const unlisteners: Promise<UnlistenFn>[] = [];
-    let requiredDiscoveryIndex = -1;
 
     unlisteners.push(
       this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>(
@@ -75,6 +74,7 @@ export class AppEventsController {
       }),
     );
 
+    const requiredDiscoveryIndex = unlisteners.length;
     const streamerDiscoveredRegistration = this.listenEvent<DiscoveredStreamer>(
       'streamer-discovered',
       (event) => {
@@ -82,7 +82,6 @@ export class AppEventsController {
         if (!event.payload.isOffline) connectionController.scheduleAutoReconnect();
       },
     );
-    requiredDiscoveryIndex = unlisteners.length;
     unlisteners.push(streamerDiscoveredRegistration);
 
     unlisteners.push(
