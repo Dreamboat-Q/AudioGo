@@ -281,6 +281,15 @@ pub fn call_native_finish_and_remove_task(app: &tauri::AppHandle) -> Result<(), 
 }
 
 /// Calls the Android Activity's `syncServiceState()` method via JNI.
+/// Query the native foreground service without relying on the Activity's lifecycle state.
+pub fn call_native_is_playback_service_running(app: &tauri::AppHandle) -> Result<bool, String> {
+    match call_native_string_method(app, "isPlaybackServiceRunning", None)?.as_str() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        value => Err(format!("unexpected native playback-service state: {value}")),
+    }
+}
+
 pub fn call_native_sync_service(
     app: &tauri::AppHandle,
     action: &str,
