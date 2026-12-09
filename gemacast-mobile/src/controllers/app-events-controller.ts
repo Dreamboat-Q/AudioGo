@@ -16,6 +16,7 @@ export class AppEventsController {
 
   async start(): Promise<() => void> {
     const unlisteners: Promise<UnlistenFn>[] = [];
+    let requiredDiscoveryRegistration: Promise<UnlistenFn> | null = null;
 
     unlisteners.push(
       this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>(
@@ -74,12 +75,15 @@ export class AppEventsController {
       }),
     );
 
-    unlisteners.push(
-      this.listenEvent<DiscoveredStreamer>('streamer-discovered', (event) => {
+    const streamerDiscoveredRegistration = this.listenEvent<DiscoveredStreamer>(
+      'streamer-discovered',
+      (event) => {
         useAppStore.getState().updateDiscoveredStreamer(event.payload);
         if (!event.payload.isOffline) connectionController.scheduleAutoReconnect();
-      }),
+      },
     );
+    requiredDiscoveryRegistration = streamerDiscoveredRegistration;
+    unlisteners.push(streamerDiscoveredRegistration);
 
     unlisteners.push(
       this.listenEvent<string>('streamer-timeout', (event) => {
@@ -145,6 +149,17 @@ export class AppEventsController {
         registeredListeners.push(registration.value);
       } else {
         console.warn('Failed to register an app event listener:', registration.reason);
+      }
+    }
+
+    if (requiredDiscoveryRegistration) {
+      const requiredIndex = unlisteners.indexOf(requiredDiscoveryRegistration);
+      const requiredResult = registrations[requiredIndex];
+      if (requiredResult?.status === 'rejected') {
+        registeredListeners.forEach((unlisten) => unlisten());
+        throw new Error(
+          `Failed to register required streamer-discovered listener: ${String(requiredResult.reason)}`,
+        );
       }
     }
 
