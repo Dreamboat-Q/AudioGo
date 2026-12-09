@@ -1,3 +1,19 @@
+## 2026-12-09 — latest verified engineering checkpoint (PR #7 head b05ba8a)
+
+- Repository: `Dreamboat-Q/AudioGo`; protected `main` remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`; branch `work/v1.0.0-release-remediation`; PR #7 is open, non-draft, mergeable and unmerged. PR #6 is closed; PR #4 remains Draft and must not be merged wholesale.
+- Exact PR head: `b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb`.
+- CI Validation `48289618118`: SUCCESS, 7/7 jobs.
+- Test Builds `48289618272`: SUCCESS, 4/4 jobs (Windows desktop/MSI; Android Universal + ARM64 APK; API 31 + API 36 x86_64 emulator lifecycle).
+- Fixed the previous Android build failure: Maven Central returned HTTP 429 for Kotlin 2.0.21 artifacts because Gradle `buildSrc` plugin resolution did not inherit the root project's mirror. Added `buildSrc/settings.gradle.kts` with plugin and dependency repositories including the Google-hosted Maven Central mirror. Both APK builds then completed without HTTP 429.
+- Windows MSI install/launch/uninstall passed: custom install path, LocalSubnet TCP/UDP firewall rules bound to installed EXE, port exclusions 23555–23559, Start Menu shortcut, process termination and cleanup; user-owned firewall rule survived uninstall.
+- Android API 31 and API 36 emulator jobs both passed: install, Activity launch, mediaPlayback foreground service, multicast lock during playing/paused/screen-off paused, Home/background continuity, UI reopen, clean stop/lock release and uninstall. This is emulator lifecycle evidence only, not physical audio acceptance.
+- Artifacts (debug/test only): Windows x64 `16278130109`; MSI `16275514630`; Opus benchmark `16277725418`; Android Universal `16277630842`; Android ARM64 `16277635891`.
+- Opus encoder-only benchmark, 48 kHz stereo / 128 kbps: 10 ms production frame = 100 packets/s, p50 encode 204.40 µs, p95 233.30 µs, mean payload 161.02 B, estimated IPv4+UDP 158.41 kbps. It does not measure capture, network, jitter, decode, DAC/Bluetooth or ear-to-ear latency. Production frame remains fixed at 10 ms.
+- First-release scope remains 15 tasks (#1–#7, #18–#20, #22–#26); source work exists across the 15 according to the tracker. Physical acceptance remains 0/15. No agreed task weights exist; do not invent a single overall percentage.
+- Responsibility split: engineering continues independently. Real Windows PC + Android handset acceptance is the user's final acceptance pass, not an engineering blocker. Cloud emulator work remains assistant-owned and has passed API 31 + API 36.
+- No `v1.0.0` Git tag or public Release exists (both API lookups returned 404). Android keystore and GPG signing secret availability remain unverified; do not dispatch production release until signing preflight is established. No unsigned/partial public release.
+- API 36 was actually provisioned (`system-images;android-36;default;x86_64`) and the job passed. The test script's success banner was hard-coded to say API 31; this commit changes it to print the emulator's actual SDK level.
+
 ## 2026-12-09 — final exact-source checkpoint
 - Repo Dreamboat-Q/AudioGo; protected main remains a587fc2d4a31eeb7cca1f22783350061785d1bde. Work branch work/v1.0.0-release-remediation. PR #7 open, non-draft, mergeable and unmerged. Main was not modified.
 - Application source SHA: b2cea6544a7e95ff72e3c78e342d9754751a724f.

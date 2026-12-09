@@ -4,29 +4,38 @@ Date: 2026-12-09 (Asia/Singapore)
 Repository: Dreamboat-Q/AudioGo
 Protected main: a587fc2d4a31eeb7cca1f22783350061785d1bde
 Working branch: work/v1.0.0-release-remediation
-Application source SHA: b2cea6544a7e95ff72e3c78e342d9754751a724f
+Latest tested PR head: b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb
 PR #7: open, non-draft, mergeable, not merged
-CI Validation 48282632161: SUCCESS 7/7
-Test Builds 48282632544: SUCCESS 3/3
+CI Validation 48289618118: SUCCESS 7/7
+Test Builds 48289618272: SUCCESS 4/4
 
-## Verified source and tests
-Frontend: Prettier, ESLint and TypeScript passed; Bun 347 tests across 37 files, 0 failures. Windows: Rustfmt, Clippy PC, Cargo tests and Volume Reader tests passed. Android: Rustfmt, Clippy Android, JVM/Gradle unit tests passed. Website: 2 files / 4 tests passed. Dependency audit: no critical vulnerabilities. Rollback safety tests passed.
+## Latest verified work
+- Fixed Android Gradle buildSrc plugin dependency resolution by adding its own settings file with plugin/dependency repositories and the Google-hosted Maven Central mirror. This addresses the observed HTTP 429 failure for Kotlin 2.0.21 dependencies; both APK builds now pass without 429.
+- Windows desktop x64 and MSI built. MSI custom install path, firewall rules, port exclusions, shortcut, launch, uninstall cleanup and user-owned firewall-rule preservation all passed.
+- Android Universal and ARM64 debug APKs built and uploaded.
+- Android API 31 and API 36 x86_64 emulators both passed install, Activity launch, foreground playback service, multicast-lock lifecycle, Home/background, UI reopen, screen-off paused state, stop/release and uninstall.
+- Corrected the emulator script's API banner to report the actual SDK level rather than hard-coding API 31.
 
-## Test/build results
-Windows x64 build completed, including MSI installation/uninstallation and portable package. Android Universal and ARM64 debug APKs built. API31 x86_64 emulator installed/launched Universal APK, verified mediaPlayback foreground service and multicast-lock lifecycle through Home/background/reopen/stop, then uninstalled. These are cloud runner/emulator checks only.
+## Artifacts (debug/test only)
+- Windows x64 portable: 16278130109
+- Windows MSI install-test: 16275514630
+- Opus benchmark: 16277725418
+- Android Universal debug APK: 16277630842
+- Android ARM64 debug APK: 16277635891
 
-Artifact IDs (debug/test only): MSI 16273281182; Windows x64 portable 16272557483; Opus benchmark 16271888396; Android Universal 16271908810; Android ARM64 16272664853.
+Opus benchmark at the fixed 10 ms production frame: 48 kHz stereo / 128 kbps, 100 packets/s, p50 encode 204.40 µs, p95 233.30 µs, mean payload 161.02 B, estimated IPv4+UDP 158.41 kbps. Encoder-only; not end-to-end latency.
 
-## Source changes this session
-- Fixed native.rs Rustfmt failure (commit 304ed96f69c2b1e76a586dc3fdffd7993ada5688).
-- Await all 15 Tauri event listener registrations before network monitoring and discovery.
-- First network-state read establishes a baseline and does not spuriously restart discovery.
-- Required streamer-discovered event registration fails closed: clean up partial successful registrations, raise error and do not start discovery.
-- Added tests for listener readiness/cleanup, initial network snapshot and fail-closed behavior.
-- Protocol memory corrected: custom UDP Presence group 224.0.0.124; standard mDNS group 224.0.0.251:5353; service _gemacast._tcp.local.
+## Product implementation context
+- First-release denominator remains 15 tasks: #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are deferred.
+- Automatic discovery uses stable paired-PC identity, fresh discovery for DHCP address changes, concurrent HTTPS control-plane RTT ranking among paired PCs and fallback. Unknown PCs still require explicit pairing. Control-plane RTT is not audio-path or acoustic latency.
+- Production Opus remains exactly 10 ms.
+- Android manifest excludes microphone recording permission. MediaPlayback uses the required Android platform foreground-service notification; no additional app-authored status/mute light or toast is intended.
+- API 37+ same-configuration AAudio routing callback remains parked; do not silently claim it is implemented.
 
-## Automatic discovery
-PC uses custom UDP broadcast/multicast and mDNS; Android listens on Wi-Fi interfaces, refreshes multicast membership and probes Wi-Fi/SoftAP /24 every 5 seconds. Reconnect key is stable identity of already-paired PC, not cached IP. Fresh discovery updates changed DHCP address. Concurrent HTTPS control RTT probes rank paired candidates; client silently falls back if selected PC disappears. Unknown PCs still require explicit pairing. RTT is not acoustic latency.
+## Remaining gates
+1. Formal signing preflight: Android keystore and GPG key/passphrase availability are not verified. No production tag or public Release exists.
+2. Protected PR review/merge. Do not push directly to main.
+3. User-owned physical acceptance: Windows + Android handset real audio, volume/mute, Wi-Fi/AP/hotspot/DHCP changes, multiple-PC failover, output routes, screen-off/Doze/OEM behavior, jitter/loss/PLC and calibrated acoustic latency. Physical acceptance remains 0/15; emulator success does not substitute.
+4. Engineering continues without waiting for the user's physical acceptance. Do not treat that final user-owned pass as a developer blocker.
 
-## Remaining acceptance and release blockers
-Physical acceptance is 0/15. Real PC + Android handset wireless audio, DHCP/router/hotspot, multiple-host selection, volume/routes, screen-off/Doze/OEM policy, packet loss/jitter and calibrated ear-to-ear latency remain untested on actual hardware. Android keystore/GPG signing credentials remain unverified. No signed public Release. Keep PR #7 unmerged until protected review and physical acceptance. PR #4 is Draft and includes microphone and USB/ADB work; do not merge wholesale.
+PR #4 remains Draft and includes microphone/reverse-microphone and USB/ADB code; never merge it wholesale.

@@ -108,3 +108,31 @@ Rough planning estimate, conditional on signing secrets being available and no d
 - Android keystore and GPG key/passphrase have not been verified. No signed public Release has been produced. PR #4 remains Draft and contains microphone/reverse-microphone and USB/ADB paths; do not merge it wholesale.
 
 Progress accounting: source implementation status 15/15 per tracker; exact-head CI 7/7; Test Builds 3/3; cloud Windows MSI and Android emulator pass; physical acceptance 0/15. No agreed task weights exist, so a weighted overall percentage cannot be calculated.
+
+
+## Latest delta — previous head 74410805 → verified head b05ba8a
+
+### Baseline
+- Previous tested PR head: `74410805eb0db4a76fbe2521429e7fe9804029c7`.
+- CI Validation `48287136957`: SUCCESS 7/7.
+- Test Builds `48287137050`: FAILURE in Android Universal APK build after Maven Central HTTP 429 for Kotlin 2.0.21; Windows desktop/MSI job passed; emulator jobs skipped because APK dependency failed.
+
+### Actual work completed after that baseline
+- One code/infrastructure commit: `b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb`, adding Gradle `buildSrc/settings.gradle.kts` so buildSrc plugin/dependency resolution uses the Google-hosted Maven Central mirror as well as the standard repositories.
+- The fix addressed the observed dependency-resolution path rather than changing product code, weakening tests, or removing Android acceptance.
+- Corrected a misleading test-harness banner that said API 31 in every matrix job; it now prints the emulator's actual Android SDK API level.
+
+### Result on the new head
+- CI `48289618118`: SUCCESS 7/7.
+- Test Builds `48289618272`: SUCCESS 4/4.
+- Both Universal and ARM64 debug APKs built; no HTTP 429 occurred in the Gradle build log.
+- Windows MSI install/launch/uninstall and portable package passed. MSI preserved a user-owned firewall rule while removing installer-owned rules and port exclusions.
+- API 31 and API 36 x86_64 emulator lifecycle checks both passed, including foreground mediaPlayback service and multicast-lock continuity through Home/background, UI reopen, paused/screen-off paused state, clean stop and uninstall.
+- Artifacts: Windows x64 `16278130109`; MSI `16275514630`; Opus `16277725418`; Android Universal `16277630842`; Android ARM64 `16277635891`.
+- 10 ms Opus encoder-only result: p50 204.40 µs, p95 233.30 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. Does not represent acoustic or end-to-end latency.
+
+### Project completion accounting
+- Fixed first-release denominator remains 15 tasks (#1–#7, #18–#20, #22–#26); microphone remains deferred.
+- Source implementation is recorded across the 15; automated CI 7/7 and Test Builds 4/4 pass on `b05ba8a`; cloud emulator lifecycle passes API 31 + API 36; physical acceptance remains 0/15.
+- Real-device acceptance is the user's final acceptance pass, not a blocker to independent engineering. No agreed task weights exist, so a single overall percentage/ETA would be fabricated.
+- No `v1.0.0` tag/public Release; Android keystore and GPG signing secret availability unverified; PR #7 remains open/unmerged.

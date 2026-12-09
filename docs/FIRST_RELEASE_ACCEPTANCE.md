@@ -142,3 +142,15 @@ The current Android service requests audio focus only in Exclusive mode. Its `AU
 - Opus production remains 10 ms. Android manifest excludes microphone recording permission; standard mediaPlayback foreground notification is required.
 - PHYSICAL ACCEPTANCE NOT TESTED: 0/15. No real Windows PC + Android handset acceptance has been performed. Wireless audio, DHCP/AP/hotspot, physical multi-host failover, device volume/routes, screen-off/Doze/OEM behavior, jitter/loss and calibrated ear-to-ear latency remain physical tests.
 - No signed public Release; Android keystore/GPG signing credentials not verified.
+
+
+## 2026-12-09 — latest cloud/emulator evidence (not physical acceptance)
+
+- Exact tested PR head: `b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb`.
+- CI `48289618118`: SUCCESS 7/7. Test Builds `48289618272`: SUCCESS 4/4.
+- Windows MSI install/launch/uninstall passed, including custom install directory, EXE-scoped LocalSubnet TCP/UDP rules, port exclusions, Start Menu shortcut, complete installer-owned cleanup and preservation of a user-owned firewall rule.
+- Android Universal and ARM64 debug APKs built. API 31 and API 36 x86_64 emulators both passed install, Activity launch, mediaPlayback foreground-service and multicast-lock lifecycle through Home/background, UI reopen, paused/screen-off paused state, stop/release and uninstall.
+- Artifact IDs: Windows x64 `16278130109`; MSI `16275514630`; Opus `16277725418`; Android Universal `16277630842`; Android ARM64 `16277635891`.
+- The previous Android build failure was Maven Central HTTP 429 during buildSrc plugin dependency resolution; adding buildSrc-level plugin/dependency repositories with the Google-hosted Maven Central mirror resolved it. Both APKs built without 429 on the new head.
+- **This is cloud CI/emulator evidence only. Physical result rows remain NOT TESTED (0/15).** The physical Windows + Android handset pass is the user's final acceptance responsibility; it does not block continued engineering.
+- The Opus benchmark is encoder-only. The production frame remains 10 ms; this evidence is not a calibrated ear-to-ear latency measurement.

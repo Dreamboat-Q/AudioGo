@@ -215,3 +215,19 @@ Artifact links:
 - Opus benchmark: https://github.com/Dreamboat-Q/AudioGo/actions/runs/48282632544/artifacts/16271888396
 - Android Universal debug APK: https://github.com/Dreamboat-Q/AudioGo/actions/runs/48282632544/artifacts/16271908810
 - Android ARM64 debug APK: https://github.com/Dreamboat-Q/AudioGo/actions/runs/48282632544/artifacts/16272664853
+
+
+## 2026-12-09 — exact PR-head validation after Gradle buildSrc mirror fix
+
+- PR head: `b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb`; protected main unchanged at `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI Validation `48289618118`: SUCCESS, 7/7 jobs.
+- Test Builds `48289618272`: SUCCESS, 4/4 jobs.
+- Previous head `74410805eb0db4a76fbe2521429e7fe9804029c7`: CI passed 7/7, but Android APK job failed because Maven Central returned HTTP 429 resolving Kotlin 2.0.21 dependencies; emulator jobs were skipped because the APK dependency failed.
+- Fix commit `b05ba8a`: added `gemacast-mobile/src-tauri/gen/android/buildSrc/settings.gradle.kts` with `pluginManagement` and dependency repositories, including `https://maven-central.storage-download.googleapis.com/maven2/`. Universal and ARM64 debug APK builds succeeded on the next run; build logs contained no HTTP 429.
+- Windows desktop/MSI job passed. MSI tests verified custom install path, LocalSubnet TCP/UDP firewall rules scoped to installed EXE, TCP/UDP port exclusions 23555–23559, Start Menu shortcut, app launch, process termination and file/rule/port cleanup; user-owned firewall rule was preserved.
+- Android API 31 x86_64 emulator passed: install, Activity launch, app process alive, mediaPlayback foreground service and multicast lock while playing, Home backgrounding, service/process continuity, UI reopen, paused and screen-off paused service, stop/release and uninstall.
+- Android API 36 x86_64 emulator passed the same lifecycle checks. The job log confirms `api-level: 36` and installation of `system-images;android-36;default;x86_64`; its script banner was incorrectly hard-coded to print API 31 and is corrected in the following test-harness commit.
+- Artifacts: Windows x64 portable `16278130109`; Windows MSI `16275514630`; Opus benchmark `16277725418`; Android Universal `16277630842`; Android ARM64 `16277635891`.
+- Opus encoder-only benchmark at 48 kHz stereo / 128 kbps: 2.5 ms = 400 packets/s, p50 81.30 µs, p95 110.60 µs; 5 ms = 200 packets/s, p50 125.70 µs, p95 157.50 µs; 10 ms = 100 packets/s, p50 204.40 µs, p95 233.30 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps; 20 ms = 50 packets/s, p50 369.50 µs, p95 406.20 µs. This is encoder-only and does not measure end-to-end latency. Production remains fixed at 10 ms.
+- The test build contains debug APKs, not signed production APKs. No physical-device audio acceptance is implied.
+- Physical acceptance remains 0/15 and is the user's final acceptance responsibility, not a blocker to continuing engineering. No weighted overall percentage is reported because task weights are undefined.

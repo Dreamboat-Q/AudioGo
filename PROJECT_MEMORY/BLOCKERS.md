@@ -1,3 +1,20 @@
+## Current classification — 2026-12-09 (PR #7 head b05ba8a)
+
+### Engineering / release work
+- Latest CI and Test Builds are green on `b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb`: CI 7/7; Test Builds 4/4, including API 31 and API 36 emulator lifecycle.
+- The earlier Android build failure was an external Maven Central HTTP 429. It was addressed by configuring the separate Gradle `buildSrc` plugin-management/dependency repositories to use the Google-hosted Maven Central mirror. Both Universal and ARM64 APKs now build.
+- No current automated build/test blocker is open on that tested head.
+- Release is not ready to publish: Android keystore and GPG signing secret availability remain unverified. This must be validated before dispatching the Production release workflow. No tag/public Release exists.
+- PR #7 still needs protected review/merge. PR #6 is closed; PR #4 remains Draft and contains out-of-scope microphone/USB/ADB code.
+
+### User-owned final acceptance — not a developer blocker
+- Real Windows PC + Android handset acceptance remains NOT TESTED (0/15). This is explicitly the user's final acceptance pass; do not pause independent engineering work waiting for it.
+- Required physical observations remain: real wireless audio, Windows mixer/system/app volume and mute, Android volume/gain, network/DHCP/AP/hotspot transitions, paired multi-PC failover, output routes, screen-off/Doze/OEM behaviour, packet loss/jitter/PLC and calibrated ear-to-ear latency.
+- API 31 + API 36 emulator lifecycle tests passed, but they do not establish physical audio quality or vendor-specific behaviour.
+
+### Known parked technical limitation
+- API 37+ same-configuration AAudio routing callback is not integrated; the selected approach remains the existing disconnect-recovery path until a maintained binding or suitable hardware justifies the native wrapper cost.
+
 # Active blockers and next actions
 
 Last reconciled: 2026-12-09 (Asia/Singapore) · Application-source SHA: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` · Latest PR head: `deac92e0b050b7766f34ad76ba11d1a28f790559`

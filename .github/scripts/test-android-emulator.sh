@@ -98,7 +98,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== Android API 31 x86_64 emulator booted ==="
+API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d "\r")"
+echo "=== Android API ${API_LEVEL} x86_64 emulator booted ==="
 adb install -t --no-streaming "$APK_PATH"
 echo "PASS: debug APK installed"
 adb logcat -c

@@ -708,3 +708,29 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Artifacts: MSI 16273281182; Windows x64 16272557483; Opus 16271888396; Android Universal 16271908810; Android ARM64 16272664853.
 - Opus production remains fixed 10 ms. Benchmark is encoder-only, not ear-to-ear latency. Android manifest has no microphone recording permission; platform mediaPlayback notification remains a system requirement.
 - First-release source status remains 15/15 according to tracker; physical acceptance 0/15. No task weights available for a defensible overall percentage. No signing credentials verified; no public signed Release. PR #4 remains Draft with out-of-scope microphone and USB/ADB code.
+
+
+## 2026-12-09 — Gradle dependency fix and dual-API emulator validation
+
+### Work completed
+- Investigated exact Test Builds failure on head `74410805`: Universal Android APK build exhausted three attempts after Maven Central returned HTTP 429 for Kotlin 2.0.21 dependencies. Windows build passed; emulator jobs were skipped because APK dependency failed.
+- Inspected Gradle root settings and the separate `buildSrc` build. Root project had the Google-hosted Maven Central mirror, but buildSrc plugin resolution had no settings-level plugin/dependency repository configuration.
+- Added `gemacast-mobile/src-tauri/gen/android/buildSrc/settings.gradle.kts` on commit `b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb`; re-fetched the exact file and branch head to verify.
+- Exact-head CI `48289618118`: SUCCESS 7/7. Exact-head Test Builds `48289618272`: SUCCESS 4/4. Universal + ARM64 APK builds passed without HTTP 429.
+- Windows MSI install/launch/uninstall passed, including LocalSubnet firewall scoping, port exclusions, cleanup and preservation of a user-owned firewall rule. Windows portable artifact and Opus benchmark uploaded.
+- API 31 and API 36 x86_64 emulators both passed install, Activity launch, mediaPlayback FGS and multicast-lock lifecycle through Home/background, UI reopen, paused/screen-off paused state, clean stop/release and uninstall.
+- Opus benchmark at 10 ms: 100 packets/s, p50 204.40 µs, p95 233.30 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. Encoder-only; not acoustic latency.
+- Updated PR #7 body with exact-head CI/build evidence and artifact IDs.
+- Corrected the emulator script's hard-coded API 31 success banner to report `adb shell getprop ro.build.version.sdk`; the matrix had in fact provisioned API 36 and passed.
+
+### Artifacts
+- Windows x64: `16278130109`
+- MSI: `16275514630`
+- Opus benchmark: `16277725418`
+- Android Universal: `16277630842`
+- Android ARM64: `16277635891`
+
+### Remaining
+- No v1.0.0 tag/public Release; Android keystore and GPG signing secrets unverified.
+- PR #7 open/unmerged; PR #6 closed; PR #4 Draft and out of first-release scope.
+- Physical acceptance 0/15. It is user-owned final acceptance and does not block continued engineering. No weighted overall percentage because no task weights are defined.

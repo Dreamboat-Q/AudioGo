@@ -1,6 +1,6 @@
 # Audio-Go task tracker
 
-Last reconciled: 2026-12-09 · First-release denominator: 15 tasks (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain future backlog only.
+Last reconciled: 2026-12-09 (PR #7 head b05ba8a; CI 7/7, Test Builds 4/4, API 31 + API 36 emulator pass) · First-release denominator: 15 tasks (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain future backlog only.
 
 Status means source state only unless physical acceptance is explicitly recorded.
 
@@ -216,3 +216,11 @@ When a reported defect is fixed, record the fix and matching regression test and
 - First release fixed scope is 15 tasks: #1–#7, #18–#20, #22–#26. Tracker source implementation is 15/15; physical acceptance is 0/15. There are no agreed task weights, so do not invent one weighted overall percentage.
 - Remaining blockers: physical Windows PC + Android handset acceptance, real Wi-Fi/AP/hotspot/DHCP changes, physical multiple-host failover, physical screen-off/Doze/OEM behavior, audio routes/volume, measured acoustic/ear-to-ear latency, signing-credential preflight, and protected PR review/merge.
 - Android keystore and GPG key/passphrase have not been verified. No signed public Release has been produced. PR #4 remains Draft and contains microphone/reverse-microphone and USB/ADB paths; do not merge it wholesale.
+
+## 2026-12-09 — latest automated validation and responsibility split
+- Exact PR head `b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb`: CI `48289618118` SUCCESS 7/7; Test Builds `48289618272` SUCCESS 4/4.
+- Both Android Universal and ARM64 debug APKs built; Android API31 and API36 x86_64 emulator lifecycle checks passed. Windows MSI install/launch/uninstall passed. Artifact IDs are in `TEST_RESULTS.md`.
+- The Maven Central 429 build failure on previous head `74410805` was fixed by configuring the separate Gradle buildSrc plugin/dependency repositories to include the Google-hosted Maven Central mirror.
+- Source implementation status across the fixed 15 tasks is unchanged; no new user-facing product feature was completed in this delta. Physical acceptance remains 0/15.
+- Real-device physical acceptance is user-owned final acceptance, not a developer blocker. Continue engineering, automation and release preparation without waiting for the user to run the PC/phone test.
+- No weighted overall percentage is available because task weights have not been agreed. No v1.0.0 tag/public Release; signing secrets remain unverified.
