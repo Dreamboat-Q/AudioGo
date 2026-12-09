@@ -292,9 +292,7 @@ pub fn call_native_is_playback_service_running(app: &tauri::AppHandle) -> Result
     const EXIT_QUERY_TIMEOUT: Duration = Duration::from_millis(1500);
 
     let (result_tx, result_rx) = mpsc::channel();
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| {
+    let window = app.get_webview_window("main").ok_or_else(|| {
         "Failed to find main webview window during playback-state query".to_string()
     })?;
 
@@ -312,9 +310,7 @@ pub fn call_native_is_playback_service_running(app: &tauri::AppHandle) -> Result
                         .map_err(|error| {
                             format!("Failed to query native playback service: {error}")
                         })?;
-                    let value = value
-                        .l()
-                        .map_err(|error| {
+                    let value = value.l().map_err(|error| {
                         format!("Failed to read native playback-service result: {error}")
                     })?;
                     let value: String = env
