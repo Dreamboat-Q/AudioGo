@@ -15,6 +15,7 @@ type NetworkInformation = EventTarget;
 
 export class NetworkController {
   private networkId = '';
+  private hasNetworkSnapshot = false;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private networkInformation: NetworkInformation | null = null;
 
@@ -55,7 +56,16 @@ export class NetworkController {
       const network = await tauriBridge.getNetworkState();
       const state = useAppStore.getState();
 
-      if (state.deviceInfo.ip !== network.localIp || this.networkId !== network.networkId) {
+      if (!this.hasNetworkSnapshot) {
+        // The first read establishes a baseline; it is not a network transition.
+        // Discovery binds to 0.0.0.0 and refreshes interfaces itself, so an
+        // initial IP sync must not stop/restart the listener we are starting.
+        this.hasNetworkSnapshot = true;
+        this.networkId = network.networkId;
+        if (state.deviceInfo.ip !== network.localIp) {
+          useAppStore.getState().setDeviceInfo({ ip: network.localIp });
+        }
+      } else if (state.deviceInfo.ip !== network.localIp || this.networkId !== network.networkId) {
         this.networkId = network.networkId;
         await this.handleNetworkChange(network.localIp);
       }
