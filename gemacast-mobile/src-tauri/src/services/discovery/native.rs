@@ -295,8 +295,8 @@ pub fn call_native_is_playback_service_running(app: &tauri::AppHandle) -> Result
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| {
-            "Failed to find main webview window during playback-state query".to_string()
-        })?;
+        "Failed to find main webview window during playback-state query".to_string()
+    })?;
 
     window
         .with_webview(move |webview| {
@@ -315,8 +315,8 @@ pub fn call_native_is_playback_service_running(app: &tauri::AppHandle) -> Result
                     let value = value
                         .l()
                         .map_err(|error| {
-                            format!("Failed to read native playback-service result: {error}")
-                        })?;
+                        format!("Failed to read native playback-service result: {error}")
+                    })?;
                     let value: String = env
                         .get_string(&value.into())
                         .map_err(|error| {
