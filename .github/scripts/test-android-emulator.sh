@@ -13,9 +13,16 @@ service_dump() {
   adb shell dumpsys activity services "$PACKAGE" 2>/dev/null || true
 }
 
+APP_PID=""
+
 dump_debug_logs() {
   echo "=== app-owned Android service diagnostics ==="
-  adb logcat -d -v time -s AudioGoLockTest:I GemaCastService:I ActivityManager:I AndroidRuntime:E 2>/dev/null | tail -160 || true
+  adb shell dumpsys activity exit-info "$PACKAGE" 2>/dev/null || true
+  adb shell dumpsys meminfo "$PACKAGE" 2>/dev/null || true
+  adb logcat -d -v threadtime 2>/dev/null | grep -E "lmkd|lowmemory|am_kill|am_proc_died|com.apir.gemacast|ActivityManager|AndroidRuntime|AudioGoLockTest|GemaCastService" | tail -300 || true
+  if [[ -n "$APP_PID" ]]; then
+    adb logcat -d -v threadtime 2>/dev/null | grep -F " $APP_PID " | tail -160 || true
+  fi
 }
 
 send_debug_service_action() {
@@ -133,6 +140,7 @@ send_debug_service_action "SYNC_PLAYING" >/dev/null
 sleep 3
 
 PID="$(adb shell pidof "$PACKAGE" || true)"
+APP_PID="$PID"
 if [ -z "$PID" ]; then
   echo "FAIL: app process not found"
   adb logcat -d -t 100 '*:E' 2>/dev/null | grep -i "gemacast\|fatal\|crash" || true
@@ -146,6 +154,7 @@ assert_lock_log "SERVICE phase=PLAYING held=true"
 # Remove the Activity task exactly as a user swiping Audio-Go away from Recents
 # would, without force-stopping the package. The started foreground service must
 # outlive its UI task and retain its own multicast lock.
+APP_PID="$PID"
 remove_activity_task_from_recents
 sleep 3
 PID="$(adb shell pidof "$PACKAGE" || true)"
