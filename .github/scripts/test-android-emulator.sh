@@ -44,24 +44,35 @@ assert_foreground_service() {
 }
 
 remove_activity_task_from_recents() {
-  local dump task_id
+  local dump attempt removed=0
   dump="$(adb shell dumpsys activity activities 2>/dev/null)"
-  task_id="$(printf '%s\n' "$dump" | awk -v package="$PACKAGE" '
-    /Task\{/ { task_line = $0 }
-    index($0, package) && task_line ~ /Task\{/ {
-      if (match(task_line, /#[0-9]+/)) {
-        print substr(task_line, RSTART + 1, RLENGTH - 1)
-        exit
-      }
-    }
-  ')"
-  if [[ -z "$task_id" ]]; then
-    echo "FAIL: could not resolve Audio-Go task ID before Recents removal"
-    printf '%s\n' "$dump" | grep -C 3 -F "$PACKAGE" || printf '%s\n' "$dump" | tail -100
+  if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+    echo "FAIL: Audio-Go Activity task is not present before Recents removal"
+    printf '%s\\n' "$dump" | tail -100
     exit 1
   fi
-  echo "Removing Audio-Go Activity task #$task_id from Recents (without force-stop)"
-  adb shell am task remove "$task_id"
+
+  # Android 12's ActivityManagerShellCommand exposes stack removal but no
+  # task-remove subcommand. Use the actual Recents UI gesture instead of
+  # removing an Activity stack (which can disturb unrelated system state).
+  echo "Opening Android Recents and swiping the Audio-Go task away"
+  adb shell input keyevent 187 # KEYCODE_APP_SWITCH
+  sleep 2
+  adb shell input swipe 160 320 160 60 350
+  for attempt in $(seq 1 10); do
+    dump="$(adb shell dumpsys activity activities 2>/dev/null)"
+    if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+      removed=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$removed" -ne 1 ]]; then
+    echo "FAIL: Audio-Go Activity task remained after the Recents swipe"
+    printf '%s\\n' "$dump" | grep -C 4 -F "$PACKAGE" || printf '%s\\n' "$dump" | tail -100
+    exit 1
+  fi
+  echo "PASS: Audio-Go Activity task removed through the Recents UI"
 }
 
 assert_lock_log() {
