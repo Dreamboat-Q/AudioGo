@@ -283,7 +283,50 @@ pub fn call_native_finish_and_remove_task(app: &tauri::AppHandle) -> Result<(), 
 /// Calls the Android Activity's `syncServiceState()` method via JNI.
 /// Query the native foreground service without relying on the Activity's lifecycle state.
 pub fn call_native_is_playback_service_running(app: &tauri::AppHandle) -> Result<bool, String> {
-    match call_native_string_method(app, "isPlaybackServiceRunning", None)?.as_str() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use tauri::Manager;
+
+    // ExitRequested runs on Tauri's event path. Never wait indefinitely for a
+    // WebView/JNI callback while deciding whether the native FGS must survive.
+    const EXIT_QUERY_TIMEOUT: Duration = Duration::from_millis(1500);
+
+    let (result_tx, result_rx) = mpsc::channel();
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Failed to find main webview window during playback-state query".to_string())?;
+
+    window
+        .with_webview(move |webview| {
+            webview.jni_handle().exec(move |env, context, _webview| {
+                let result = (|| -> Result<String, String> {
+                    let value = env
+                        .call_method(
+                            context,
+                            "isPlaybackServiceRunning",
+                            "()Ljava/lang/String;",
+                            &[],
+                        )
+                        .map_err(|error| format!("Failed to query native playback service: {error}"))?;
+                    let value = value
+                        .l()
+                        .map_err(|error| format!("Failed to read native playback-service result: {error}"))?;
+                    let value: String = env
+                        .get_string(&value.into())
+                        .map_err(|error| format!("Failed to extract native playback-service result: {error}"))?
+                        .into();
+                    Ok(value)
+                })();
+                let _ = result_tx.send(result);
+            });
+        })
+        .map_err(|error| format!("WebView JNI execution failed during playback-state query: {error}"))?;
+
+    let value = result_rx
+        .recv_timeout(EXIT_QUERY_TIMEOUT)
+        .map_err(|error| format!("Timed out waiting for native playback-service state: {error}"))??;
+
+    match value.as_str() {
         "true" => Ok(true),
         "false" => Ok(false),
         value => Err(format!("unexpected native playback-service state: {value}")),
