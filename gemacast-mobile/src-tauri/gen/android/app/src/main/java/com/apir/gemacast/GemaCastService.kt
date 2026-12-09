@@ -414,6 +414,7 @@ class GemaCastService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=onStartCommand action=${intent?.action} flags=$flags startId=$startId running=$isRunning playing=$isPlayingState")
 
         val currentState = when {
             !isRunning -> PlaybackState.STOPPED
@@ -508,6 +509,11 @@ class GemaCastService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=onUnbind running=$isRunning multicastHeld=${multicastLock?.isHeld == true}")
+        return super.onUnbind(intent)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         // The foreground service owns playback independently of the Activity task.
         // Swiping the UI from recents must not disconnect an active stream.
@@ -517,6 +523,7 @@ class GemaCastService : Service() {
     }
 
     override fun onDestroy() {
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=onDestroy running=$isRunning multicastHeld=${multicastLock?.isHeld == true}")
         outputDeviceCallback?.let(audioManager::unregisterAudioDeviceCallback)
         outputDeviceCallback = null
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
