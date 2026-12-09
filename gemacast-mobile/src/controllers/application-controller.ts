@@ -36,9 +36,25 @@ export class ApplicationController {
   }
 
   start(): () => void {
-    void discoveryController.start();
-    const stopEvents = appEventsController.start();
-    const stopNetwork = networkController.start();
+    let stopped = false;
+    let stopEvents: () => void = () => undefined;
+    let stopNetwork: () => void = () => undefined;
+
+    // Install native event listeners before discovery can receive its first
+    // UDP/mDNS announcement. Presence is repeated, but startup must not rely
+    // on the first packet being lost harmlessly.
+    void appEventsController.start().then((cleanupEvents) => {
+      if (stopped) {
+        cleanupEvents();
+        return;
+      }
+      stopEvents = cleanupEvents;
+      stopNetwork = networkController.start();
+      void discoveryController.start();
+    }).catch((error) => {
+      console.warn('Failed to initialize app event listeners:', error);
+    });
+
     const stopUpdater = updateController.start();
 
     window.history.pushState(null, '', '#root');
@@ -46,6 +62,7 @@ export class ApplicationController {
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     return () => {
+      stopped = true;
       stopEvents();
       stopNetwork();
       stopUpdater();
