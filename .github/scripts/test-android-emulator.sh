@@ -58,15 +58,32 @@ remove_activity_task_from_recents() {
   echo "Opening Android Recents and swiping the Audio-Go task away"
   adb shell input keyevent 187 # KEYCODE_APP_SWITCH
   sleep 2
-  adb shell input swipe 160 320 160 60 350
-  for attempt in $(seq 1 10); do
+
+  # Start the upward fling in the lower half of the Recents card. The prior
+  # midpoint gesture could land in the overview background and leave the card.
+  adb shell input swipe 160 500 160 24 500
+  for attempt in $(seq 1 5); do
     dump="$(adb shell dumpsys activity recents 2>/dev/null)"
-    if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
+    if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
       removed=1
       break
     fi
     sleep 1
   done
+
+  # Some launcher builds use horizontally paged cards. Try a lateral dismiss
+  # once if the vertical gesture did not remove the target task.
+  if [[ "$removed" -ne 1 ]]; then
+    adb shell input swipe 300 320 20 320 450
+    for attempt in $(seq 1 5); do
+      dump="$(adb shell dumpsys activity recents 2>/dev/null)"
+      if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+        removed=1
+        break
+      fi
+      sleep 1
+    done
+  fi
   if [[ "$removed" -ne 1 ]]; then
     echo "FAIL: Audio-Go Activity task remained after the Recents swipe"
     printf '%s\n' "$dump" | grep -C 4 -F "$PACKAGE" || printf '%s\n' "$dump" | tail -100
