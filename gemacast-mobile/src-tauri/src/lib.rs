@@ -127,6 +127,35 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                #[cfg(target_os = "android")]
+                {
+                    let playback_active =
+                        services::discovery::native::call_native_is_playback_service_running(
+                            app_handle,
+                        )
+                        .unwrap_or_else(|error| {
+                            tracing::warn!(
+                                "could not query native playback service during Activity exit: {error}"
+                            );
+                            use tauri::Manager;
+                            app_handle
+                                .try_state::<state::AppState>()
+                                .is_some_and(|state| {
+                                    state.is_streaming.load(std::sync::atomic::Ordering::Acquire)
+                                })
+                        });
+                    if playback_active {
+                        // Android may raise ExitRequested when the user dismisses the Activity
+                        // task. Keep the Rust process alive while its native foreground service
+                        // owns an active (or paused-but-connected) playback session.
+                        api.prevent_exit();
+                        tracing::info!(
+                            "Activity exit requested while playback service is active; preserving background playback"
+                        );
+                        return;
+                    }
+                }
+
                 static TEARDOWN_STARTED: std::sync::atomic::AtomicBool =
                     std::sync::atomic::AtomicBool::new(false);
                 if TEARDOWN_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
