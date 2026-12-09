@@ -45,10 +45,10 @@ describe('AppEventsController', () => {
     let registered = 0;
     let cleanedUp = 0;
 
-    const listenEvent: AppEventListen = async <T,>(
+    async function listenEvent<T>(
       eventName: string,
       _handler: (event: TauriEvent<T>) => void,
-    ) => {
+    ): Promise<UnlistenFn> {
       registered += 1;
       if (eventName === 'streamer-discovered') {
         throw new Error('native event bridge unavailable');
@@ -56,9 +56,9 @@ describe('AppEventsController', () => {
       return () => {
         cleanedUp += 1;
       };
-    };
+    }
 
-    const controller = new AppEventsController(listenEvent);
+    const controller = new AppEventsController(listenEvent as AppEventListen);
     let startError: unknown;
 
     try {
