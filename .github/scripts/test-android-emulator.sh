@@ -61,7 +61,7 @@ remove_activity_task_from_recents() {
     exit 1
   fi
   echo "Removing Audio-Go Activity task #$task_id from Recents (without force-stop)"
-  adb shell am stack remove "$task_id"
+  adb shell am task remove "$task_id"
 }
 
 assert_lock_log() {
