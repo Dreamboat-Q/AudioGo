@@ -477,7 +477,11 @@ class MainActivity : TauriActivity() {
      * down a live foreground playback service.
      */
     @Keep
-    fun isPlaybackServiceRunning(): String = GemaCastService.isRunning.toString()
+    fun isPlaybackServiceRunning(): String {
+        val running = GemaCastService.isRunning
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=exit-request-query running=$running")
+        return running.toString()
+    }
 
     /**
      * Install an APK from the given file path using the system package installer.
