@@ -472,6 +472,14 @@ class MainActivity : TauriActivity() {
     }
 
     /**
+     * Reports whether native playback is active, independently of the WebView state.
+     * Rust uses this during Tauri ExitRequested so closing the Activity cannot tear
+     * down a live foreground playback service.
+     */
+    @Keep
+    fun isPlaybackServiceRunning(): String = GemaCastService.isRunning.toString()
+
+    /**
      * Install an APK from the given file path using the system package installer.
      *
      * Called from Rust via JNI. This method MUST live in Kotlin (not in JNI Rust code) because
