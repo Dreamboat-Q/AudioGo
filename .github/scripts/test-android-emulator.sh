@@ -46,9 +46,9 @@ assert_foreground_service() {
 remove_activity_task_from_recents() {
   local dump attempt removed=0
   dump="$(adb shell dumpsys activity activities 2>/dev/null)"
-  if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+  if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
     echo "FAIL: Audio-Go Activity task is not present before Recents removal"
-    printf '%s\\n' "$dump" | tail -100
+    printf '%s\n' "$dump" | tail -100
     exit 1
   fi
 
@@ -61,7 +61,7 @@ remove_activity_task_from_recents() {
   adb shell input swipe 160 320 160 60 350
   for attempt in $(seq 1 10); do
     dump="$(adb shell dumpsys activity activities 2>/dev/null)"
-    if ! printf '%s\\n' "$dump" | grep -Fq "$PACKAGE"; then
+    if ! printf '%s\n' "$dump" | grep -Fq "$PACKAGE"; then
       removed=1
       break
     fi
@@ -69,7 +69,7 @@ remove_activity_task_from_recents() {
   done
   if [[ "$removed" -ne 1 ]]; then
     echo "FAIL: Audio-Go Activity task remained after the Recents swipe"
-    printf '%s\\n' "$dump" | grep -C 4 -F "$PACKAGE" || printf '%s\\n' "$dump" | tail -100
+    printf '%s\n' "$dump" | grep -C 4 -F "$PACKAGE" || printf '%s\n' "$dump" | tail -100
     exit 1
   fi
   echo "PASS: Audio-Go Activity task removed through the Recents UI"
