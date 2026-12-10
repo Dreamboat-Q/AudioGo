@@ -1,5 +1,21 @@
 # Test and build evidence
 
+## Current post-merge checkpoint — main 5814b66 (2026-12-10)
+
+- Main commit: `5814b66f307ec61728071ce0be42ed5ea2af42b4`; tree `efde3962bb57cff59a1919fa046cc1654bc4cac4`.
+- Exact tree is identical to tested PR head `d30c7ab02071945d0c1eb9198698458c1fc07d36`.
+- CI Validation `48368219469`: SUCCESS, all eight jobs on exact source tree. Test Builds `48368219479`: SUCCESS 4/4.
+- Windows x64 test package and MSI install-test passed. MSI test covered custom install path, TCP/UDP LocalSubnet rules bound to installed EXE, install/launch/uninstall, firewall and port-rule cleanup, and preservation of user-created firewall rule.
+- Android Universal and ARM64 debug APKs built. API31 and API36 x86_64 emulator jobs passed install, launch, mediaPlayback foreground-service and multicast-lock lifecycle, Home/background, UI reopen, paused/screen-off-paused, stop/release and uninstall.
+- Test-only artifact IDs: Windows x64 `16316171708`; MSI `16315923060`; Opus benchmark `16316771303`; Android Universal `16317750478`; Android ARM64 `16316082289`. These are not signed production downloads.
+- Main push CI run `48468802041` is the post-merge check on `5814b66`. Frontend, website, dependency audit, rollback-safety and generated-key signing-preflight tests passed; Windows and Android backend jobs were in progress at latest poll. Do not claim main CI complete until the exact run finishes.
+- Tag workflow `48468802135` / job `148887492679` failed before tag creation because `ANDROID_KEYSTORE_BASE64` is not configured in GitHub Production environment. No v1.0.0 tag or public Release exists. Other signing inputs remain unverified because preflight stops at first missing value.
+- Old failed Release `47600323899` root causes: Android `:app:mergeUniversalReleaseResources` AAPT2 failed compiling generated xxxhdpi launcher PNGs; Windows MSI installation did not find expected Audio-Go TCP/UDP firewall rules; rollback attempted to create a PR using GITHUB_TOKEN, which GitHub Actions was not permitted to do. PR #7 fixed generated icon pipeline, installer-owned firewall rules and safe rollback logic.
+- Discovery tests cover lowest measured RTT among multiple paired PCs, next-host fallback when fastest disappears, and refusing to probe/connect to an unpaired PC. DHCP address update `.31` → `.86`, app reopen, network restore and offline-start recovery tests also exist.
+- Android manifest contains no RECORD_AUDIO or RECORD permission. Production Opus frame remains 10 ms; encoder-only benchmark is not end-to-end latency.
+- Physical Windows + handset acceptance remains NOT TESTED (0/15). Cloud emulator output is not real-device playback.
+
+## Historical application checkpoint — archived entries below
 ## Current application checkpoint — `b66ba1873ecfcb77caf65f92445a4b7776e24977` (2026-12-05)
 
 - **CI Validation `47532080793`: SUCCESS** on exact SHA `b66ba1873ecfcb77caf65f92445a4b7776e24977`.

@@ -167,3 +167,10 @@ The current Android service requests audio focus only in Exclusive mode. Its `AU
 - 10 ms Opus benchmark is encoder-only (p50 163.20 µs, p95 180.80 µs); not end-to-end acoustic latency.
 - **Physical acceptance remains NOT TESTED (0/15).** Emulator success does not fill any physical PASS row. The coordinated Windows + Android handset pass remains the user's final acceptance responsibility and does not block further engineering.
 - No v1.0.0 tag/public Release was created.
+
+## 2026-12-10 post-merge status — source verification and signing blocker
+- Protected main commit `5814b66f307ec61728071ce0be42ed5ea2af42b4`; tree is identical to tested PR-head tree `d30c7ab02071945d0c1eb9198698458c1fc07d36`.
+- Exact-tree CI `48368219469` passed 8/8. Exact-tree Test Builds `48368219479` passed 4/4 (Windows MSI install/uninstall; Android Universal/ARM64; API31/API36 emulator lifecycle).
+- Main push CI `48468802041` was still in progress on Windows and Android backend jobs at latest poll.
+- Production tag workflow `48468802135` / job `148887492679` stopped before tag creation because `ANDROID_KEYSTORE_BASE64` was missing from Production. No tag or public Release exists. Configure the six signing secrets, then rerun this job.
+- Physical Windows + Android handset acceptance remains 0/15; emulator results do not substitute for audible playback, OEM background, AP/hotspot/DHCP or calibrated latency checks.

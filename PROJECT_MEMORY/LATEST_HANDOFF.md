@@ -2,42 +2,44 @@
 
 Date: 2026-12-10 (Asia/Singapore)
 Repository: Dreamboat-Q/AudioGo
-Protected main: a587fc2d4a31eeb7cca1f22783350061785d1bde
-Working branch: work/v1.0.0-release-remediation
-Latest exact-tested PR head: dd358219947686c424746ead66b050e2dff14bdc
-PR #7: open, non-draft, mergeable, not merged
-CI Validation 48365591455: SUCCESS — seven validation gates plus aggregate CI gate
-Test Builds 48365591437: SUCCESS 4/4
+Protected main: 5814b66f307ec61728071ce0be42ed5ea2af42b4
+Merged source tree: efde3962bb57cff59a1919fa046cc1654bc4cac4
+PR #7: merged by Squash through protected main
+PR #4: still Draft; do not merge (out-of-scope microphone / USB / ADB paths)
 
-## Latest verified work
-- Added release signing preflight that checks Android keystore bytes, alias, store/key passwords, GPG private-key fingerprint and GPG passphrase using a disposable workspace. No secret values are printed or uploaded.
-- Added generated test keys and positive/negative validation tests. CI signing-preflight gate passed; wrong/missing alias, key password, fingerprint and GPG passphrase are rejected.
-- Formal Release workflow now requires preflight success before Draft Release staging/builds. The v1.0.0 tag workflow also preflights before creating the tag.
-- CI Validation passed all component jobs: frontend, Windows backend, Android backend, website, dependency audit, release rollback safety and signing preflight; aggregate CI gate passed.
-- Frontend: 347/347 tests across 37 files. Windows backend: 480 + 91 + 77; Windows Volume Reader: 20 + 8. Android JVM Gradle unit tests BUILD SUCCESSFUL. Website: 4 tests passed.
-- Test Builds passed 4/4: Windows x64 + MSI install test, Android Universal + ARM64 Debug APKs, API 31 and API 36 x86_64 emulator lifecycle.
-- API31 and API36 emulator checks passed install, Activity launch, foreground playback service, multicast-lock continuity through Home/background, UI reopen, paused/screen-off paused state, stop/release and uninstall.
-- MSI custom path, TCP/UDP LocalSubnet firewall rules bound to installed EXE, port exclusions 23555–23559, shortcut, process launch, installer cleanup and user-owned firewall-rule preservation passed.
+## Exact verification
+- PR-head tree d30c7ab02071945d0c1eb9198698458c1fc07d36 and merged main tree are identical (efde3962bb57cff59a1919fa046cc1654bc4cac4).
+- CI Validation 48368219469: SUCCESS, all eight jobs passed on this exact source tree.
+- Test Builds 48368219479: SUCCESS 4/4. Windows x64 + MSI install-test built; Android Universal + ARM64 debug APKs built; Android API31 and API36 x86_64 emulator lifecycle tests passed.
+- Artifacts (debug/test only): Windows x64 16316171708; MSI 16315923060; Opus benchmark 16316771303; Android Universal 16317750478; Android ARM64 16316082289.
+- Main push CI 48468802041 was still running on merge SHA. Frontend, Website, dependency audit, rollback-safety and signing-preflight tests passed; Windows and Android backend jobs were in progress at latest poll.
+- Production Opus frame remains 10 ms. Encoder benchmark is not ear-to-ear latency.
 
-## Artifacts (debug/test only)
-- Windows x64 portable: 16314243613
-- Windows MSI install-test: 16315595470
-- Opus benchmark: 16315980001
-- Android Universal debug APK: 16313099147
-- Android ARM64 debug APK: 16312924497
+## Automatic discovery and connection
+- Discovery starts during app initialization after native event listeners register.
+- Windows discovery uses custom UDP Presence broadcast + multicast 224.0.0.124 and mDNS `_gemacast._tcp.local.`. Android listens for Presence/mDNS and scans current Wi-Fi/SoftAP /24 networks every 5 seconds while not streaming.
+- Client identifies already-paired PCs by stable device ID, updates address from fresh Presence after DHCP changes, concurrently probes eligible candidates, selects the lowest measured control-plane HTTPS RTT, and silently falls back to the next host.
+- Unknown PCs require explicit first-time approval. Tests cover multi-PC selection, next-host fallback, DHCP change, app reopen, offline launch then Wi-Fi restoration, network changes and paired-device allowlist.
+- Probe RTT is not audio or calibrated ear-to-ear latency. Wi-Fi/AP/hotspot physical testing remains outstanding.
 
-Opus 10 ms production frame: 48 kHz stereo / 128 kbps, 100 packets/s, p50 encode 163.20 µs, p95 180.80 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. Encoder-only, not end-to-end latency.
+## Release status and immediate blocker
+- No v1.0.0 tag and no public GitHub Release exist.
+- Tag workflow 48468802135 failed before tag creation. Job 148887492679 reports: ANDROID_KEYSTORE_BASE64 is not configured in the Production environment.
+- Preflight exits on first missing secret; other inputs remain unverified.
+- Required Production secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD, GPG_PRIVATE_KEY, GPG_PASSPHRASE. GPG fingerprint 39CC5E917268B9C8BCDF8808CD07F0895F742E6F is pinned in workflow code, not a secret.
+- Never send signing secrets in chat. After all six secrets are saved in GitHub Settings → Environments → Production, rerun job 148887492679. If preflight passes, it creates the tag and starts formal signed Release.
+- Previous failed Release 47600323899 had AAPT2 launcher-resource and Windows firewall-rule failures; PR #7 fixed icon generation, MSI firewall rules/cleanup and rollback safety. New build/install tests passed.
 
 ## Scope and acceptance
-- First-release denominator remains 15 tasks: #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 remain deferred.
-- Source implementation is recorded across all 15 tasks; physical acceptance remains 0/15. No task weights are agreed, so no defensible weighted overall percentage exists.
-- Auto-discovery automatically starts on app initialization, identifies already-paired PCs by stable device ID, uses fresh Presence/mDNS address data for DHCP changes, probes paired hosts concurrently and ranks them by control-plane HTTPS RTT, then silently falls back to the next available paired host. Unknown PCs still require explicit first-time approval. Control-plane RTT is not audio latency.
-- Android API37+ same-configuration AAudio routing callback remains parked. Android OS process death is not guaranteed to restart playback.
-- Real Windows + Android handset acceptance is the user's final acceptance responsibility, not a developer blocker. It still needs actual audible wireless playback, volume/mute, route, network/AP/hotspot/DHCP, jitter/loss and calibrated latency checks.
+- First release: 15 tasks (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 are deferred.
+- Tracker records source implementation 15/15. Physical acceptance remains 0/15; emulator results do not count as real handset or PC acceptance.
+- Android manifest does not request RECORD_AUDIO/RECORD. Playback foreground-service notification is platform-required; no extra app-authored status/mute popup or flash is intended.
+- Android process death/force-stop is not guaranteed to restart playback. API37+ same-configuration AAudio route callback remains parked.
+- No task weights exist; report source, CI/build, emulator, physical acceptance and signing separately rather than inventing a total percentage.
 
-## Remaining gates
-1. Verify that the user's Production environment actually contains the Android keystore and the GPG key/passphrase. Preflight code is tested, but actual Production secrets are not visible/verified.
-2. Protected review/merge of PR #7.
-3. After physical acceptance and protected release approval, run formal v1.0.0 signed Release, updater metadata and installer tests; no tag/public Release exists yet.
-
-PR #4 remains Draft and contains microphone/reverse-microphone and USB/ADB paths; never merge it wholesale.
+## Next actions
+1. User configures six Production Environment secrets; do not share secret material in chat.
+2. Rerun job 148887492679 and inspect result. If preflight passes, monitor tag creation and formal signed Release.
+3. Verify release assets: Windows x64 MSI, Android Universal/ARM64 APKs, package/version identifiers, GPG signatures, APK signature, updater.json and public Release.
+4. Complete physical Windows PC + Android handset acceptance using docs/FIRST_RELEASE_ACCEPTANCE.md, recording all 15 tasks as PASS/FAIL/NOT TESTED.
+5. Keep PR #4 Draft and out of first-release scope.

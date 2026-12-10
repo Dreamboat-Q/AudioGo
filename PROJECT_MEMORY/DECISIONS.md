@@ -81,3 +81,10 @@ Last reconciled: 2026-12-05
 - On API 34+, do not acquire HIGH_PERF because Android aliases it to LOW_LATENCY, which retains screen-on/foreground restrictions. This avoids a redundant lock without falsely promising screen-off low latency.
 - Both locks are released with playback locks on pause/stop/destroy. HIGH_PERF is limited to active playback and older API levels.
 - This is an evidence-based platform policy, not Xiaomi-specific proof. Xiaomi 13 Ultra / HyperOS 3 screen-off network stability must be physically measured.
+
+## 2026-12-10 — post-merge release and discovery status
+- PR #7 was merged via protected Squash path into main at `5814b66f307ec61728071ce0be42ed5ea2af42b4`; main ruleset and required status checks were preserved.
+- Exact merged tree `efde3962bb57cff59a1919fa046cc1654bc4cac4` equals the tested PR-head tree. PR-head CI and Test Builds therefore cover the same source content now on main.
+- Production release remains gated on signing: tag workflow preflight identified missing `ANDROID_KEYSTORE_BASE64` in the Production environment before a tag was created. Never publish unsigned debug artifacts or bypass preflight.
+- Production Opus frame remains 10 ms. Automatic connection uses current discovery, stable device IDs and measured control-plane RTT; never describe that measurement as ear-to-ear latency.
+- First-release physical acceptance remains 0/15 and must be recorded separately from CI/emulator verification.

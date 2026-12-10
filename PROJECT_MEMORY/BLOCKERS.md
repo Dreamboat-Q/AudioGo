@@ -1,22 +1,24 @@
-## Current classification — 2026-12-10 (PR #7 head dd358219)
+## Current classification — 2026-12-10 (post-merge main 5814b66)
 
-### Engineering and automated validation
-- Exact-head CI `48365591455`: all seven validation jobs passed and the aggregate CI gate passed.
-- Exact-head Test Builds `48365591437`: SUCCESS 4/4, including Windows MSI, both Android debug APKs and API31/API36 emulator lifecycle.
-- Android buildSrc Maven Central mirror fix previously removed the recurring HTTP429 failure from the Gradle build path.
-- New release-signing preflight and generated-key tests passed. It checks Android keystore, alias, both Android passwords, pinned GPG fingerprint and passphrase; invalid inputs fail closed.
-- No current automated code/build blocker is open on this tested SHA.
+### Resolved engineering and code validation
+- PR #7 is merged into protected main using the required Squash merge. Merged source tree is identical to the exact PR-head tree validated by CI and Test Builds.
+- Exact-tree CI 48368219469 passed all eight jobs. Exact-tree Test Builds 48368219479 passed 4/4, including Windows MSI install/launch/uninstall cleanup, Android Universal/ARM64 APK builds and API31/API36 emulator lifecycle.
+- Main push CI 48468802041 had frontend, website, dependency audit, rollback-safety and generated-key signing-preflight tests passed; Windows and Android backend jobs were still in progress at latest poll.
+- Earlier Android AAPT2 launcher-resource and Windows TCP/UDP firewall-rule failures are fixed; new exact-tree build/install tests passed.
 
-### Release blockers
-- Production credentials remain unknown: the CI tests use generated disposable credentials, not the actual Production secrets.
-- No v1.0.0 tag or public Release exists. The release workflow now fails before creating a tag or Draft if signing inputs are absent/invalid.
-- PR #7 remains open/unmerged and requires protected review/merge.
-- PR #4 is Draft and contains microphone/USB/ADB paths; it is out of first-release scope and must not be merged wholesale.
+### Release blocker — missing Production signing secrets
+- Tag workflow 48468802135 / job 148887492679 failed before tag creation because Production environment does not contain ANDROID_KEYSTORE_BASE64.
+- Preflight exits on first missing input; presence and validity of other secrets have not yet been checked.
+- Production Environment must contain: ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD, GPG_PRIVATE_KEY, GPG_PASSPHRASE. GPG fingerprint is pinned in workflow code as 39CC5E917268B9C8BCDF8808CD07F0895F742E6F.
+- No v1.0.0 tag or public Release exists. After all six secrets are configured in GitHub Settings → Environments → Production, rerun job 148887492679. It validates material before pushing a tag, then dispatches the formal Release workflow.
+- Never request or expose signing secrets in chat. Do not publish unsigned APKs or incomplete Windows/Android assets as substitute.
 
-### User-owned final physical acceptance — not a developer blocker
-- Physical Windows PC + Android handset acceptance remains NOT TESTED (0/15). This is the user's final acceptance responsibility; engineering must continue independently.
-- Still needs actual wireless audio and audible continuity; Windows system/app volume and mute; Android volume/gain; Wi-Fi/AP/hotspot/DHCP transitions; multi-PC automatic selection/fallback; output routes; screen-off/Doze/OEM behaviour; packet loss/jitter/PLC; calibrated ear-to-ear latency and real Recents dismissal.
-- API31/API36 emulators passed lifecycle tests, but cannot establish physical audio quality or OEM-specific behaviour.
+### User-owned physical acceptance — still NOT TESTED (0/15)
+- Actual Windows PC + Android handset acceptance remains outstanding: audible wireless playback; independent PC/phone/app gain and mute; silent keepalive and device-route changes; app reopen/background/screen-off; Wi-Fi/AP/hotspot and DHCP changes; multi-PC automatic selection/fallback; jitter/loss/PLC; sample-format conversion; calibrated acoustic latency.
+- API31/API36 emulators prove lifecycle only, not actual audio, OEM background policies or RF/network quality.
+- First-release source tracker records 15/15 implementation, but physical acceptance is 0/15. No overall weighted percentage can be calculated without agreed task weights.
 
-### Known parked technical limitation
-- Android API37+ same-configuration AAudio routing callback remains unintegrated; existing AAudio disconnect/recovery path is used for earlier route changes.
+### Scope exclusions and parked limitations
+- PR #4 remains Draft and contains out-of-scope microphone/reverse-microphone and USB/ADB paths; do not merge it wholesale.
+- Microphone tasks #8–#17 and #21 remain deferred. Android manifest has no microphone RECORD permission.
+- Android process death/force-stop is not guaranteed to restart playback. Android API37+ same-configuration AAudio routing callback remains parked.
