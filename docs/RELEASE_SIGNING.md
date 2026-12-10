@@ -57,4 +57,11 @@ Do not rotate the Android keystore after public distribution unless an Android s
 
 ## Validation
 
-The generated Android keystore was locally checked with `keytool -list` and a temporary PKCS#12 key-import test. The generated OpenPGP private key was imported into an isolated GPG home, used to create a detached signature, and successfully verified. GitHub Production secret upload and the actual production workflow remain pending until the environment is configured.
+The generated Android keystore was locally checked with keytool -list and a temporary PKCS#12 key-import test. The generated OpenPGP private key was imported into an isolated GPG home, used to create a detached signature, and successfully verified. The user confirmed that all six values were saved under GitHub Environment Production on 2026-12-10. GitHub does not reveal saved secret values, so the hosted preflight remains the authoritative verification.
+
+## First production release activation
+
+- The next Production tag-workflow execution validates all six secrets before creating the v1.0.0 tag: Android keystore data, alias, store password, key password, GPG private-key import, pinned fingerprint, passphrase unlock, and a detached-signature self-test.
+- If any value is missing or invalid, the workflow stops before creating a tag or starting the Release workflow. Secret values are never printed.
+- A one-time marker at .github/release/first-production-release.ready triggers the tag workflow when PR #9 is merged into main. The workflow does not watch its own file, so future maintenance does not accidentally trigger another first-release attempt.
+- After preflight passes, the workflow creates the annotated v1.0.0 tag and dispatches the signed Windows/Android Release pipeline. Public announcement remains gated on installer tests, GPG signatures, updater metadata, and final announce.

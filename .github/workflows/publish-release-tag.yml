@@ -10,6 +10,8 @@ on:
       - gemacast-mobile/package.json
       - gemacast-mobile/src-tauri/tauri.conf.json
       - .release-please-manifest.json
+      # One-shot marker starts the first signed release when PR #9 reaches main.
+      - .github/release/first-production-release.ready
   workflow_dispatch:
 
 permissions:
