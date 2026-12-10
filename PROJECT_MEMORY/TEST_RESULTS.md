@@ -263,3 +263,10 @@ Artifact links:
 - 10 ms Opus encoder-only benchmark at 48 kHz stereo / 128 kbps: 100 packets/s, p50 163.20 µs, p95 180.80 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. It excludes capture/network/jitter/decode/output and does not represent ear-to-ear latency. Production remains 10 ms.
 - Source implementation remains 15/15 per the tracker; no new first-release end-user feature task was completed in this release-preflight delta. Physical acceptance remains 0/15. No agreed task weights exist; no overall percentage is calculated.
 - Real device acceptance remains the user's final pass and is not a blocker to independent engineering. Actual Production secrets and PR approval/merge remain the gates before publishing.
+
+## 2026-12-10 — generated production signing materials (local validation)
+
+- Generated a project-owned Android JKS keystore (RSA 4096, alias `audiogo-release`) and an Ed25519 OpenPGP signing key (fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`). These are actual proposed production credentials, not the disposable keys used by CI test fixtures.
+- Android checks passed: Base64 decode, keytool alias/store-password validation, and key-password unlock/private-key import into a temporary PKCS#12 store.
+- GPG checks passed: private-key import, exact pinned-fingerprint match, passphrase unlock, detached signing and verification in an isolated GPG home.
+- The repository preflight-equivalent script completed successfully with the generated materials. GitHub Production secrets have not yet been written; therefore the hosted production preflight/tag/release is not yet verified.

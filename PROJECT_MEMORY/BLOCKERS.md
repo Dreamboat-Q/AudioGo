@@ -22,3 +22,8 @@
 - PR #4 remains Draft and contains out-of-scope microphone/reverse-microphone and USB/ADB paths; do not merge it wholesale.
 - Microphone tasks #8–#17 and #21 remain deferred. Android manifest has no microphone RECORD permission.
 - Android process death/force-stop is not guaranteed to restart playback. Android API37+ same-configuration AAudio routing callback remains parked.
+## 2026-12-10 — Production signing configuration
+
+- Real project-owned Android and GPG signing credentials have been generated and locally validated. GitHub Production environment storage is still pending. Merge PR #9 before uploading these values so the workflow fingerprint matches the new GPG key.
+- Do not reuse the inherited upstream GPG key. The current Audio-Go fingerprint is `2F524D87BE62002ECC64F3B191328E45634037AA` (pending PR #9 merge).
+- Six secrets still need to be added to GitHub `Production`: ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD, GPG_PRIVATE_KEY, GPG_PASSPHRASE. No public tag or signed release exists yet.
