@@ -1,8 +1,16 @@
 # Audio-Go task tracker
 
-Last reconciled: 2026-12-10 (PR #7 head dd358219; CI 7 validation gates + aggregate pass; Test Builds 4/4; API 31 + API 36 emulator pass; signing-preflight tests pass) · First-release denominator: 15 tasks (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain future backlog only.
+Last reconciled: 2026-12-10 post-merge main `5814b66` (source tree identical to tested PR head `d30c7ab`; PR-head CI 8/8 and Test Builds 4/4; main push CI `48468802041` had Windows/Android backends in progress at latest poll; tag workflow blocked by missing Production Android keystore) · First-release denominator: 15 tasks (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain deferred.
 
 Status means source state only unless physical acceptance is explicitly recorded.
+
+## Post-merge checkpoint — 2026-12-10
+
+- Protected main merge: `5814b66f307ec61728071ce0be42ed5ea2af42b4`; merged tree `efde3962bb57cff59a1919fa046cc1654bc4cac4` is identical to tested PR-head tree `d30c7ab02071945d0c1eb9198698458c1fc07d36`.
+- Exact-tree CI `48368219469` passed 8/8. Exact-tree Test Builds `48368219479` passed 4/4, including Windows MSI installation/cleanup, both Android debug ABIs and API31/API36 emulator lifecycle.
+- Main push CI `48468802041`: frontend, website, dependency audit, rollback-safety and signing-preflight tests passed; Windows/Android backend jobs were in progress at latest poll.
+- Release tag workflow `48468802135`, job `148887492679`, failed before tag push because Production secret `ANDROID_KEYSTORE_BASE64` is absent. No v1.0.0 tag or public Release exists. Six Production secrets are required; GPG fingerprint is pinned in workflow code.
+- Source implementation status remains 15/15 per this tracker; physical acceptance remains 0/15. Do not calculate a weighted overall percentage because no task weights are defined.
 
 ## Group A — Windows volume and mute
 

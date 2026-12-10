@@ -755,3 +755,32 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - The preflight used generated ephemeral CI keys; actual Production signing credentials remain unverified.
 - PR #7 still requires protected review/merge. PR #4 remains Draft/out of scope.
 - Physical acceptance remains 0/15 and belongs to the user's final acceptance pass; engineering continues without waiting for that pass.
+
+## 2026-12-10 — protected merge, discovery audit and release gate
+
+### GitHub state and merge
+- Verified repository `Dreamboat-Q/AudioGo`. Protected main was `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- PR #7 was non-draft, mergeable, and had no unresolved review threads. Active main ruleset #28804009 required a PR, CI + Website Checks, review-thread resolution and Squash only; no bypass actors.
+- Merged PR #7 using the standard Squash path. Main is now `5814b66f307ec61728071ce0be42ed5ea2af42b4`. Merge commit parent is old main; tree is `efde3962bb57cff59a1919fa046cc1654bc4cac4`.
+- The merged tree matches byte-for-byte the tested PR-head tree `d30c7ab02071945d0c1eb9198698458c1fc07d36`.
+
+### Discovery audit
+- Automatic reconnect is enabled by default and triggered from app initialization, app visibility/resume and fresh discovery events.
+- Windows advertises custom UDP Presence over per-interface broadcast and multicast 224.0.0.124 and mDNS `_gemacast._tcp.local.`. Android listens for Presence/mDNS, refreshes Wi-Fi multicast membership and probes current Wi-Fi/SoftAP /24 ranges every 5 seconds while not streaming.
+- Presence records are matched by stable device ID. Fresh Presence updates the address, so DHCP changes do not require a fixed IP.
+- Client filters to already-paired device IDs, concurrently probes candidates over HTTPS, sorts by measured control-plane RTT, then silently attempts candidates in order. If the fastest disappears/fails, it tries the next one. Unknown PCs are never auto-paired.
+- Tests cover multiple paired candidates with different probe times, no prior selected PC, fastest-server disappearance/fallback, unpaired-device rejection, DHCP `.31` → `.86`, app reopen, offline app start followed by Wi-Fi restoration, network changes and auto-reconnect opt-out/suspended states.
+- Automatic connection applies to already-paired hosts, not silent first-time pairing. Control-probe RTT is not audio delay. Physical Wi-Fi/AP/hotspot transitions remain untested.
+
+### Exact CI/build evidence and release
+- PR-head CI Validation 48368219469: SUCCESS 8/8. Test Builds 48368219479: SUCCESS 4/4.
+- Test artifact IDs: Windows x64 16316171708; MSI 16315923060; Opus 16316771303; Android Universal 16317750478; Android ARM64 16316082289.
+- Main push CI 48468802041 had frontend, website, dependency audit, release rollback safety and generated-key signing-preflight tests passed; Windows/Android backend jobs remained in progress at latest poll.
+- Tag workflow 48468802135 / job 148887492679 failed before tag creation: Production environment was missing `ANDROID_KEYSTORE_BASE64`. Other signing inputs have not been validated because preflight stops at first missing input.
+- No v1.0.0 tag or public Release exists. Required Production secrets are ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD, GPG_PRIVATE_KEY and GPG_PASSPHRASE. GPG fingerprint is pinned in workflow code, not an Environment secret.
+- After user configures these values in Production, rerun failed tag-release job 148887492679 and monitor formal signed Release, updater metadata and public Release.
+
+### Scope and test boundary
+- Fixed first-release scope remains 15 tasks (#1–#7, #18–#20, #22–#26); microphone #8–#17 and #21 remain future backlog.
+- Source implementation 15/15 per tracker; physical acceptance 0/15. No weighted total because task weights are undefined.
+- No actual handset or PC acoustic test has run. Emulator lifecycle and encoder-only Opus measurements must not be described as end-to-end latency or physical acceptance.
