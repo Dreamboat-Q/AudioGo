@@ -1,22 +1,27 @@
-# Current recovery checkpoint — 2026-12-10
+# Current recovery checkpoint — 2026-12-10 (post v1.0.0 release-gate failure)
 
-This checkpoint supersedes earlier dated status notes below. Read LATEST_HANDOFF.md next, then CURRENT_STATUS.md, TASK_TRACKER.md, BLOCKERS.md and TEST_RESULTS.md.
+Read LATEST_HANDOFF.md next, then CURRENT_STATUS.md, TASK_TRACKER.md, BLOCKERS.md and TEST_RESULTS.md. This checkpoint supersedes older entries below where they conflict.
 
-- Repository: Dreamboat-Q/AudioGo; protected main: 14e1dd3b761a01c081e2a9e1366837e12a5fe02a.
-- PR #9 branch fix/project-owned-release-signing, head 79b0e6b7752efc423126fc598446bf2b39cf308b. CI Validation 48481039279 SUCCESS 8/8; Test Builds 48481039301 SUCCESS 4/4.
-- Windows desktop + MSI install/launch/uninstall passed. Android Universal/ARM64 debug APKs built. Android API31/API36 emulator lifecycle passed.
-- Audio-Go-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA. Do not use inherited upstream fingerprint 39CC5E917268B9C8BCDF8808CD07F0895F742E6F.
-- User confirmed all six GitHub Production Environment secrets were saved. Their values cannot be read back; actual Production preflight is still required.
-- PR #9 includes a one-time release trigger marker; merge will run preflight before tag creation. No v1.0.0 tag/public Release exists at this checkpoint. Do not rerun stale failed job 48468802135.
-- Source implementation remains 15/15; physical PC + Android handset acceptance remains 0/15. Emulator tests are not physical playback or ear-to-ear latency.
+- Repository: Dreamboat-Q/AudioGo. Protected main at this checkpoint: c410f27ffa49d7456b6f5d3c68e0513e398b35b2 (PR #9 merged).
+- PR #9 pre-merge exact head d7e10f54b2c77062a818fd270b184a39f8c63529 passed CI Validation 8/8 (run 48484328352) and Test Builds 4/4 (run 48484328334): Windows MSI/portable, Android Universal/ARM64 debug APKs, API31/API36 emulator lifecycle.
+- Production signing credentials are valid: tag workflow preflight passed on run 48485771103; formal Release preflight passed on run 48485796156. Android keystore/alias/passwords and the Audio-Go-pinned GPG private key/passphrase were actually tested by keytool and GPG, including detached sign/verify.
+- Annotated tag v1.0.0 currently points to c410f27ffa49d7456b6f5d3c68e0513e398b35b2.
+- Formal Release run 48485796156 FAILED at Test Android APK, not signing/building: APK metadata was package com.apir.gemacast, versionName 1.0.0, versionCode 1000000. Workflow incorrectly expected 10000 and stopped before apksigner verification and emulator installation. This is a release-test bug, not evidence of a malformed APK.
+- Tauri v2 derives Android versionCode as major*1,000,000 + minor*1,000 + patch unless bundle.android.versionCode explicitly overrides it. For 1.0.0, 1000000 is correct.
+- A private Draft Release remains in GitHub (release ID 476258595); Windows MSI install/launch/uninstall passed. GPG asset signatures and updater.json were skipped because the installer gate failed. No public Release exists.
+- Current repair branch: fix/android-release-version-code-check. It updates the Android metadata gate to derive expected versionCode from tauri.conf.json/Tauri SemVer and to verify it matches the release tag. Do not publish the current Draft until the corrected gate passes.
+- Audio-Go GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA. Never use inherited upstream fingerprint 39CC5E917268B9C8BCDF8808CD07F0895F742E6F.
+- User confirmed all six Production Environment secrets are saved; their actual validity is now proven by both hosted preflight jobs. Never request or display their values.
+- Source implementation remains 15/15 per tracker; physical Windows + Android handset acceptance remains 0/15. CI/emulator results do not prove audible playback or ear-to-ear latency.
 - Keep PR #4 Draft and out of scope (microphone and USB/ADB).
 
 ## Recovery sequence
-1. Validate new PR head's CI and Test Builds.
-2. Squash merge PR #9 through protected main.
-3. Check Production preflight. Only on success will the automated workflow push v1.0.0 and dispatch the signed Release.
-4. Verify Windows MSI, Android Universal/ARM64 APK, package/version, APK signatures, GPG signatures, pubkey.asc, updater.json and public Release.
-5. Record physical acceptance separately; current status is 0/15.
+1. Validate repair PR CI + Test Builds on its exact head.
+2. Merge repair through protected main using Squash.
+3. Trigger a fresh v1.0.0 release run from the corrected commit/tag. Do not rerun the old failed job against the old SHA.
+4. Confirm Android metadata + apksigner verification and API31 emulator install/launch/uninstall pass; Windows MSI gate already passed but should be checked on resumed run.
+5. Confirm GPG detached signatures for all release assets, bundled pubkey.asc fingerprint, updater.json, and final public announce.
+6. Verify public release assets and record exact commit/tag/run IDs. Physical acceptance remains separate at 0/15.
 
 ---
 ## 2026-12-10 — Audio-Go-owned release signing identity checkpoint
