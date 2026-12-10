@@ -36,40 +36,44 @@ export class ManualConnectionController {
 
     useAppStore.getState().patch({ isLoading: true });
     try {
-      await tauriBridge.probeStreamer({
+      const presence = await tauriBridge.probeStreamer({
         ip: address,
         deviceId: useAppStore.getState().deviceInfo.deviceId,
       });
+
+      // The probe already returns the PC's stable identity. Persist that ID,
+      // not an IP-derived "manual-..." placeholder, so discovery can match this
+      // PC after DHCP assigns a different IPv4 address.
+      const manualStreamer = {
+        deviceId: presence.deviceId,
+        deviceName: presence.streamerName,
+        addr: `${address}:${Ports.AUDIO_UDP}`,
+        isOffline: presence.isOffline,
+      };
+
+      const previousStreamer = useAppStore.getState().connectedStreamer;
+      const result = await connectionController.connect(manualStreamer);
+      if (result.ok) {
+        const state = useAppStore.getState();
+        const withoutDuplicate = state.discoveredStreamers.filter(
+          (streamer) => streamer.deviceId !== manualStreamer.deviceId,
+        );
+        state.setDiscoveredStreamers([manualStreamer, ...withoutDuplicate]);
+        return true;
+      }
+
+      if (previousStreamer) {
+        const restored = await connectionController.connect(previousStreamer);
+        if (!restored.ok) {
+          useToastStore.getState().show('warning', 'Could not restore the previous stream');
+        }
+      }
+      return false;
     } catch {
       useToastStore.getState().show('warning', 'This IP is unreachable');
       useAppStore.getState().patch({ isLoading: false });
       return false;
     }
-
-    const manualStreamer = {
-      deviceId: `manual-${address}`,
-      deviceName: `Manual: ${address}`,
-      addr: `${address}:${Ports.DISCOVERY}`,
-      isOffline: false,
-    };
-    const previousStreamer = useAppStore.getState().connectedStreamer;
-    const result = await connectionController.connect(manualStreamer);
-    if (result.ok) {
-      const state = useAppStore.getState();
-      const withoutDuplicate = state.discoveredStreamers.filter(
-        (streamer) => streamer.deviceId !== manualStreamer.deviceId,
-      );
-      state.setDiscoveredStreamers([manualStreamer, ...withoutDuplicate]);
-      return true;
-    }
-
-    if (previousStreamer) {
-      const restored = await connectionController.connect(previousStreamer);
-      if (!restored.ok) {
-        useToastStore.getState().show('warning', 'Could not restore the previous stream');
-      }
-    }
-    return false;
   }
 }
 

@@ -188,7 +188,6 @@ impl PlaybackOutput {
     pub fn build(
         mut packet_consumer: ringbuf::HeapCons<RawPacket>,
         config_ref: Arc<std::sync::RwLock<JitterConfig>>,
-        is_tcp_mode: Arc<AtomicBool>,
         network_link: NetworkLink,
         render_enabled: Arc<AtomicBool>,
         reset_requested: Arc<AtomicBool>,
@@ -249,7 +248,6 @@ impl PlaybackOutput {
             latency_metric,
             jitter_metric,
             config_ref,
-            is_tcp_mode,
             network_link,
         );
         device
@@ -292,7 +290,6 @@ impl PlaybackOutput {
     pub fn build_cpal_fallback(
         mut packet_consumer: ringbuf::HeapCons<RawPacket>,
         config_ref: Arc<std::sync::RwLock<JitterConfig>>,
-        is_tcp_mode: Arc<AtomicBool>,
         network_link: NetworkLink,
         render_enabled: Arc<AtomicBool>,
         reset_requested: Arc<AtomicBool>,
@@ -324,7 +321,6 @@ impl PlaybackOutput {
             latency_metric,
             jitter_metric,
             config_ref,
-            is_tcp_mode,
             network_link,
         );
         let stream = device
@@ -368,7 +364,6 @@ impl PlaybackOutput {
     pub fn build(
         packet_consumer: ringbuf::HeapCons<RawPacket>,
         config_ref: Arc<std::sync::RwLock<JitterConfig>>,
-        is_tcp_mode: Arc<AtomicBool>,
         network_link: NetworkLink,
         render_enabled: Arc<AtomicBool>,
         reset_requested: Arc<AtomicBool>,
@@ -389,7 +384,6 @@ impl PlaybackOutput {
                 latency_metric.clone(),
                 jitter_metric,
                 config_ref.clone(),
-                is_tcp_mode.clone(),
                 network_link,
             ),
             packet_consumer,

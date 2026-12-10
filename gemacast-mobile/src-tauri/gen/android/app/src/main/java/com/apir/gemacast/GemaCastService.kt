@@ -63,6 +63,7 @@ class GemaCastService : Service() {
     private var outputDeviceCallback: AudioDeviceCallback? = null
     private var outputDeviceCheck: Runnable? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
     private var highPerfWifiLock: WifiManager.WifiLock? = null
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -191,6 +192,38 @@ class GemaCastService : Service() {
         }
     }
 
+    // MainActivity holds the discovery lock only while visible. Keep a separate
+    // service-owned lock for the lifetime of an active session (including PAUSED),
+    // because the Rust discovery listener and link-recovery path remain active
+    // while the media-playback foreground service is alive.
+    private fun acquireMulticastLock() {
+        if (multicastLock?.isHeld == true) return
+        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        multicastLock = wifiManager.createMulticastLock(
+            "GemaCast::StreamingMulticastLock"
+        ).also {
+            it.setReferenceCounted(false)
+            it.acquire()
+        }
+    }
+
+    private fun releaseMulticastLock() {
+        multicastLock?.let { if (it.isHeld) it.release() }
+        multicastLock = null
+    }
+
+    private fun logDebugMulticastLockState(phase: String) {
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "AudioGoLockTest",
+                "SERVICE phase=$phase held=${multicastLock?.isHeld == true}"
+            )
+        }
+    }
+
+    fun debugIsMulticastLockHeld(): Boolean =
+        BuildConfig.DEBUG && multicastLock?.isHeld == true
+
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld != true) {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -205,6 +238,7 @@ class GemaCastService : Service() {
         }
 
         val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        acquireMulticastLock()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (lowLatencyWifiLock?.isHeld != true) {
@@ -380,6 +414,7 @@ class GemaCastService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=onStartCommand action=${intent?.action} flags=$flags startId=$startId running=$isRunning playing=$isPlayingState")
 
         val currentState = when {
             !isRunning -> PlaybackState.STOPPED
@@ -402,7 +437,10 @@ class GemaCastService : Service() {
 
         when (transition.state) {
             PlaybackState.PAUSED -> {
+                // Playback stops, but discovery/link recovery must still work in
+                // the background while this session remains connected and resumable.
                 releasePlaybackLocks()
+                if (isRunning) acquireMulticastLock()
                 updatePlaybackState(false)
             }
             PlaybackState.PLAYING -> {
@@ -428,6 +466,7 @@ class GemaCastService : Service() {
             }
             PlaybackState.STOPPED -> stopStreaming()
         }
+        logDebugMulticastLockState(transition.state.name)
         return START_NOT_STICKY
     }
 
@@ -447,6 +486,8 @@ class GemaCastService : Service() {
         }
         releaseMediaSession()
         releasePlaybackLocks()
+        releaseMulticastLock()
+        logDebugMulticastLockState("STOPPED")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         } else {
@@ -468,14 +509,21 @@ class GemaCastService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=onUnbind running=$isRunning multicastHeld=${multicastLock?.isHeld == true}")
+        return super.onUnbind(intent)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         // The foreground service owns playback independently of the Activity task.
         // Swiping the UI from recents must not disconnect an active stream.
         // The notification's explicit Disconnect action remains the stop path.
+        logDebugMulticastLockState("TASK_REMOVED")
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=onDestroy running=$isRunning multicastHeld=${multicastLock?.isHeld == true}")
         outputDeviceCallback?.let(audioManager::unregisterAudioDeviceCallback)
         outputDeviceCallback = null
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
@@ -483,6 +531,7 @@ class GemaCastService : Service() {
         super.onDestroy()
         isRunning = false
         releasePlaybackLocks()
+        releaseMulticastLock()
         releaseMediaSession()
         scope.cancel()
     }

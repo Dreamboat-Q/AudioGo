@@ -8,15 +8,14 @@
 # * checks for a Git Tag that looks like a release
 # * builds artifacts with dist (archives, installers, hashes)
 # * uploads those artifacts to temporary workflow zip
-# * on success, uploads the artifacts to a GitHub Release
-# * tests the Windows MSI and Android APK installers
-# * on any failure after release creation, rolls back (deletes tag + release, reverts versions)
+# * creates a private Draft Release and stages all release assets there
+# * tests Windows/Android installers, signs assets and prepares updater metadata
+# * publishes the Draft only after every gate succeeds; any pipeline failure rolls back
 #
 
 name: Release
 permissions:
   contents: write
-  pull-requests: write
 
 # This task will run whenever you push a git tag that looks like a version
 # like "1.0.0", "v0.1.0-prerelease.1", "my-app/0.1.0", "releases/v1.0.0", etc.
@@ -30,6 +29,11 @@ on:
         description: "Semantic release tag to build (for example v1.0.0)"
         required: true
         type: string
+      tag_created:
+        description: "Set only by the tag workflow when it created this tag"
+        required: false
+        type: boolean
+        default: false
 
 # Initialize the placeholder here so IDE knows it exists
 # Value will filled later
@@ -51,7 +55,8 @@ jobs:
       val: ${{ steps.plan.outputs.manifest }}
       tag: ${{ steps.resolve_tag.outputs.tag }}
       tag_flag: ${{ steps.resolve_tag.outputs.tag_flag }}
-      publishing: "true"
+      tag_created: ${{ steps.resolve_tag.outputs.tag_created }}
+      publishing: ${{ steps.resolve_tag.outputs.publishing }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -66,8 +71,10 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="${{ inputs.tag }}"
+            tag_created="${{ inputs.tag_created }}"
           else
             tag="$GITHUB_REF_NAME"
+            tag_created="false"
           fi
           if [[ ! "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ ]]; then
             echo "::error::Invalid semantic release tag: $tag"
@@ -75,6 +82,40 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "tag_flag=--tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "tag_created=$tag_created" >> "$GITHUB_OUTPUT"
+          # Default to fail-closed. Only enable the release pipeline after the
+          # API confirms that this tag has no Release or has a private Draft.
+          publishing=false
+          response_file="$RUNNER_TEMP/existing-release.json"
+          http_code="$(curl -sS -o "$response_file" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          case "$http_code" in
+            404)
+              echo "No existing GitHub Release for $tag; a new Draft may be staged."
+              publishing=true
+              ;;
+            200)
+              existing_draft="$(jq -r '.draft' "$response_file")"
+              if [[ "$existing_draft" == "true" ]]; then
+                echo "An existing Draft Release for $tag will be resumed privately."
+                publishing=true
+              elif [[ "$existing_draft" == "false" ]]; then
+                echo "::notice::Release $tag is already public. This dispatch is an idempotent no-op; the public Release and its assets will not be modified."
+              else
+                echo "::error::Could not determine Draft state for existing Release $tag."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::GitHub Release lookup for $tag returned HTTP $http_code; refusing to guess whether a public Release already exists."
+              cat "$response_file"
+              exit 1
+              ;;
+          esac
+          echo "publishing=$publishing" >> "$GITHUB_OUTPUT"
           echo "Release tag: $tag"
       - name: Install dist
         shell: bash
@@ -96,6 +137,32 @@ jobs:
           name: artifacts-plan-dist-manifest
           path: plan-dist-manifest.json
 
+  signing-preflight:
+    name: Verify production signing materials
+    needs:
+      - plan
+    if: ${{ needs.plan.outputs.publishing == 'true' }}
+    runs-on: ubuntu-24.04
+    environment: Production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Validate Android and GPG signing credentials
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          SIGNING_KEY_FINGERPRINT: ${{ env.SIGNING_KEY_FINGERPRINT }}
+        run: bash .github/scripts/preflight-release-signing.sh
+
   # ═══════════════════════════════════════════════════════════════════════════
   # Phase 1: Build cargo-dist artifacts
   # ═══════════════════════════════════════════════════════════════════════════
@@ -103,7 +170,8 @@ jobs:
     name: build-local-artifacts (${{ join(matrix.targets, ', ') }})
     needs:
       - plan
-    if: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix.include != null && (needs.plan.outputs.publishing == 'true' || fromJson(needs.plan.outputs.val).ci.github.pr_run_mode == 'upload') }}
+      - signing-preflight
+    if: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix.include != null && needs.plan.outputs.publishing == 'true' && needs.signing-preflight.result == 'success' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix }}
@@ -207,13 +275,15 @@ jobs:
   host:
     needs:
       - plan
+      - signing-preflight
       - build-local-artifacts
       - build-global-artifacts
-    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.signing-preflight.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
     runs-on: "ubuntu-24.04"
     environment: Production
     outputs:
       val: ${{ steps.host.outputs.manifest }}
+      draft_created: ${{ steps.stage.outputs.draft_created }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -231,13 +301,40 @@ jobs:
           pattern: artifacts-*
           path: target/distrib/
           merge-multiple: true
+      - name: Create or restore private Draft Release before asset hosting
+        id: stage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_TITLE: ${{ fromJson(needs.plan.outputs.val).announcement_title }}
+          RELEASE_BODY: ${{ fromJson(needs.plan.outputs.val).announcement_github_body }}
+          PRERELEASE_FLAG: "${{ fromJson(needs.plan.outputs.val).announcement_is_prerelease && '--prerelease' || '' }}"
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$RELEASE_BODY" > "$RUNNER_TEMP/notes.txt"
+          draft_created=false
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --draft=true --title "$RELEASE_TITLE" --notes-file "$RUNNER_TEMP/notes.txt"
+          else
+            gh release create "$TAG" --draft $PRERELEASE_FLAG --target "$GITHUB_SHA" --verify-tag --title "$RELEASE_TITLE" --notes-file "$RUNNER_TEMP/notes.txt"
+            draft_created=true
+          fi
+          echo "draft_created=$draft_created" >> "$GITHUB_OUTPUT"
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "::error::Refusing to upload assets because $TAG is not a Draft Release."
+            exit 1
+          fi
+          echo "PASS: $TAG exists as a Draft; public publishing is deferred until all installer/signing/updater gates pass."
+
       - id: host
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          dist host ${{ needs.plan.outputs.tag_flag }} --steps=upload --steps=release --output-format=json > dist-manifest.json
-          echo "artifacts uploaded and released successfully"
+          dist host ${{ needs.plan.outputs.tag_flag }} --steps=upload --output-format=json > dist-manifest.json
+          echo "artifacts uploaded to the Draft Release"
           cat dist-manifest.json
           echo "manifest=$(jq -c "." dist-manifest.json)" >> "$GITHUB_OUTPUT"
       - name: "Upload dist-manifest.json"
@@ -255,30 +352,35 @@ jobs:
         run: |
           # Remove the granular manifests
           rm -f artifacts/*-dist-manifest.json
-      - name: Create GitHub Release
+      - name: Keep GitHub Release private and attach remaining artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PRERELEASE_FLAG: "${{ fromJson(steps.host.outputs.manifest).announcement_is_prerelease && '--prerelease' || '' }}"
-          ANNOUNCEMENT_TITLE: "${{ fromJson(steps.host.outputs.manifest).announcement_title }}"
-          ANNOUNCEMENT_BODY: "${{ fromJson(steps.host.outputs.manifest).announcement_github_body }}"
-          RELEASE_COMMIT: "${{ github.sha }}"
+          TAG: ${{ needs.plan.outputs.tag }}
+          ANNOUNCEMENT_TITLE: "${{ fromJson(needs.plan.outputs.val).announcement_title }}"
+          ANNOUNCEMENT_BODY: "${{ fromJson(needs.plan.outputs.val).announcement_github_body }}"
         run: |
-          # Write and read notes from a file to avoid quoting breaking things
-          echo "$ANNOUNCEMENT_BODY" > $RUNNER_TEMP/notes.txt
-
-          # Check if the release already exists (e.g., created by release-please)
-          if ! gh release view "${{ needs.plan.outputs.tag }}" >/dev/null 2>&1; then
-            echo "Release not found. Creating a new release..."
-            gh release create "${{ needs.plan.outputs.tag }}" $PRERELEASE_FLAG --title "$ANNOUNCEMENT_TITLE" --notes-file $RUNNER_TEMP/notes.txt
-          else
-            echo "Release found. Appending cargo-dist notes to existing changelog..."
-            OLD_BODY=$(gh release view "${{ needs.plan.outputs.tag }}" --json body -q .body)
-            echo -e "$OLD_BODY\n\n$(cat $RUNNER_TEMP/notes.txt)" > $RUNNER_TEMP/combined_notes.txt
-            gh release edit "${{ needs.plan.outputs.tag }}" --notes-file "$RUNNER_TEMP/combined_notes.txt"
+          set -euo pipefail
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "::error::The Draft Release was published during the host phase; refusing to continue."
+            exit 1
           fi
-
-          # Upload artifacts to the release
-          gh release upload "${{ needs.plan.outputs.tag }}" artifacts/* --clobber
+          OLD_BODY="$(gh release view "$TAG" --json body --jq .body)"
+          # The pre-created Draft already contains the plan announcement body.
+          # Append only if a pre-existing release body did not already include it.
+          if [[ "$OLD_BODY" == *"$ANNOUNCEMENT_BODY"* ]]; then
+            printf '%s\n' "$OLD_BODY" > "$RUNNER_TEMP/combined_notes.txt"
+          else
+            printf '%s\n\n%s\n' "$OLD_BODY" "$ANNOUNCEMENT_BODY" > "$RUNNER_TEMP/combined_notes.txt"
+          fi
+          gh release edit "$TAG" --draft=true --title "$ANNOUNCEMENT_TITLE" --notes-file "$RUNNER_TEMP/combined_notes.txt"
+          gh release upload "$TAG" artifacts/* --clobber
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "::error::Release must remain Draft after host artifact uploads."
+            exit 1
+          fi
+          echo "PASS: all cargo-dist artifacts are attached to a private Draft Release."
 
   # ═══════════════════════════════════════════════════════════════════════════
   # Phase 3: Build platform-specific installers
@@ -391,6 +493,9 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install Pinned NDK & Build Tools
         run: |
           echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;25.2.9519653" "cmake;3.22.1" "build-tools;34.0.0"
@@ -431,13 +536,39 @@ jobs:
 
       - name: Build Unsigned APK via Tauri
         working-directory: ./gemacast-mobile
+        shell: bash
         run: |
-          bunx tauri android build --apk
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if bunx tauri android build --apk; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Universal Android release APK build failed after 3 attempts"
+              exit 1
+            fi
+            delay_seconds=$((60 * (2 ** (attempt - 1))))
+            echo "Universal Android release APK build failed; retrying in ${delay_seconds}s ($attempt/3)"
+            sleep "$delay_seconds"
+          done
 
       - name: Build ARM64 APK via Tauri
         working-directory: ./gemacast-mobile
+        shell: bash
         run: |
-          bunx tauri android build --apk --target aarch64 --split-per-abi
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if bunx tauri android build --apk --target aarch64 --split-per-abi; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Android ARM64 release APK build failed after 3 attempts"
+              exit 1
+            fi
+            delay_seconds=$((60 * (2 ** (attempt - 1))))
+            echo "Android ARM64 release APK build failed; retrying in ${delay_seconds}s ($attempt/3)"
+            sleep "$delay_seconds"
+          done
 
       - name: Cryptographically Sign APK
         uses: r0adkll/sign-android-release@v1
@@ -539,63 +670,79 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download APK from release
+      - name: Download Universal and ARM64 APKs from release
         run: |
-          gh release download "$TAG" -p "gemacast-mobile-universal.apk" --dir .
+          gh release download "$TAG" \
+            -p "gemacast-mobile-universal.apk" \
+            -p "gemacast-mobile.apk" \
+            --dir .
           echo "APK_PATH=$(pwd)/gemacast-mobile-universal.apk" >> $GITHUB_ENV
+          echo "ARM64_APK_PATH=$(pwd)/gemacast-mobile.apk" >> $GITHUB_ENV
 
-      - name: Verify APK metadata and first-release permissions
+      - name: Verify APK metadata, signatures, and first-release permissions
         run: |
-          # Setup Android SDK for aapt2
           sudo apt-get update && sudo apt-get install -y android-sdk-build-tools
 
           AAPT2=$(find /usr -name "aapt2" 2>/dev/null | sort -V | tail -1 || true)
-          if [ -z "$AAPT2" ]; then
-            echo "::error::aapt2 is required for release metadata verification"
+          APKSIGNER=$(find /usr "$ANDROID_HOME" -name "apksigner" -type f 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$AAPT2" ] || [ -z "$APKSIGNER" ]; then
+            echo "::error::aapt2 and apksigner are required for release APK verification"
             exit 1
           fi
 
-          BADGING=$("$AAPT2" dump badging "$APK_PATH")
-          PKG=$(echo "$BADGING" | grep "^package:" | head -1)
-          echo "$PKG"
+          for APK in "$APK_PATH" "$ARM64_APK_PATH"; do
+            if [ ! -s "$APK" ]; then
+              echo "::error::Required signed APK is missing or empty: $APK"
+              exit 1
+            fi
+            BADGING=$("$AAPT2" dump badging "$APK")
+            PKG=$(echo "$BADGING" | grep "^package:" | head -1)
+            echo "$APK: $PKG"
 
-          if ! echo "$PKG" | grep -q "name='com.apir.gemacast'"; then
-            echo "FAIL: Unexpected package name: $PKG"
-            exit 1
-          fi
-          if ! echo "$PKG" | grep -q "versionCode='10000'"; then
-            echo "FAIL: Expected Android versionCode 10000 (1.0.0): $PKG"
-            exit 1
-          fi
-          if ! echo "$PKG" | grep -q "versionName='1.0.0'"; then
-            echo "FAIL: Expected Android versionName 1.0.0: $PKG"
-            exit 1
-          fi
+            if ! echo "$PKG" | grep -q "name='com.apir.gemacast'"; then
+              echo "::error::Unexpected package name in $APK: $PKG"
+              exit 1
+            fi
+            if ! echo "$PKG" | grep -q "versionCode='10000'"; then
+              echo "::error::Expected Android versionCode 10000 (1.0.0) in $APK: $PKG"
+              exit 1
+            fi
+            if ! echo "$PKG" | grep -q "versionName='1.0.0'"; then
+              echo "::error::Expected Android versionName 1.0.0 in $APK: $PKG"
+              exit 1
+            fi
 
-          PERMISSIONS=$("$AAPT2" dump permissions "$APK_PATH")
-          if echo "$PERMISSIONS" | grep -E "RECORD_AUDIO|FOREGROUND_SERVICE_MICROPHONE"; then
-            echo "FAIL: Microphone permission leaked into first-release APK"
-            exit 1
-          fi
-          echo "PASS: Package and Android version are 1.0.0 (code 10000)"
-          echo "PASS: No Android microphone permissions in first-release APK"
+            PERMISSIONS=$("$AAPT2" dump permissions "$APK")
+            if echo "$PERMISSIONS" | grep -E "RECORD_AUDIO|FOREGROUND_SERVICE_MICROPHONE"; then
+              echo "::error::Microphone permission leaked into first-release APK: $APK"
+              exit 1
+            fi
+            "$APKSIGNER" verify --verbose --print-certs "$APK"
+            echo "PASS: $APK metadata, signing, and no-microphone-permission checks"
+          done
 
+      - name: Enable KVM for Android emulator (TCG fallback if unavailable)
+        run: bash .github/scripts/enable-kvm.sh
       - name: Install and launch APK on emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
+        # The preflight makes /dev/kvm accessible when present. The action's
+        # auto mode selects KVM; the preflight opts into TCG only when needed.
         with:
           api-level: 31
           arch: x86_64
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics
           disable-animations: true
-          script: bash .github/scripts/test-android-emulator.sh
+          script: bash "$GITHUB_WORKSPACE/.github/scripts/test-android-release-install.sh"
 
   # ── Installer tests gate ─────────────────────────────────────────────────
   installer-tests-gate:
     name: Windows and Android Installer Tests Passed
     needs:
+      - plan
       - test-msi
       - test-android-apk
-    if: always()
+    if: ${{ always() && needs.plan.outputs.publishing == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check results
@@ -710,7 +857,7 @@ jobs:
       - host
       - sign-release
       - generate-updater
-    if: ${{ always() && needs.host.result == 'success' && (needs.sign-release.result == 'skipped' || needs.sign-release.result == 'success') && (needs.generate-updater.result == 'skipped' || needs.generate-updater.result == 'success') }}
+    if: ${{ always() && needs.host.result == 'success' && needs.sign-release.result == 'success' && needs.generate-updater.result == 'success' }}
     runs-on: "ubuntu-24.04"
     environment: Production
     env:
@@ -722,10 +869,25 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
-      - name: Generate and Update Release Notes
+      - name: Verify all release gates passed and publish the Draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash .github/scripts/generate-release-notes.sh
+          TAG: ${{ needs.plan.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "::error::Refusing to publish $TAG because it is not still a Draft."
+            exit 1
+          fi
+          bash .github/scripts/generate-release-notes.sh
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "false" ]]; then
+            echo "::error::Final announce step did not publish $TAG."
+            exit 1
+          fi
+          echo "PASS: $TAG is public only after installer tests, GPG signing and updater generation succeeded."
 
   # ═══════════════════════════════════════════════════════════════════════════
   # Rollback: Runs on failure after release was created
@@ -734,6 +896,8 @@ jobs:
     name: "⚠️ Rollback Failed Release"
     needs:
       - plan
+      - build-local-artifacts
+      - build-global-artifacts
       - host
       - build-msi
       - build-android
@@ -741,18 +905,30 @@ jobs:
       - test-android-apk
       - installer-tests-gate
       - sign-release
+      - generate-updater
+      - announce
     if: >-
-      always() && needs.host.result == 'success' &&
-      (needs.build-msi.result == 'failure' ||
-       needs.build-android.result == 'failure' ||
-       needs.test-msi.result == 'failure' ||
-       needs.test-android-apk.result == 'failure' ||
-       needs.installer-tests-gate.result == 'failure' ||
-       needs.sign-release.result == 'failure')
+      always() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.publishing == 'true' &&
+      needs.host.outputs.draft_created == 'true' &&
+      (
+        needs.host.result == 'failure' || needs.host.result == 'cancelled' ||
+        needs.build-local-artifacts.result == 'failure' || needs.build-local-artifacts.result == 'cancelled' ||
+        needs.build-global-artifacts.result == 'failure' || needs.build-global-artifacts.result == 'cancelled' ||
+        needs.build-msi.result == 'failure' || needs.build-msi.result == 'cancelled' ||
+        needs.build-android.result == 'failure' || needs.build-android.result == 'cancelled' ||
+        needs.test-msi.result == 'failure' || needs.test-msi.result == 'cancelled' ||
+        needs.test-android-apk.result == 'failure' || needs.test-android-apk.result == 'cancelled' ||
+        needs.installer-tests-gate.result == 'failure' || needs.installer-tests-gate.result == 'cancelled' ||
+        needs.sign-release.result == 'failure' || needs.sign-release.result == 'cancelled' ||
+        needs.generate-updater.result == 'failure' || needs.generate-updater.result == 'cancelled' ||
+        needs.announce.result == 'failure' || needs.announce.result == 'cancelled'
+      )
     runs-on: ubuntu-24.04
     environment: Production
     env:
-      TAG: ${{ needs.plan.outputs.tag }}
+      TAG: ${{ needs.plan.outputs.tag || inputs.tag || github.ref_name }}
       REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
@@ -763,4 +939,5 @@ jobs:
       - name: Rollback release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_CREATED: ${{ needs.plan.outputs.tag_created }}
         run: bash .github/scripts/rollback-release.sh

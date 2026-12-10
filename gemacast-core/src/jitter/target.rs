@@ -156,7 +156,7 @@ pub(super) struct TargetBreakdown {
     pub histogram_base: f32,
     /// **Reported, not authoritative.** `inter_burst_gap + 2` — what the removed
     /// burst term *would* have demanded. Kept in the log so the next capture can
-    /// confirm it stays dead, and so the divergence from `gap_floor` (one ADB
+    /// confirm it stays dead, and so the divergence from `gap_floor` (one historical low-jitter trace
     /// capture: 5783.5 vs a `max_gap` of 24) stays visible instead of silently
     /// returning.
     pub burst_floor: f32,
@@ -310,12 +310,7 @@ impl TargetController {
     /// observability line can never drift from the behaviour it reports.
     ///
     /// Callers that only want the number take `.raw`.
-    pub fn target_breakdown(
-        &self,
-        config: &JitterConfig,
-        stats: &JitterStats,
-        tcp_cap_override: Option<f32>,
-    ) -> TargetBreakdown {
+    pub fn target_breakdown(&self, config: &JitterConfig, stats: &JitterStats) -> TargetBreakdown {
         // Static mode: lock buffer to exact user-specified depth, bypass all adaptive math.
         // min_depth is intentionally not applied — the user's explicit target is authoritative.
         if let Some(static_ms) = config.static_target_ms {
@@ -374,7 +369,7 @@ impl TargetController {
         // only **boolean-gated** term in the chain: it could not rise or fall, only
         // step, by whatever the un-aged EWMA happened to hold. Measured in the
         // field directly:
-        //   - ADB (a *cable*): `inter_burst_gap` averaged 1485 frames, peaked at
+        //   - historical low-jitter trace (a *cable*): `inter_burst_gap` averaged 1485 frames, peaked at
         //     5783.5 (57.8s), while the honest `max_gap` on the same log averaged
         //     7.8 and peaked at 24. It won 168 of 472 depth decisions there.
         //   - 2.4GHz: `gap_floor` sat stable at ~39 while `burst_floor` swung
@@ -401,7 +396,7 @@ impl TargetController {
         } else {
             TargetTerm::GapFloor
         };
-        let cap = tcp_cap_override.unwrap_or(Self::comfort_cap_frames(config));
+        let cap = Self::comfort_cap_frames(config);
         let safe_cap = cap.max(min_depth);
         let raw = target.ceil().clamp(min_depth, safe_cap) as u32;
         TargetBreakdown {
@@ -442,10 +437,10 @@ impl TargetController {
         /// micro-oscillation would otherwise fire a splice per swing. The field
         /// shows the widening never reached that link: **2.4GHz runs a 32-frame
         /// target**, where `MIN_BAND` does not bind at all and the band is
-        /// `target/4 = 8` frames either way. It bound on 100% of ADB windows and
+        /// `target/4 = 8` frames either way. It bound on 100% of historical low-jitter trace windows and
         /// 60% of 5GHz ones — the two links where the cost is pure latency.
         ///
-        /// On ADB the cost was the whole complaint. Target measured 5.3 frames,
+        /// On historical low-jitter trace the cost was the whole complaint. Target measured 5.3 frames,
         /// so `low = 3` and `high = max(5, 3+4) = 7`; measured `avg_filtered` was
         /// **7.4** against an `avg_high_limit` of **7.4**. The filtered level was
         /// parked exactly on its own trigger — arming in 45% of windows, draining
@@ -911,7 +906,7 @@ mod tests {
                 "precondition: the gap window must already cover the starved depth",
             );
 
-            let unaided = control.target_breakdown(&config, &stats, None);
+            let unaided = control.target_breakdown(&config, &stats);
             assert!(
                 unaided.raw > control.effective_target,
                 "the gap term alone must already lift the target above the starved depth ({} vs {})",
@@ -979,7 +974,7 @@ mod tests {
                 "precondition: the bare comparison holds here — only `gap > 1.0` saves it",
             );
             assert!(
-                control.target_breakdown(&config, &stats, None).gap_floor < 1e-6,
+                control.target_breakdown(&config, &stats).gap_floor < 1e-6,
                 "precondition: at or below 1.0 frames the gap term is not live",
             );
             control.apply_starvation_floor(&config, &stats);
@@ -1059,14 +1054,14 @@ mod tests {
         let config = cfg();
         let mut stats = JitterStats::new();
         let control = TargetController::new();
-        let baseline = control.target_breakdown(&config, &stats, None).raw;
+        let baseline = control.target_breakdown(&config, &stats).raw;
 
         // One 200ms DTIM-shaped gap.
         let t0 = Instant::now();
         stats.observe(1, t0);
         stats.observe(2, t0 + Duration::from_millis(210));
 
-        let raised = control.target_breakdown(&config, &stats, None).raw;
+        let raised = control.target_breakdown(&config, &stats).raw;
         assert!(
             raised >= 21 && raised > baseline,
             "a 200ms delivery gap must lift the target to at least 21 frames (was {baseline}, got {raised})",
@@ -1075,8 +1070,8 @@ mod tests {
 
     /// `inter_burst_gap` was once the fourth term of the `.max()` chain and the
     /// only boolean-gated one, so it could not rise or fall — only step. The field
-    /// measured it at 5783.5 frames (57.8s) on a USB cable while `max_gap` on the
-    /// same capture peaked at 24, and it won 168 of 472 ADB depth decisions. These
+    /// measured it at 5783.5 frames (57.8s) on a historical low-jitter trace while `max_gap` on the
+    /// same capture peaked at 24, and it won 168 of 472 historical low-jitter trace depth decisions. These
     /// tests fix the division of labour it was removed for: burst detection may
     /// buy *headroom* on a gap the link actually delivered, and may not invent
     /// depth on its own.
@@ -1091,7 +1086,7 @@ mod tests {
     mod burst_detection_must_not_own_the_depth {
         use super::*;
 
-        /// The ADB pathology, reduced: burst active, an absurd inter-burst gap, and
+        /// The historical low-jitter trace pathology, reduced: burst active, an absurd inter-burst gap, and
         /// a link that delivered everything on time. The 4-frame histogram seed
         /// (`reset_histogram_to_seed`) is the honest cold-start depth and is what
         /// must win — not a 57.8s phantom.
@@ -1100,10 +1095,10 @@ mod tests {
             let config = cfg();
             let control = TargetController::new();
             let mut stats = JitterStats::new();
-            // The measured ADB peak, verbatim.
+            // The measured historical low-jitter trace peak, verbatim.
             stats.force_burst_state(true, 5783.5);
 
-            let b = control.target_breakdown(&config, &stats, None);
+            let b = control.target_breakdown(&config, &stats);
             assert!(
                 b.burst_floor > 5000.0,
                 "the term must still be computed for the log, got {:.1}",
@@ -1127,7 +1122,7 @@ mod tests {
 
         /// The general form: whatever the burst term holds, the depth must be
         /// exactly what the *honest* terms justify. Sweeps the delivered gap across
-        /// the range the field logs produced (ADB 7.8 avg / 24 peak, 2.4GHz 25.6 avg
+        /// the range the field logs produced (historical low-jitter trace 7.8 avg / 24 peak, 2.4GHz 25.6 avg
         /// / 39 peak) against a burst term an order of magnitude above each.
         #[test]
         fn burst_detection_should_not_raise_the_target_above_the_measured_gap() {
@@ -1141,7 +1136,7 @@ mod tests {
                 }
                 stats.force_burst_state(true, gap.max(1.0) * 10.0 + 300.0);
 
-                let b = control.target_breakdown(&config, &stats, None);
+                let b = control.target_breakdown(&config, &stats);
                 // What the honest signals justify, with `burst_floor` excluded by
                 // construction: the config floor, the histogram, or the burst-aware
                 // gap floor — whichever is largest.
@@ -1169,14 +1164,14 @@ mod tests {
             let mut quiet = JitterStats::new();
             quiet.record_gap(gap, Instant::now());
             assert!(!quiet.burst_detected());
-            let without = control.target_breakdown(&config, &quiet, None);
+            let without = control.target_breakdown(&config, &quiet);
 
             let mut bursty = JitterStats::new();
             bursty.record_gap(gap, Instant::now());
             // A burst term *below* the gap floor, so the only thing under test is
             // the headroom multiplier and not the removed term leaking back in.
             bursty.force_burst_state(true, 1.0);
-            let with = control.target_breakdown(&config, &bursty, None);
+            let with = control.target_breakdown(&config, &bursty);
 
             assert!(
                 with.gap_floor > without.gap_floor,
@@ -1225,7 +1220,7 @@ mod tests {
                 stats.burst_detected(),
                 "fixture must trip the real detector",
             );
-            let b = control.target_breakdown(&config, &stats, None);
+            let b = control.target_breakdown(&config, &stats);
             let honest = b.min_depth.max(b.histogram_base).max(b.gap_floor);
             assert!(
                 (b.pre_clamp - honest).abs() < 1e-3,
@@ -1262,7 +1257,7 @@ mod tests {
         let mut stats = JitterStats::new();
         let control = TargetController::new();
         let min_depth = TargetController::min_depth_frames(&config);
-        let baseline = control.target_breakdown(&config, &stats, None).raw;
+        let baseline = control.target_breakdown(&config, &stats).raw;
         assert!(
             baseline <= min_depth + 2,
             "a virgin stats object must sit near the floor (min_depth={min_depth}), got {baseline}",
@@ -1270,7 +1265,7 @@ mod tests {
 
         // A 500ms gap, recorded with nothing else touched.
         stats.record_gap(50.0, Instant::now());
-        let raised = control.target_breakdown(&config, &stats, None).raw;
+        let raised = control.target_breakdown(&config, &stats).raw;
         assert!(
             raised >= 51,
             "the delivery-gap window alone must cover a 500ms gap (≥51 frames), got {raised}",
@@ -1298,7 +1293,7 @@ mod tests {
         // seed's claim, not the floor's, and the log must say so — otherwise a
         // cold start reads identically to an observed 4-frame demand.
         let stats = JitterStats::new();
-        let b = control.target_breakdown(&config, &stats, None);
+        let b = control.target_breakdown(&config, &stats);
         assert_eq!(
             b.winning,
             TargetTerm::Histogram,
@@ -1316,7 +1311,7 @@ mod tests {
             min_depth_ms: 40, // == the 4-frame histogram seed
             ..cfg()
         };
-        let b = control.target_breakdown(&tied, &JitterStats::new(), None);
+        let b = control.target_breakdown(&tied, &JitterStats::new());
         assert_eq!(b.min_depth, b.histogram_base, "precondition: a real tie");
         assert_eq!(
             b.winning,
@@ -1327,7 +1322,7 @@ mod tests {
         // An isolated delivery gap: only `gap_floor` can see it.
         let mut stats = JitterStats::new();
         stats.record_gap(50.0, Instant::now());
-        let b = control.target_breakdown(&config, &stats, None);
+        let b = control.target_breakdown(&config, &stats);
         assert_eq!(b.winning, TargetTerm::GapFloor);
         assert!(
             (b.pre_clamp - b.gap_floor).abs() < 1e-6,
@@ -1343,7 +1338,7 @@ mod tests {
             if gap > 0.0 {
                 stats.record_gap(gap, Instant::now());
             }
-            let b = control.target_breakdown(&config, &stats, None);
+            let b = control.target_breakdown(&config, &stats);
             let reported = match b.winning {
                 TargetTerm::MinDepth => b.min_depth,
                 TargetTerm::Histogram => b.histogram_base,
@@ -1372,7 +1367,7 @@ mod tests {
 
         let mut stats = JitterStats::new();
         stats.record_gap(cap * 3.0, Instant::now());
-        let b = control.target_breakdown(&config, &stats, None);
+        let b = control.target_breakdown(&config, &stats);
         assert_eq!(b.raw, cap as u32, "raw is clamped to the comfort cap");
         assert!(
             b.pre_clamp > cap,
@@ -1420,7 +1415,7 @@ mod tests {
                 t += Duration::from_millis(1);
                 seq += 1;
                 stats.observe(seq, t);
-                let target = control.target_breakdown(&config, &stats, None).raw;
+                let target = control.target_breakdown(&config, &stats).raw;
                 let bound = (min_depth as f32)
                     .max(stats.max_gap_frames() * 1.25 + quantum as f32 + 1.0)
                     .ceil() as u32;
@@ -1439,7 +1434,7 @@ mod tests {
             seq += 1;
             stats.observe(seq, t);
         }
-        let settled = control.target_breakdown(&config, &stats, None).raw;
+        let settled = control.target_breakdown(&config, &stats).raw;
         assert!(
             settled <= min_depth + quantum,
             "after 22s of a clean link the target must be back at the floor \
@@ -1452,7 +1447,7 @@ mod tests {
     /// NetEQ's `window_20ms` (`delay_manager.cc:417-426`) is 20ms; we ran 40ms
     /// for three rounds on the theory that it absorbed 2.4GHz micro-oscillation.
     /// It never reached that link — 2.4GHz measured a 32-frame target, far above
-    /// where the constant binds — and on ADB it raised the drain trigger to 7
+    /// where the constant binds — and on historical low-jitter trace it raised the drain trigger to 7
     /// frames against a measured target of 5.3, which is the ~100ms the buffer
     /// parked at.
     mod the_drain_dead_band_governs_only_small_targets {
@@ -1460,7 +1455,7 @@ mod tests {
 
         #[test]
         fn the_drain_dead_band_should_be_twenty_milliseconds_at_a_small_target() {
-            // ADB's measured target. `low = 3`; the band must be 20ms, not 40ms,
+            // historical low-jitter trace's measured target. `low = 3`; the band must be 20ms, not 40ms,
             // so `high` lands on the target instead of 2 frames above it.
             let Band { low, high } = TargetController::buffer_limits(5);
             assert_eq!((low, high), (3, 5), "40ms would have given (3, 7)");
@@ -1492,7 +1487,7 @@ mod tests {
             );
         }
 
-        /// The ADB complaint in one assertion. `high` is the level the filtered
+        /// The historical low-jitter trace complaint in one assertion. `high` is the level the filtered
         /// buffer drains *down to*, so a `high` above `target` is latency the
         /// controller asked for and the drain then refuses to give back. The field
         /// measured `avg_filtered` 7.4 against `avg_high_limit` 7.4 — the buffer

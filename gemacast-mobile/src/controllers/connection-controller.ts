@@ -11,6 +11,8 @@ import { ok, err } from '../core/types';
 const store = useAppStore;
 const toast = useToastStore;
 
+const AUTO_RECONNECT_DISCOVERY_SETTLE_MS = 1800;
+
 const TERMINAL_CONNECT_ERROR_CODES = [
   'pairing_cancelled',
   'pairing_rejected',
@@ -64,8 +66,152 @@ async function connectWithRetry(
 
 export class ConnectionController {
   private disconnecting = false;
+  private autoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private autoReconnectInProgress = false;
+  private autoReconnectGeneration = 0;
+  private autoReconnectNextAttemptAt = 0;
 
-  async connect(streamer: DiscoveredStreamer): Promise<Result<true, GemaCastError>> {
+  private cancelScheduledAutoReconnect(): void {
+    this.autoReconnectGeneration += 1;
+    if (this.autoReconnectTimer !== null) clearTimeout(this.autoReconnectTimer);
+    this.autoReconnectTimer = null;
+    this.autoReconnectNextAttemptAt = 0;
+  }
+
+  /**
+   * Batch initial presence announcements, then choose among already-paired
+   * PCs using measured HTTPS probe RTT. Unknown PCs are never auto-paired.
+   */
+  scheduleAutoReconnect(delayMs = AUTO_RECONNECT_DISCOVERY_SETTLE_MS): void {
+    const state = store.getState();
+    if (
+      !state.settings.autoReconnect ||
+      state.isSuspended ||
+      (state.status !== Status.Listening && state.status !== Status.Idle)
+    ) {
+      return;
+    }
+
+    if (this.autoReconnectInProgress) return;
+    if (Date.now() < this.autoReconnectNextAttemptAt) return;
+    if (this.autoReconnectTimer !== null) return;
+
+    this.autoReconnectTimer = setTimeout(
+      () => {
+        this.autoReconnectTimer = null;
+        void this.reconnectToBestPairedStreamer();
+      },
+      Math.max(0, delayMs),
+    );
+  }
+
+  async reconnectToBestPairedStreamer(): Promise<void> {
+    if (this.autoReconnectInProgress) return;
+    const initial = store.getState();
+    if (
+      !initial.settings.autoReconnect ||
+      initial.isSuspended ||
+      (initial.status !== Status.Listening && initial.status !== Status.Idle)
+    ) {
+      return;
+    }
+
+    this.autoReconnectInProgress = true;
+    const generation = this.autoReconnectGeneration;
+    const previousId = initial.lastConnectedStreamer?.deviceId ?? null;
+    let foundCandidates = false;
+    try {
+      // Restrict automatic selection to identities that the phone has already
+      // paired. First-time pairing must continue to require explicit approval.
+      const pairedIds = await tauriBridge.getPairedPcIds().catch(() => []);
+      const state = store.getState();
+      if (
+        generation !== this.autoReconnectGeneration ||
+        !state.settings.autoReconnect ||
+        state.isSuspended ||
+        (state.status !== Status.Listening && state.status !== Status.Idle)
+      ) {
+        return;
+      }
+
+      const paired = new Set(pairedIds);
+      const candidates = state.discoveredStreamers.filter(
+        (streamer) => !streamer.isOffline && paired.has(streamer.deviceId),
+      );
+      foundCandidates = candidates.length > 0;
+      if (!foundCandidates) return;
+
+      // Probe candidates concurrently. The subsequent connect still enforces
+      // the persisted PC certificate pin before a session can be established.
+      const measured = await Promise.all(
+        candidates.map(async (streamer) => {
+          const ip = streamer.addr.split(':')[0];
+          const startedAt = performance.now();
+          try {
+            const presence = await tauriBridge.probeStreamer({
+              ip,
+              deviceId: state.deviceInfo.deviceId,
+            });
+            const rttMs = Math.max(0, performance.now() - startedAt);
+            if (
+              presence.deviceId !== streamer.deviceId ||
+              presence.isOffline ||
+              presence.deviceRegistered === false
+            ) {
+              return null;
+            }
+            return {
+              streamer: {
+                ...streamer,
+                deviceName: presence.streamerName || streamer.deviceName,
+              },
+              rttMs,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+
+      const validCandidates = measured.filter((candidate) => candidate !== null);
+      const ranked = validCandidates.sort((a, b) => {
+        const latencyDifference = a.rttMs - b.rttMs;
+        if (latencyDifference !== 0) return latencyDifference;
+        if (previousId && a.streamer.deviceId === previousId) return -1;
+        if (previousId && b.streamer.deviceId === previousId) return 1;
+        return a.streamer.deviceId.localeCompare(b.streamer.deviceId);
+      });
+
+      // A candidate can disappear between probe and connect. Try the next
+      // measured server silently instead of surfacing a transient error popup.
+      for (const candidate of ranked) {
+        const current = store.getState();
+        if (
+          generation !== this.autoReconnectGeneration ||
+          !current.settings.autoReconnect ||
+          current.isSuspended ||
+          (current.status !== Status.Listening && current.status !== Status.Idle)
+        ) {
+          return;
+        }
+        const result = await this.connect(candidate.streamer, { silent: true });
+        if (result.ok) return;
+      }
+    } finally {
+      this.autoReconnectInProgress = false;
+      const shouldBackoff =
+        foundCandidates &&
+        generation === this.autoReconnectGeneration &&
+        store.getState().status !== Status.Connected;
+      if (shouldBackoff) this.autoReconnectNextAttemptAt = Date.now() + 3000;
+    }
+  }
+
+  async connect(
+    streamer: DiscoveredStreamer,
+    options: { silent?: boolean } = {},
+  ): Promise<Result<true, GemaCastError>> {
+    if (!options.silent) this.cancelScheduledAutoReconnect();
     store.getState().patch({
       isLoading: true,
       status: Status.Connecting,
@@ -132,8 +278,8 @@ export class ConnectionController {
       const error = pairingWarning ? GemaCastError.from(e) : GemaCastError.failedToStartPlayback(e);
       if (pairingWarning) {
         store.getState().dismissError();
-        toast.getState().show('warning', pairingWarning);
-      } else {
+        if (!options.silent) toast.getState().show('warning', pairingWarning);
+      } else if (!options.silent) {
         store.getState().displayError(error);
       }
       store.getState().patch({
@@ -149,6 +295,7 @@ export class ConnectionController {
   }
 
   async disconnect(forgetStreamer = true): Promise<Result<true, GemaCastError>> {
+    if (forgetStreamer) this.cancelScheduledAutoReconnect();
     const state = store.getState();
 
     if (state.status === Status.Listening || state.status === Status.Idle || this.disconnecting) {
@@ -243,6 +390,7 @@ export class ConnectionController {
   }
 
   forceDisconnect(forgetStreamer = true) {
+    if (forgetStreamer) this.cancelScheduledAutoReconnect();
     const state = store.getState();
     if (
       state.status === Status.Listening ||
@@ -271,18 +419,22 @@ export class ConnectionController {
     if (state.status !== Status.Listening && state.status !== Status.Idle) return;
 
     const streamer = loadLastStreamer();
-    if (!streamer) return;
 
     const wifiAvailable = await tauriBridge.getConnectionStatus().catch(() => state.wifiAvailable);
     if (!wifiAvailable) return;
 
-    store.getState().patch({
-      lastConnectedStreamer: streamer,
-      isSuspended: false,
-    });
+    if (streamer) {
+      store.getState().patch({
+        lastConnectedStreamer: streamer,
+        isSuspended: false,
+      });
+    }
 
-    const onList = state.discoveredStreamers.find((s) => s.deviceId === streamer.deviceId);
-    if (onList) await this.connect(onList);
+    // If there is no cached last-PC record, the already-paired identity list is
+    // still authoritative. Discover and probe those PCs; never auto-pair unknown IDs.
+    if (state.discoveredStreamers.some((candidate) => !candidate.isOffline)) {
+      await this.reconnectToBestPairedStreamer();
+    }
   }
 
   async linkLost() {
@@ -300,10 +452,17 @@ export class ConnectionController {
     store.getState().patch({
       connectedStreamer: null,
       lastConnectedStreamer: streamer,
+      // Drop the cached address. A fresh Presence event for this stable device ID
+      // must supply the current DHCP address before reconnecting.
+      discoveredStreamers: streamer
+        ? state.discoveredStreamers.filter((candidate) => candidate.deviceId !== streamer.deviceId)
+        : state.discoveredStreamers,
       status: Status.Listening,
       connectionHealth: 'lost',
       reconnectAttempts: 0,
-      isSuspended: true,
+      // Link loss is not an intentional user suspension. Keep auto-discovery
+      // eligible so a PC that reappears at a new DHCP address can reconnect.
+      isSuspended: false,
     });
     store.getState().resetMetrics();
 
@@ -322,11 +481,26 @@ export class ConnectionController {
     const state = store.getState();
     if (state.status === Status.Connected || state.status === Status.Connecting) return;
 
-    const streamer = state.lastConnectedStreamer;
-    if (!streamer) return;
+    const lastStreamer = state.lastConnectedStreamer;
+    if (!lastStreamer || !state.settings.autoReconnect || state.isSuspended) return;
+
+    // Never reconnect with the persisted IP: DHCP may have changed it while
+    // the link was down. linkLost removes the old entry, so this match can only
+    // be a fresh Presence/mDNS discovery carrying the current address.
+    const discoveredStreamer = state.discoveredStreamers.find(
+      (candidate) => candidate.deviceId === lastStreamer.deviceId && !candidate.isOffline,
+    );
+    if (!discoveredStreamer) {
+      // Keep listening. The next discovery event will trigger the normal
+      // auto-reconnect path using the newly advertised address.
+      store.getState().patch({ status: Status.Listening, isSuspended: false });
+      console.info('Link recovered; waiting for fresh PC discovery before reconnecting');
+      return;
+    }
 
     console.info(`Link recovered (PC still had us registered: ${deviceRegistered})`);
-    await this.connect(streamer);
+    this.autoReconnectNextAttemptAt = 0;
+    this.scheduleAutoReconnect(0);
   }
 
   linkRecoveryGaveUp() {

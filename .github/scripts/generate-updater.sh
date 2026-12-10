@@ -38,8 +38,14 @@ for platform in "${!FILES[@]}"; do
   sig="${SIGS[$platform]}"
 
   if ! gh release download "$TAG" --pattern "$file" --dir dl --repo "$REPO" 2>/dev/null; then
-    echo "WARNING: could not download $file — omitting platform '$platform'" >&2
-    MISSING+=("$platform")
+    echo "::error::Required release artifact is missing: $file (platform '$platform')" >&2
+    MISSING+=("$platform:$file")
+    continue
+  fi
+
+  if ! gh release download "$TAG" --pattern "$sig" --dir dl --repo "$REPO" 2>/dev/null || [[ ! -s "dl/$sig" ]]; then
+    echo "::error::Required detached GPG signature is missing: $sig (platform '$platform')" >&2
+    MISSING+=("$platform:$sig")
     continue
   fi
 
@@ -64,8 +70,9 @@ if [[ "$(jq -r 'length' <<<"$PLATFORMS_JSON")" -eq 0 ]]; then
 fi
 
 if [[ ${#MISSING[@]} -gt 0 ]]; then
-  echo "NOTE: ${#MISSING[@]} platform(s) omitted from updater.json: ${MISSING[*]}" >&2
-  echo "Users on those platforms will not be offered this release." >&2
+  echo "::error::Required first-release assets/signatures missing: ${MISSING[*]}" >&2
+  echo "Refusing to publish a partial updater manifest for the Windows + Android first release." >&2
+  exit 1
 fi
 
 jq -n \

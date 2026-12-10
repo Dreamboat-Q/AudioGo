@@ -29,14 +29,12 @@ fn setup_env() -> (
     let encoder = Encoder::new(OPUS_SAMPLE_RATE, Channels::Stereo, Application::Audio).unwrap();
     let atomic = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let config_ref = Arc::new(std::sync::RwLock::new(test_config()));
-    let is_tcp_mode = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // Default to Unknown → default REORDER_TOLERANCE, matching legacy behaviour.
     let manager = JitterBufferManager::new(
         decoder,
         atomic,
         Arc::new(std::sync::atomic::AtomicU32::new(0)),
         config_ref,
-        is_tcp_mode,
         NetworkLink::Unknown,
     );
     let rb = HeapRb::<RawPacket>::new(1000);
@@ -287,13 +285,11 @@ fn setup_env_with(
     let encoder = Encoder::new(OPUS_SAMPLE_RATE, Channels::Stereo, Application::Audio).unwrap();
     let atomic = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let config_ref = Arc::new(std::sync::RwLock::new(config));
-    let is_tcp_mode = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let manager = JitterBufferManager::new(
         decoder,
         atomic,
         Arc::new(std::sync::atomic::AtomicU32::new(0)),
         config_ref,
-        is_tcp_mode,
         link,
     );
     let rb = HeapRb::<RawPacket>::new(4000);
@@ -507,7 +503,7 @@ mod startup_flush {
         let target = manager.control.effective_target;
         let unpause = ((target as f32 * manager.config.resume_threshold_pct) as u32)
             .max(manager.min_depth_frames());
-        let raw_target = manager.target_breakdown(None).raw;
+        let raw_target = manager.target_breakdown().raw;
         let resume_depth = TargetController::buffer_limits(target.max(raw_target))
             .high
             .max(unpause);
@@ -617,19 +613,17 @@ mod depth_control {
             static_target_ms: Some(100), // Lock to 100ms
         };
         let config_ref = Arc::new(std::sync::RwLock::new(static_config));
-        let is_tcp_mode = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut manager = JitterBufferManager::new(
             decoder,
             atomic,
             Arc::new(std::sync::atomic::AtomicU32::new(0)),
             config_ref,
-            is_tcp_mode,
             NetworkLink::Unknown,
         );
 
         // Static mode should lock target to ceil(100ms / MILLIS_PER_FRAME)
         let expected = 100 / MILLIS_PER_FRAME;
-        let target = manager.target_breakdown(None).raw;
+        let target = manager.target_breakdown().raw;
         assert_eq!(
             target, expected,
             "Static target should be exactly {} frames for 100ms",
@@ -639,7 +633,7 @@ mod depth_control {
         // Even with massive jitter, static target should not change
         manager.stats.ema_jitter = 50.0;
         manager.stats.record_gap(100.0, Instant::now());
-        let target_after_jitter = manager.target_breakdown(None).raw;
+        let target_after_jitter = manager.target_breakdown().raw;
         assert_eq!(
             target_after_jitter, expected,
             "Static target should ignore jitter"
@@ -661,13 +655,11 @@ mod depth_control {
             static_target_ms: Some(60), // Fixed 60ms = 6 frames
         };
         let config_ref = Arc::new(std::sync::RwLock::new(static_config));
-        let is_tcp_mode = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut manager = JitterBufferManager::new(
             decoder,
             atomic,
             Arc::new(std::sync::atomic::AtomicU32::new(0)),
             config_ref,
-            is_tcp_mode,
             NetworkLink::Unknown,
         );
 
@@ -998,11 +990,11 @@ mod under_delivery {
         );
 
         // The healthy floor actually observed in the field: 5GHz bottomed out at
-        // 0.90 of nominal across 257 windows, ADB likewise across 205. Neither may
+        // 0.90 of nominal across 257 windows, historical low-jitter trace likewise across 205. Neither may
         // trip the detector, or the signal is noise.
         assert!(
             !JitterBufferManager::is_under_delivering(90, expected),
-            "0.90 of nominal is the measured healthy floor on ADB and 5GHz",
+            "0.90 of nominal is the measured healthy floor on historical low-jitter trace and 5GHz",
         );
         // ...and the 2.4GHz collapse population, which tops out at 0.57, must.
         assert!(
@@ -1952,7 +1944,7 @@ mod rebuffer_resume {
         }
         manager.ingest_packets(&mut cons);
         let occupied_at_release = manager.buffer.occupied_count();
-        let raw_target = manager.target_breakdown(None).raw;
+        let raw_target = manager.target_breakdown().raw;
         let stale_high = TargetController::buffer_limits(TARGET).high;
         let Band {
             low: live_low,
@@ -2047,7 +2039,7 @@ mod rebuffer_resume {
         let occupied_at_release = manager.buffer.occupied_count();
         // The short outage leaves `raw_target` far below the ramped target — the
         // descent case. Read after ingest, since the burst is what records the gap.
-        let raw_target = manager.target_breakdown(None).raw;
+        let raw_target = manager.target_breakdown().raw;
         assert!(
             raw_target < TARGET,
             "precondition: raw_target ({raw_target}) must sit below the ramped \
@@ -2533,9 +2525,9 @@ mod drain {
 
     /// the fast (emergency-drain) acceleration tier keys on the IIR-filtered
     /// buffer level, not instantaneous occupancy. A single transient burst — the
-    /// characteristic delivery pattern of TCP/ADB — must NOT push the filtered level
+    /// characteristic delivery pattern of historical burst — must NOT push the filtered level
     /// past the fast threshold, so the low-quality (NCC 0.5) crossfade does not fire
-    /// on every burst (the cause of the constant electric/buzzy tone on ADB).
+    /// on every burst (the cause of the constant electric/buzzy tone on historical low-jitter trace).
     #[test]
     fn transient_burst_should_not_engage_fast_drain_tier() {
         let (mut manager, mut encoder, mut prod, mut cons) = setup_env();
@@ -2553,7 +2545,7 @@ mod drain {
         manager.fill_output(&mut output, 1.0);
         assert!(!manager.flow.is_prebuffering);
 
-        // Dump a large burst at once (TCP/ADB batching): instantaneous occupancy
+        // Dump a large burst at once (historical burst batching): instantaneous occupancy
         // jumps far past the fast threshold, but the IIR filter (α≈0.98-0.99) only
         // nudges the filtered level a little per callback.
         for seq in (MIN_DEPTH as u64 + 1..).take(40) {
@@ -2569,7 +2561,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         // The emergency (fast, no-cooldown, NCC-0.5) tier triggers at
         // `emergency_threshold(high_limit)` of the NetEQ decision band.
@@ -2647,7 +2639,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
         let fast_threshold = emergency_threshold(high_limit);
@@ -2684,8 +2676,8 @@ mod drain {
     /// it essentially always, and the field census measured the consequence —
     /// `declined_rms_mask` on 93-96% of 36 455 drain attempts across three links,
     /// 243 splices in 881 seconds. "Deferred until a quiet moment" was in practice
-    /// "never", so the buffer parked at 99ms against a 76ms target on ADB and
-    /// starvation went 0 → 14 episodes on a cable.
+    /// "never", so the buffer parked at 99ms against a 76ms target on historical low-jitter trace and
+    /// starvation went 0 → 14 episodes in the historical capture.
     ///
     /// The quiet moment never arrives on music. So the drain must fire here, and
     /// the correlation gate inside `accelerate` — not the content's loudness — is
@@ -2708,7 +2700,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
 
@@ -2816,10 +2808,10 @@ mod drain {
         );
     }
 
-    /// Three early field captures across ADB, 2.4GHz and 5GHz contain zero
+    /// Three early field captures across historical low-jitter trace, 2.4GHz and 5GHz contain zero
     /// accelerate/expand/drain lines, because the timescale layer logs at
     /// `trace!` and the mobile crate installs `LevelFilter::Info`. The buffer
-    /// was measurably parked above its high limit on ADB and the log could not
+    /// was measurably parked above its high limit on historical low-jitter trace and the log could not
     /// say whether the drain never armed, was rate-limited, or was refused by
     /// the masking gate — three different defects with three different fixes.
     ///
@@ -2848,7 +2840,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
 
@@ -2984,7 +2976,7 @@ mod drain {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
 
@@ -3039,7 +3031,7 @@ mod drain {
     /// Both prior forms failed the same way. `4 * high_limit` was ~2 seconds of
     /// audio and was removed for never firing; `high_limit + 15` replaced it and
     /// the field census says it did not fire either — 0.0% / 0.2% / 0.0% of windows
-    /// on ADB / 5GHz / 2.4GHz, against thresholds of 22.7 / 24.3 / 49.8 frames and
+    /// on historical low-jitter trace / 5GHz / 2.4GHz, against thresholds of 22.7 / 24.3 / 49.8 frames and
     /// filtered levels parked at 9.12 / 9.86 / 18.79.
     ///
     /// The direction is what this test pins: a flat margin is a *smaller* fraction
@@ -3075,7 +3067,7 @@ mod drain {
         }
     }
 
-    /// ADB's measured target is ~5 frames, so `high_limit` is ~5-7 and the old flat
+    /// historical low-jitter trace's measured target is ~5 frames, so `high_limit` is ~5-7 and the old flat
     /// 150ms margin put the emergency tier at 20-22 frames — 200-220ms of latency
     /// on a *cable*, which is the "buffer jumps to 250ms++" report. The tier has to
     /// be reachable before a quarter second on the links that have no excuse for
@@ -3732,12 +3724,12 @@ mod preemptive_growth {
     /// top of `occupied <= 1`. The field census measured the cost: **7 expands in
     /// 881 seconds** across all three links, because program material does not sit
     /// in that band. The underrun defence was therefore unavailable at exactly the
-    /// moments it exists for, and the buffer starved instead — ADB 0 → 14 episodes
-    /// on a cable.
+    /// moments it exists for, and the buffer starved instead — historical low-jitter trace 0 → 14 episodes
+    /// in the historical capture.
     ///
     /// Starvation runs `generate_plc`, which does not fade until
     /// `conceal_run > 3`, so the first three frames of every episode are raw
-    /// extrapolation; 50% of ADB's episodes were ≤30ms, entirely inside that band.
+    /// extrapolation; 50% of historical low-jitter trace's episodes were ≤30ms, entirely inside that band.
     /// The trade is not "a splice vs. nothing" — it is one NCC-0.9-gated pitch
     /// period against a whole frame of unfaded PLC.
     #[test]
@@ -3948,7 +3940,7 @@ mod timescale_cooldown {
 
     /// Shortening the interval as the band widens makes traversal time constant
     /// instead of proportional to the target. The three field-measured targets
-    /// are the cases that matter: ADB must come out bit-identical (that is what
+    /// are the cases that matter: historical low-jitter trace must come out bit-identical (that is what
     /// keeps a field regression attributable to the scaling rather than to a
     /// link), and the two links whose `declined_cooldown` the scaling exists to
     /// reduce must actually shorten.
@@ -3957,7 +3949,7 @@ mod timescale_cooldown {
         assert_eq!(
             timescale_interval(6),
             TIMESCALE_INTERVAL_BASE,
-            "ADB (target 6, band 1) must be bit-identical to the flat constant",
+            "historical low-jitter trace (target 6, band 1) must be bit-identical to the flat constant",
         );
         assert_eq!(
             timescale_interval(13),
@@ -3991,7 +3983,7 @@ mod timescale_cooldown {
     /// quality control, and this only decides how often it is consulted.
     ///
     /// Paired with the small-target end, which must *not* be floored down —
-    /// scaling that shortened ADB too would be a behavioural change on the one
+    /// scaling that shortened historical low-jitter trace too would be a behavioural change on the one
     /// link with four artifact-free rounds behind it.
     #[test]
     fn the_cooldown_must_not_fall_below_the_adb_floor_at_a_small_target() {
@@ -3999,7 +3991,7 @@ mod timescale_cooldown {
             assert_eq!(
                 timescale_interval(target),
                 TIMESCALE_INTERVAL_BASE,
-                "target {target} has a 1-frame band and must keep the ADB-calibrated \
+                "target {target} has a 1-frame band and must keep the low-jitter-trace-calibrated \
                      interval — nothing about a small buffer justifies splicing faster",
             );
         }
@@ -4342,7 +4334,7 @@ mod unplayed_frame_ledger {
 
         let target = manager
             .control
-            .target_breakdown(&manager.config, &manager.stats, None)
+            .target_breakdown(&manager.config, &manager.stats)
             .raw;
         let high_limit = TargetController::buffer_limits(target).high;
 
@@ -5051,7 +5043,7 @@ mod pitch_concealment {
 /// a virgin decoder's zeros — and left the gain schedule that was written for the
 /// output it replaced. That schedule reached exact digital silence at
 /// `conceal_run == 7` (60ms), and across 64 rebuffer holds on five links it muted
-/// **382 frames / 3820ms** to zero: 57.9% of every 2.4GHz hold, 77.5% of ADB's,
+/// **382 frames / 3820ms** to zero: 57.9% of every 2.4GHz hold, 77.5% of historical low-jitter trace's,
 /// with **39/64 holds running past frame 7**. That is the "dropout" the field
 /// reported. See [`super::super::consts::CONCEAL_FADE_FLOOR`].
 ///

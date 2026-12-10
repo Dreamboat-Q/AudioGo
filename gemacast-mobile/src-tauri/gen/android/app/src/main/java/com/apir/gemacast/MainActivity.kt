@@ -17,8 +17,6 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import android.widget.CheckBox
-import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.Keep
 import androidx.core.content.FileProvider
@@ -39,6 +37,8 @@ class MainActivity : TauriActivity() {
         private const val TRUSTED_PC_PREFERENCES = "gemacast_trusted_pcs_v1"
         private const val APP_STATE_PREFERENCES = "gemacast_app_state_v1"
         private const val BATTERY_PROMPT_SUPPRESSED_KEY = "battery_prompt_suppressed"
+        private const val DEBUG_PLAYBACK_SERVICE_ACTION = "com.apir.gemacast.DEBUG_PLAYBACK_SERVICE"
+        private const val DEBUG_PLAYBACK_ACTION_EXTRA = "audioGoPlaybackAction"
     }
     private var gemaCastService: GemaCastService? = null
     private var webViewSystemBars: WebViewSystemBars? = null
@@ -69,6 +69,7 @@ class MainActivity : TauriActivity() {
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
     private fun acquireMulticastLock() {
+        if (multicastLock?.isHeld == true) return
         try {
             val wifiManager =
                     applicationContext.getSystemService(Context.WIFI_SERVICE) as
@@ -443,6 +444,19 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    /**
+     * Private test entry point used only by debuggable builds. The Android emulator
+     * test launches the exported Activity (not the non-exported playback Service)
+     * and lets the app start its own Service under its own UID. R8 removes this
+     * branch from the signed release build because BuildConfig.DEBUG is false.
+     */
+    private fun handleDebugPlaybackServiceIntent(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) return
+        val action = intent.getStringExtra(DEBUG_PLAYBACK_ACTION_EXTRA) ?: return
+        if (action !in setOf("SYNC_PLAYING", "SYNC_PAUSED", "SYNC_STOPPED")) return
+        syncServiceState(action, isExclusive = false)
+    }
+
     @Keep
     fun syncServiceState(action: String, isExclusive: Boolean) {
         try {
@@ -455,6 +469,18 @@ class MainActivity : TauriActivity() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+    }
+
+    /**
+     * Reports whether native playback is active, independently of the WebView state.
+     * Rust uses this during Tauri ExitRequested so closing the Activity cannot tear
+     * down a live foreground playback service.
+     */
+    @Keep
+    fun isPlaybackServiceRunning(): String {
+        val running = GemaCastService.isRunning
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=exit-request-query running=$running")
+        return running.toString()
     }
 
     /**
@@ -538,22 +564,16 @@ class MainActivity : TauriActivity() {
             val appState = getSharedPreferences(APP_STATE_PREFERENCES, Context.MODE_PRIVATE)
             if (appState.getBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, false)) return
 
-            val dontShowAgain = CheckBox(this).apply { text = "Do not show this again" }
-
-            val inset = (24 * resources.displayMetrics.density).toInt()
-            val checkboxRow =
-                    FrameLayout(this).apply {
-                        setPadding(inset, inset / 2, inset, 0)
-                        addView(dontShowAgain)
-                    }
+            // This is an optional first-run prompt. Mark it as shown before displaying it
+            // so choosing "Not Now" never becomes a recurring interruption.
+            appState.edit().putBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, true).apply()
 
             AlertDialog.Builder(this)
-                    .setTitle("Battery Optimization")
+                    .setTitle("Background playback")
                     .setMessage(
-                            "To prevent audio from stuttering, Gemacast needs to be excluded from battery optimizations. Please disable battery optimization for Gemacast in the setting."
+                            "Android battery restrictions may limit background playback. You can optionally open system settings to exempt Gemacast. Choosing Not Now will not block playback or show this prompt again."
                     )
-                    .setView(checkboxRow)
-                    .setPositiveButton("Allow") { _, _ ->
+                    .setPositiveButton("Open settings") { _, _ ->
                         try {
                             val intent =
                                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
@@ -564,11 +584,6 @@ class MainActivity : TauriActivity() {
                         }
                     }
                     .setNegativeButton("Not Now", null)
-                    .setOnDismissListener {
-                        if (dontShowAgain.isChecked) {
-                            appState.edit().putBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, true).apply()
-                        }
-                    }
                     .show()
         } catch (e: Exception) {
             e.printStackTrace()
@@ -580,7 +595,10 @@ class MainActivity : TauriActivity() {
         super.onCreate(savedInstanceState)
         webViewSystemBars = WebViewSystemBars(findViewById(android.R.id.content)).also { it.install() }
 
-        promptBatteryOptimization()
+        handleDebugPlaybackServiceIntent(intent)
+        if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) {
+            promptBatteryOptimization()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -597,6 +615,12 @@ class MainActivity : TauriActivity() {
 
     override fun onPause() {
         releaseMulticastLock()
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "AudioGoLockTest",
+                "ACTIVITY phase=onPause held=${multicastLock?.isHeld == true} serviceHeld=${gemaCastService?.debugIsMulticastLockHeld() == true} bound=$serviceBound"
+            )
+        }
         super.onPause() // MUST be called to prevent SuperNotCalledException
     }
 
@@ -613,13 +637,22 @@ class MainActivity : TauriActivity() {
         super.onResume()
         webViewSystemBars?.refresh()
         acquireMulticastLock()
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "AudioGoLockTest",
+                "ACTIVITY phase=onResume held=${multicastLock?.isHeld == true}"
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        handleDebugPlaybackServiceIntent(intent)
     }
 
     override fun onDestroy() {
+        releaseMulticastLock()
         pcIdentityConfirmationState.cancelAll()
         pcIdentityConfirmationDialog?.dismiss()
         pcIdentityConfirmationDialog = null

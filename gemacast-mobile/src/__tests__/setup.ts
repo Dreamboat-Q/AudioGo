@@ -45,9 +45,11 @@ afterEach(() => {
 });
 
 export let invokeCalls: Array<{ cmd: string; args?: unknown }> = [];
-let currentHandlers: Record<string, unknown | (() => unknown)> = {};
+let currentHandlers: Record<string, unknown | ((args?: unknown) => unknown)> = {};
 
-export function setupInvokeMock(handlers: Record<string, unknown | (() => unknown)> = {}) {
+export function setupInvokeMock(
+  handlers: Record<string, unknown | ((args?: unknown) => unknown)> = {},
+) {
   invokeCalls = [];
   currentHandlers = handlers;
 }
@@ -56,7 +58,7 @@ mock.module('@tauri-apps/api/core', () => ({
   invoke: async (cmd: string, args?: unknown) => {
     invokeCalls.push({ cmd, args });
     const h = currentHandlers[cmd];
-    if (typeof h === 'function') return (h as () => unknown)();
+    if (typeof h === 'function') return (h as (args?: unknown) => unknown)(args);
     if (h !== undefined) return h;
     return undefined;
   },

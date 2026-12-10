@@ -5,6 +5,43 @@ use crate::control::messages::ControlMessage;
 use crate::domain::error::GemaCastError;
 use crate::domain::types::{DeviceId, TransportType};
 
+fn select_ipv4_address(
+    addresses: impl IntoIterator<Item = std::net::Ipv4Addr>,
+) -> Option<std::net::Ipv4Addr> {
+    let mut candidates: Vec<_> = addresses
+        .into_iter()
+        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+        .collect();
+    candidates.sort_by_key(|ip| !ip.is_private());
+    candidates.into_iter().next()
+}
+
+fn build_service_info(
+    device_id: &DeviceId,
+    device_name: String,
+    port: u16,
+) -> Result<ServiceInfo, mdns_sd::Error> {
+    let service_type = "_gemacast._tcp.local.";
+    let instance_name = device_id.0.clone();
+    let hostname = format!("{}.local.", instance_name);
+
+    let mut properties = HashMap::new();
+    properties.insert("device_id".to_string(), device_id.0.clone());
+    properties.insert("device_name".to_string(), device_name);
+
+    // An empty address set plus enable_addr_auto() lets mdns-sd publish and
+    // refresh the current host-interface addresses when DHCP changes them.
+    ServiceInfo::new(
+        service_type,
+        &instance_name,
+        &hostname,
+        "",
+        port,
+        Some(properties),
+    )
+    .map(|info| info.enable_addr_auto())
+}
+
 pub struct MdnsBroadcaster {
     _daemon: ServiceDaemon,
 }
@@ -15,33 +52,8 @@ impl MdnsBroadcaster {
             GemaCastError::Network(crate::domain::error::NetworkError::MdnsRegisterFailed(e))
         })?;
 
-        let service_type = "_gemacast._tcp.local.";
-        // The instance name is the device_id.
-        let instance_name = device_id.0.clone();
-
-        // Must be unique per device. We'll use device_id.local.
-        let hostname = format!("{}.local.", instance_name);
-
-        let mut properties = HashMap::new();
-        properties.insert("device_id".to_string(), device_id.0.clone());
-        properties.insert("device_name".to_string(), device_name);
-
-        // We use 0.0.0.0 so that mdns-sd binds to all local interfaces automatically.
-        let my_ip = "0.0.0.0";
-
-        let service_info = ServiceInfo::new(
-            service_type,
-            &instance_name,
-            &hostname,
-            my_ip,
-            port,
-            Some(properties),
-        )
-        .map_err(|_| {
-            // ServiceInfo::new only fails if the service type or instance name is invalid.
-            GemaCastError::Network(crate::domain::error::NetworkError::MdnsRegisterFailed(
-                mdns_sd::Error::Again,
-            )) // fallback map
+        let service_info = build_service_info(&device_id, device_name, port).map_err(|e| {
+            GemaCastError::Network(crate::domain::error::NetworkError::MdnsRegisterFailed(e))
         })?;
 
         daemon.register(service_info).map_err(|e| {
@@ -82,11 +94,13 @@ impl MdnsListener {
                         continue;
                     }
 
-                    let addrs = info.get_addresses();
-                    if let Some(ip) = addrs.iter().next()
-                        && let Ok(addr_ip) = ip.to_string().parse::<std::net::IpAddr>()
-                    {
-                        let addr = std::net::SocketAddr::new(addr_ip, info.get_port());
+                    // The downstream connection path uses IPv4 addresses. Ignore
+                    // loopback/unspecified addresses and prefer RFC1918 LAN addresses.
+                    if let Some(addr_ip) = select_ipv4_address(info.get_addresses_v4()) {
+                        let addr = std::net::SocketAddr::new(
+                            std::net::IpAddr::V4(addr_ip),
+                            info.get_port(),
+                        );
                         let msg = ControlMessage::Presence {
                             device_id: DeviceId(device_id_str),
                             streamer_name: device_name,
@@ -126,5 +140,46 @@ impl MdnsListener {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mdns_listener_prefers_private_ipv4_and_ignores_invalid_addresses() {
+        let selected = select_ipv4_address([
+            std::net::Ipv4Addr::LOCALHOST,
+            std::net::Ipv4Addr::UNSPECIFIED,
+            std::net::Ipv4Addr::new(8, 8, 8, 8),
+            std::net::Ipv4Addr::new(192, 168, 0, 86),
+        ]);
+
+        assert_eq!(selected, Some(std::net::Ipv4Addr::new(192, 168, 0, 86)));
+    }
+
+    #[test]
+    fn mdns_listener_ignores_loopback_and_unspecified_only() {
+        let selected = select_ipv4_address([
+            std::net::Ipv4Addr::LOCALHOST,
+            std::net::Ipv4Addr::UNSPECIFIED,
+        ]);
+
+        assert_eq!(selected, None);
+    }
+
+    #[test]
+    fn mdns_service_info_tracks_dynamic_interface_addresses() {
+        let info = build_service_info(
+            &DeviceId("pc-stable-id".to_string()),
+            "Desk PC".to_string(),
+            23555,
+        )
+        .expect("valid mDNS service info");
+
+        assert!(info.is_addr_auto());
+        assert!(info.get_addresses().is_empty());
+        assert_eq!(info.get_port(), 23555);
     }
 }

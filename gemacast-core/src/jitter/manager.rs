@@ -5,7 +5,7 @@ use super::consts::{
 use super::decoder::FrameDecoder;
 use super::flow::PlaybackFlow;
 use super::stats::JitterStats;
-use super::target::{Band, TargetBreakdown, TargetController, TargetTerm};
+use super::target::{Band, TargetBreakdown, TargetController};
 use super::timescale::TimeScaler;
 use super::types::RawPacket;
 use crate::audio::OPUS_FRAME_SAMPLES;
@@ -15,10 +15,10 @@ use ringbuf::{HeapCons, traits::*};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-/// Default stream reset timeout: 1000ms for clean links (5GHz, Ethernet, ADB).
+/// Default stream reset timeout: 1000ms for clean links (5GHz and Ethernet).
 const MAX_MISSING_DEFAULT: u32 = 1000 / MILLIS_PER_FRAME;
 /// Extended stream reset timeout for 2.4GHz: DTIM batching routinely produces
 /// 1000ms+ silence gaps that are NOT genuine disconnects.
@@ -26,7 +26,7 @@ const MAX_MISSING_2_4GHZ: u32 = 3000 / MILLIS_PER_FRAME;
 /// Extended stream reset timeout for unknown Wi-Fi links (may be 2.4GHz).
 const MAX_MISSING_UNKNOWN: u32 = 2000 / MILLIS_PER_FRAME;
 /// Default reorder tolerance: ~30ms window to wait for a reordered packet
-/// before skipping a hole. Used for clean links (5GHz / Ethernet / cable).
+/// before skipping a hole. Used for clean links (5GHz / Ethernet).
 const REORDER_TOLERANCE: u32 = 30 / MILLIS_PER_FRAME;
 /// Reorder tolerance for congested 2.4 GHz: ~60ms. The 2.4 GHz band reorders
 /// and micro-bursts far more than 5 GHz, so waiting one extra ~30ms window for
@@ -50,7 +50,7 @@ fn reorder_tolerance_for(link: NetworkLink, is_no_buffer: bool) -> u32 {
 
 /// Inter-splice interval at a *small* target, in callbacks. 6 callbacks ×
 /// 10ms/frame = 60ms, slightly above NetEQ's 50ms (`kMinTimescaleInterval` = 5
-/// at 10ms frames). This is the rate ADB has run at for four rounds with no
+/// at 10ms frames). This is the rate historical low-jitter trace has run at for four rounds with no
 /// artifact report, so it is the calibration point the scaling extends from
 /// rather than a value derived afresh.
 const TIMESCALE_INTERVAL_BASE: u32 = 6;
@@ -71,7 +71,7 @@ const MIN_TIMESCALE_INTERVAL: u32 = 2;
 ///
 /// | link | target | band width | traversal at 6 callbacks flat |
 /// | --- | --- | --- | --- |
-/// | ADB | 6 | 1 | 60ms |
+/// | historical low-jitter trace | 6 | 1 | 60ms |
 /// | 5 GHz | 13 | 3 | 180ms |
 /// | 2.4 GHz | 36 | 9 | **540ms** |
 ///
@@ -81,7 +81,7 @@ const MIN_TIMESCALE_INTERVAL: u32 = 2;
 /// target is the dominant veto at 36.
 ///
 /// Holding *traversal* time constant instead of inter-splice time divides the
-/// ADB-calibrated base by the splices the band needs. Yields 6 at ADB (bit-
+/// low-jitter-trace-calibrated base by the splices the band needs. Yields 6 at historical low-jitter trace (bit-
 /// identical, which is what keeps the change attributable), 2 at both 5 GHz and
 /// 2.4 GHz.
 ///
@@ -122,14 +122,14 @@ const EMERGENCY_MIN_MARGIN: u32 = 50 / MILLIS_PER_FRAME;
 ///
 ///  * `4 * high_limit` (~2 seconds of audio) never fired. Removed for that.
 ///  * `high_limit + 15` (a flat 150ms) replaced it and did not fire either: the
-///    threshold landed at 22.7 frames on ADB, 24.3 on 5GHz and 49.8 on 2.4GHz,
+///    threshold landed at 22.7 frames on historical low-jitter trace, 24.3 on 5GHz and 49.8 on 2.4GHz,
 ///    against filtered levels that parked at 9.12 / 9.86 / 18.79. Measured firing
 ///    rate **0.0% / 0.2% / 0.0% of windows**. Peak occupancy 310 / 280 / 400ms —
 ///    the "buffer jumps to 250ms++" report is this threshold being the buffer's
 ///    effective ceiling rather than a tier it can reach.
 ///
 /// A flat margin is a *smaller* fraction of a large target than of a small one,
-/// which is backwards: a 150ms overshoot on ADB's 50ms target is catastrophic and
+/// which is backwards: a 150ms overshoot on historical low-jitter trace's 50ms target is catastrophic and
 /// on 2.4GHz's 350ms target is ordinary. Scaling with `high_limit` fixes the
 /// direction — the emergency tier now sits at 1.5× the drain limit everywhere.
 ///
@@ -138,7 +138,7 @@ const EMERGENCY_MIN_MARGIN: u32 = 50 / MILLIS_PER_FRAME;
 /// module already removed for never firing; NetEQ can afford it because its
 /// normal tier actually drains, and ours once did not. Half is the value
 /// that puts the tier inside the measured occupancy range on every link:
-/// ADB ~11 frames, 5GHz ~14, 2.4GHz ~52.
+/// historical low-jitter trace ~11 frames, 5GHz ~14, 2.4GHz ~52.
 ///
 /// The floor matters at small targets, where `high_limit / 2` would collapse into
 /// the normal tier's own dead-band (`max(target/4, 2 frames)`): at `high = 3` the
@@ -175,7 +175,7 @@ const LOG_INTERVAL_CALLBACKS: u32 = 1000 / MILLIS_PER_FRAME;
 /// comparison is against wall-clock rather than against `frames_played`.
 ///
 /// Sited on field captures, where `arrivals / expected` is cleanly bimodal.
-/// ADB (205 windows) and 5GHz (257) never read below **0.90**. 2.4GHz splits
+/// historical low-jitter trace (205 windows) and 5GHz (257) never read below **0.90**. 2.4GHz splits
 /// into a collapse population of **24 windows at 0.33-0.57** and a healthy
 /// remainder whose lowest reading is **0.74**. The bucket `[0.60, 0.70)` is
 /// empty on all three links, so this threshold separates the two populations
@@ -186,7 +186,7 @@ const UNDER_DELIVERY_RATIO: f32 = 0.7;
 /// 1Hz depth line and cleared with it.
 ///
 /// The splices themselves are logged at `trace!`, which the mobile crate's
-/// `LevelFilter::Info` discards — three field captures across ADB, 2.4GHz and
+/// `LevelFilter::Info` discards — three field captures across historical low-jitter trace, 2.4GHz and
 /// 5GHz contained **zero** accelerate/expand/drain lines between them, so the
 /// subsystem that performs every edit to the audio had never been observed in
 /// the field. Counting is an increment on the hot path and costs one `info!`
@@ -448,9 +448,6 @@ struct FrameContext {
     min_depth: u32,
     /// `static_target_ms == Some(0)` — the user asked for no buffering at all.
     is_no_buffer: bool,
-    /// ADB/USB transport, which needs its own target cap and skips the
-    /// starvation floor bump.
-    tcp_mode: bool,
 }
 
 /// Everything the 1 Hz depth line accumulates, plus the anchor it measures its
@@ -517,12 +514,11 @@ pub struct JitterBufferManager {
     jitter_metric: Arc<AtomicU32>,
     config: JitterConfig,
     config_ref: Arc<RwLock<JitterConfig>>,
-    is_tcp_mode: Arc<AtomicBool>,
     /// The detected network link for this session. Constant for the session's
     /// lifetime (cached at connect, so passed by value rather than shared),
     /// it lets the runtime tune link-specific policy — currently the reorder
     /// tolerance — instead of collapsing everything to the connect-time
-    /// `JitterConfig` snapshot plus the coarse `is_tcp_mode` bool.
+    /// `JitterConfig` snapshot.
     network_link: NetworkLink,
     /// WSOLA time-scaler (crossfade ramp + scratch buffer for expand/accelerate/splice).
     timescale: TimeScaler,
@@ -567,7 +563,6 @@ impl JitterBufferManager {
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
         config_ref: Arc<RwLock<JitterConfig>>,
-        is_tcp_mode: Arc<AtomicBool>,
         network_link: NetworkLink,
     ) -> Self {
         let initial_config = config_ref.read().unwrap().clone();
@@ -581,7 +576,6 @@ impl JitterBufferManager {
             jitter_metric,
             config: initial_config,
             config_ref,
-            is_tcp_mode,
             network_link,
             timescale: TimeScaler::new(),
             config_check_countdown: 0,
@@ -679,9 +673,8 @@ impl JitterBufferManager {
     /// Pure computation of the target buffer depth from observed jitter statistics,
     /// retaining every input term so the once-per-second observability line can name
     /// the winner. Delegates to the [`TargetController`] actor.
-    fn target_breakdown(&self, tcp_cap_override: Option<f32>) -> TargetBreakdown {
-        self.control
-            .target_breakdown(&self.config, &self.stats, tcp_cap_override)
+    fn target_breakdown(&self) -> TargetBreakdown {
+        self.control.target_breakdown(&self.config, &self.stats)
     }
 
     /// Drain all pending raw packets from the SPSC channel into the jitter buffer.
@@ -824,28 +817,7 @@ impl JitterBufferManager {
     /// Resolve this callback's depth authority and emit the 1Hz depth line.
     fn resolve_target(&mut self, now: Instant) -> FrameContext {
         let min_depth = self.min_depth_frames();
-        let tcp_mode = self.is_tcp_mode.load(Ordering::Relaxed);
-        // USB/ADB multiplexing proxy naturally introduces transient OS locks and micro-jitter.
-        let breakdown = if tcp_mode {
-            // Cap at 12 frames (60ms) to prevent overbuffering on USB.
-            // If the user selected a low-latency preset like Wired, this also overrides their
-            // native comfort cap (e.g. 4 frames) so ADB can safely absorb massive USB-transit batching.
-            let dynamic = self.target_breakdown(Some(12.0));
-            // Allow user to overwrite natively if they chose Static
-            if let Some(static_ms) = self.config.static_target_ms {
-                let raw = ms_to_frames_ceil(static_ms).max(self.min_depth_frames());
-                TargetBreakdown {
-                    pre_clamp: raw as f32,
-                    winning: TargetTerm::Static,
-                    raw,
-                    ..dynamic
-                }
-            } else {
-                dynamic
-            }
-        } else {
-            self.target_breakdown(None)
-        };
+        let breakdown = self.target_breakdown();
         let raw_target = breakdown.raw;
 
         let is_no_buffer = self.config.static_target_ms == Some(0);
@@ -865,7 +837,6 @@ impl JitterBufferManager {
             raw_target,
             min_depth,
             is_no_buffer,
-            tcp_mode,
         }
     }
 
@@ -934,7 +905,7 @@ impl JitterBufferManager {
         // (`maximum_delay_ms_`, our `comfort_cap_ms`) and never the resume
         // depth separately. Note the cap only ever bound where
         // `comfort_cap_ms * resume_threshold_pct > 150`: 2.4GHz (800 × 0.5)
-        // and Unknown (1000 × 0.25). ADB (100 × 0.2 = 20ms), Ethernet
+        // and Unknown (1000 × 0.25). historical low-jitter trace (100 × 0.2 = 20ms), Ethernet
         // (200 × 0.25 = 50ms) and 5GHz (400 × 0.25 = 100ms) cannot reach
         // 150ms, so this change is algebraically a no-op on all three — see
         // `a_low_latency_link_profile_should_resume_at_the_same_depth_as_before`.
@@ -1211,34 +1182,33 @@ impl JitterBufferManager {
         // Apply starvation bump if we just emerged from starvation,
         // but only if the cooldown has expired (prevents ratcheting).
         if self.flow.starvation_count > 0 {
-            if !ctx.tcp_mode {
-                // Only bump probe_floor on the FIRST starvation event.
-                // If starvation_recovery > 0, we're still recovering from a
-                // recent starvation — bumping again would cascade the floor
-                // upward (observed on 2.4GHz: 155→159→163→...→175 in 300ms).
-                if self.flow.starvation_recovery == 0 {
-                    self.control.record_starvation(ctx.now);
-                    self.control
-                        .apply_starvation_floor(&self.config, &self.stats);
-                    self.control.jump_to_floor();
-                }
-                // Refresh the floor-bump cooldown. Scaled to the target: a
-                // fixed 500ms is shorter than a 2.4GHz DTIM cycle, so the
-                // guard expired mid-cascade and the floor got re-bumped —
-                // three "Starvation floor set" logs inside 3s in the field log.
-                // This countdown is re-armable *because* its job is to span a
-                // whole starvation cluster; the time-stretch gate below is a
-                // separate, wall-clock-bounded window for exactly that reason.
-                self.flow.starvation_recovery = self
-                    .control
-                    .effective_target
-                    .saturating_mul(2)
-                    .clamp(50, 200);
-                // Suppress WSOLA for 500ms from the *first* starvation of this
-                // episode only — do not extend it on every recovery.
-                self.flow.arm_recovery_window(ctx.now);
+            // Only bump probe_floor on the FIRST starvation event.
+            // If starvation_recovery > 0, we're still recovering from a
+            // recent starvation — bumping again would cascade the floor
+            // upward (observed on 2.4GHz: 155→159→163→...→175 in 300ms).
+            if self.flow.starvation_recovery == 0 {
+                self.control.record_starvation(ctx.now);
+                self.control
+                    .apply_starvation_floor(&self.config, &self.stats);
+                self.control.jump_to_floor();
             }
-            // Always reset — prevents permanent fade-in loop in TCP/ADB mode.
+            // Refresh the floor-bump cooldown. Scaled to the target: a
+            // fixed 500ms is shorter than a 2.4GHz DTIM cycle, so the
+            // guard expired mid-cascade and the floor got re-bumped —
+            // three "Starvation floor set" logs inside 3s in the field log.
+            // This countdown is re-armable *because* its job is to span a
+            // whole starvation cluster; the time-stretch gate below is a
+            // separate, wall-clock-bounded window for exactly that reason.
+            self.flow.starvation_recovery = self
+                .control
+                .effective_target
+                .saturating_mul(2)
+                .clamp(50, 200);
+            // Suppress WSOLA for 500ms from the *first* starvation of this
+            // episode only — do not extend it on every recovery.
+            self.flow.arm_recovery_window(ctx.now);
+
+            // Always reset the starvation counter after recovery.
             self.flow.starvation_count = 0;
         }
 
@@ -1335,7 +1305,7 @@ impl JitterBufferManager {
         // `declined_recovery` was zero everywhere and `declined_cooldown` under
         // 4%. `ARTIFACT_MASK_RMS` is -22dBFS, so on program material the gate
         // was not filtering splices, it was a closed valve. The buffer parked
-        // at 99ms against a 76ms target on ADB with a 310ms peak, and starvation
+        // at 99ms against a 76ms target on historical low-jitter trace with a 310ms peak, and starvation
         // went 0 → 14 episodes on a *cable*, because the drain could not act
         // and the growth path could not either.
         //
@@ -1532,18 +1502,18 @@ impl JitterBufferManager {
             //
             // The field census measured what the energy gate cost: `expand`
             // fired **7 times in 881 seconds** across all three links (5GHz 2,
-            // ADB 1, 2.4GHz 4), because it needed `occupied <= 1` *and* an RMS
+            // historical low-jitter trace 1, 2.4GHz 4), because it needed `occupied <= 1` *and* an RMS
             // inside `[SILENCE_RMS, ARTIFACT_MASK_RMS)` — a window that
             // program material passes through on its way between passages, not
             // one it sits in. So the underrun defence was unavailable at
             // exactly the moments it was built for, and the buffer starved
-            // instead: ADB went 0 → 14 starvation episodes on a *cable*, 5GHz
+            // instead: historical low-jitter trace went 0 → 14 starvation episodes on a *cable*, 5GHz
             // 9 → 29.
             //
             // What starvation runs instead is `generate_plc`, which does not
             // begin fading until `conceal_run > 3` — so the first three
             // frames of every episode are raw Opus PLC extrapolation. 50% of
-            // ADB's episodes and 34% of 5GHz's were ≤30ms, i.e. entirely
+            // historical low-jitter trace's episodes and 34% of 5GHz's were ≤30ms, i.e. entirely
             // inside that unfaded band. That is the "electric-buzz like noise"
             // the field reported on all three links including the cable.
             //
@@ -1574,7 +1544,7 @@ impl JitterBufferManager {
             //
             // We ported the drain half and the band that frames it, but never
             // this. Measured against those logs it would arm on **50.3%**
-            // of 2.4GHz windows against our 3.4%, and on 8-9% of ADB and 5GHz
+            // of 2.4GHz windows against our 3.4%, and on 8-9% of historical low-jitter trace and 5GHz
             // windows — small where the buffer already tracks its target, large
             // exactly where it does not.
             //
@@ -1857,7 +1827,7 @@ impl JitterBufferManager {
     ///
     /// At `info!` rather than `debug!` on purpose: the mobile crate installs
     /// `LevelFilter::Info` (`gemacast-mobile/src-tauri/src/lib.rs`), so every
-    /// `debug!` in this module is invisible in `adb logcat`. Three rounds of field
+    /// `debug!` in this module is invisible in `Android system log`. Three rounds of field
     /// diagnosis had to reconstruct `raw_target` by hand from `max_gap` and the link
     /// profile, and misattributed the 5GHz storm twice before the arithmetic ruled
     /// the histogram in. One line per second is ~0.1% of the callback rate.
@@ -1868,11 +1838,11 @@ impl JitterBufferManager {
     /// tripped in two consecutive field rounds. Under-delivery is therefore
     /// measured against **wall clock** — the nominal packet rate over the window
     /// the log line actually spanned — which fires on 24 of 275 2.4GHz windows
-    /// and on none of the 205 ADB / 257 5GHz ones. `played` stays in the line as
+    /// and on none of the 205 historical low-jitter trace / 257 5GHz ones. `played` stays in the line as
     /// the playback-side half of the same picture.
     ///
     /// `window_ms` is printed because it is not a constant. It held 1000±20ms on
-    /// ADB and 5GHz but stretched to 1120-1250ms throughout the 2.4GHz collapse
+    /// historical low-jitter trace and 5GHz but stretched to 1120-1250ms throughout the 2.4GHz collapse
     /// and to 3161ms at its worst, so every per-window count in this line is
     /// only interpretable next to the span it was accumulated over.
     ///
@@ -1885,7 +1855,7 @@ impl JitterBufferManager {
     /// `burst_floor` and `inter_burst_gap` are still printed but are **no longer a
     /// depth authority** — `winning_term` can never name them. They stay
     /// in the line because the divergence between them and `max_gap` is what
-    /// diagnosed the cluster-anchor defect (ADB: 5783.5 vs 24), and a term removed
+    /// diagnosed the cluster-anchor defect (historical low-jitter trace: 5783.5 vs 24), and a term removed
     /// from the arithmetic but dropped from the log is a term that can quietly
     /// return.
     ///

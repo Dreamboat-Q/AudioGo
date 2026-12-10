@@ -31,21 +31,23 @@ pub async fn start_listening_for_streamers(
 
     let (presence_message_tx, presence_message_rx) = tokio::sync::mpsc::channel(8);
 
-    let listener = gemacast_core::network::PresenceListener::new(presence_message_tx.clone())
-        .await
-        .map_err(|e| {
-            let e_str = e.to_string();
-            if e_str.contains("Address already in use")
-                || e_str.contains("10048")
-                || e_str.contains("98")
-                || e_str.contains("WSAEADDRINUSE")
-            {
-                "Discovery port is already in use. Is Gemacast already running in the background?"
-                    .to_string()
-            } else {
-                e_str
-            }
-        })?;
+    let listener = gemacast_core::network::PresenceListener::new_wifi_only(
+        presence_message_tx.clone(),
+    )
+    .await
+    .map_err(|e| {
+        let e_str = e.to_string();
+        if e_str.contains("Address already in use")
+            || e_str.contains("10048")
+            || e_str.contains("98")
+            || e_str.contains("WSAEADDRINUSE")
+        {
+            "Discovery port is already in use. Is Gemacast already running in the background?"
+                .to_string()
+        } else {
+            e_str
+        }
+    })?;
 
     let handle = DiscoveryListener::spawn(
         listener,

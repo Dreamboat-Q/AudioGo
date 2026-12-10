@@ -466,3 +466,292 @@ Continue non-microphone work. Verify Wi-Fi/AP/hotspot/cellular transitions on a 
 - No physical device test performed. Xiaomi 13 Ultra / HyperOS 3 is compatible at ABI level only; screen-off/reconnect/OEM policy must be measured.
 - The repository requirement confirms latency UI only. Audio-reactive flashing/spectrum was not specified in project memory or implemented. No mute/status flash was introduced.
 - PR #2 remains Draft, no merge, no GitHub release. The only remaining product gate is physical acceptance and, later, a properly signed/optimized release package.
+
+## 2026-12-07 — DHCP rediscovery, packed PCM24 and current build gates
+
+Morning comparison baseline PR head: `480d02cd2b398f19d3accb49905eda08c39d6295`. GitHub compare to current head reports 13 commits ahead, 0 behind, 14 changed files.
+
+### Completed
+- `de4ec472`: emulator KVM setup support.
+- `9310d406`: Android app-owned multicast-lock diagnostics/test setup.
+- `a763370`: Windows packed signed PCM24 sign extension + regression test.
+- `00f1c2e`: reconnect using freshly discovered PC address instead of stale cached IP.
+- `6b0dabe`, `41e35f5`: DHCP/network address-change regression coverage.
+- `098ec85`: manual pairing now persists the real PC identity.
+- `5b6b1de`, `14740ce`, `b9c19af`: dynamic mDNS interface-address publication, tests and usable IPv4 selection.
+- `2064654`: Android emulator test waits for app startup before triggering debug FGS action.
+- CI `47748041504` and Test Builds `47748041421` passed on exact current head `20646548`.
+- Current artifacts: Windows test package `16029106222`; MSI test `16028274704`; Android Universal `16029187538`; Android ARM64 `16029607310`; Opus benchmark `16029425356`.
+
+### Not completed
+- Lowest-latency selection among multiple discovered/paired PCs is not implemented; current automatic reconnect selects the last saved PC only.
+- Physical Windows/Android acceptance remains 0/15.
+- No public v1.0.0 tag/Release; Android release keystore remains unconfirmed; GPG signing and updater generation not run.
+- Do not infer local working-tree cleanliness from GitHub.
+
+### Next
+1. Implement and test latency-based selection/fallback among already-paired servers.
+2. Verify signing prerequisites and finish release gates.
+3. Perform one coordinated physical Windows + Android acceptance pass.
+
+## 2026-12-07 — current progress reconciliation and automatic server selection
+
+- Morning baseline: PR #7 head `480d02cd2b398f19d3accb49905eda08c39d6295`; CI run `47656718234` green; Test Builds `47656718186` had Windows desktop and Android ARM64 builds pass but Android emulator install/launch/uninstall failed.
+- Compare from morning head to current code SHA `415a54430f288ae9bf5b9c839adb122fa92db61d`: 21 commits ahead, 0 behind, 24 files changed.
+- Current PR #7 remains open; main remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- Auto discovery: automatic startup discovery; mDNS live interface address refresh; DHCP reconnect using fresh address and stable PC ID; new lowest-RTT selection among already-paired PCs; fallback to next measured candidate. New tests exist but have not run on latest SHA.
+- Probe uses HTTPS control RTT, not calibrated acoustic end-to-end latency; probe timeout 2 seconds.
+- Microphone code files are removed in PR #7; AndroidManifest has no RECORD_AUDIO or FOREGROUND_SERVICE_MICROPHONE permission string.
+- Current SHA `415a544`: Windows and Android backend checks pass; dependency audit and website pass; frontend formatting gate fails; Windows MSI install/launch/uninstall passes; Android APK build still running at last check.
+- PR #6 open and diverged from PR #7 (8 commits unique to #6, 54 unique to #7); PR #4 remains Draft. Do not merge PR #6 blindly.
+- No public Release/tag; Android signing and GPG secret availability unconfirmed; physical acceptance 0/15.
+- Next: resolve frontend formatting gate, run frontend tests, finish Android build/emulator, verify signing prerequisites, perform physical acceptance.
+
+
+
+## 2026-12-08 live checkpoint — cbabafa25ecd663d2a2cf6b82e00ef874dedd597
+
+- PR #7 remains open against main; protected main SHA remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`. No direct push or merge performed.
+- Automatic connection correction: already-paired PC discovery no longer requires a cached last-PC record; the paired-device identity list remains the allowlist, so unknown PCs are never silently paired. App-open discovery events can select among paired PCs by measured control-probe RTT and fall back to the next reachable candidate.
+- Wi-Fi recovery correction: when the app was opened offline and the saved target was therefore not loaded into memory, the network controller now restores that saved PC identity from local persistence when Wi-Fi returns.
+- Retry correction: a scan that has not discovered any eligible paired PC no longer starts the 3-second failure cooldown; this avoids suppressing the first presence event after app startup.
+- The preceding head exposed three failing frontend tests (offline-start recovery, reconnect without cached last-PC state, and fastest paired-PC selection). They were repaired by the current source changes, not deleted or skipped.
+- Exact-head CI Validation run `47876500644`: Frontend Checks PASS (Prettier, ESLint, TypeScript and Bun tests; **344 passed, 0 failed**); Website Checks PASS; Rust Dependency Audit PASS. Windows and Android backend checks were still running at this checkpoint.
+- Exact-head Test Builds run `47876500680`: Windows desktop test build and Android arm64 test APK were still running; no artifact or emulator acceptance is claimed yet.
+- Physical Windows/Android acceptance remains NOT TESTED (0/15 groups). No public v1.0.0 release or tag is claimed. Android keystore/GPG secret availability remains unconfirmed.
+- Next: wait for Windows/Android backend checks and both package builds; inspect failures on this exact SHA; verify Android emulator lifecycle gate if included in the build workflow; then update exact-SHA evidence. Continue release-signing and physical-device gates separately.
+
+
+## 2026-12-08 — exact PR #7 build and release readiness audit
+
+### Work completed
+- Recovered live repository state rather than relying on the previous handoff: protected main `a587fc2d4a31eeb7cca1f22783350061785d1bde`; PR #7 head `90c11ad9eb32c6b3a1364f5da6b02c356141bdff`, open and unmerged.
+- Verified exact-head CI Validation `47884484237` and Test Builds `47884484375` are both successful.
+- Inspected Windows MSI logs: install, app launch, uninstall, installer-owned TCP/UDP firewall creation/removal, preservation of a user-owned firewall rule, and TCP/UDP port exclusion cleanup all passed.
+- Inspected Android emulator logs: Universal APK installed/launched/uninstalled; Activity multicast lock, foreground playback service and service multicast lock were verified while playing/paused/screen-off-paused; stop released locks cleanly.
+- Inspected auto-discovery tests: reconnect without cached last-PC address, offline startup and Wi-Fi recovery, DHCP fresh-address reconnect, paired-server lowest measured probe RTT, fallback to next available paired PC, unpaired-PC rejection, dynamic mDNS address, AP change with same local IP, and USB/RNDIS exclusion.
+- Inspected Android AudioFocus handling. `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` is explicitly a no-op ("just mix over it"); no actual ducking and no dedicated test exists. Current first-release 15-task scope does not include audio ducking.
+- Confirmed no public Release/tag exists. Current build artifacts are debug/test only; formal release workflow needs Android keystore and GPG secrets and has not run.
+
+### Exact-SHA evidence
+- Frontend: 344 tests across 36 files passed.
+- Windows Rust: test groups 480, 91 and 77 passed; Windows Volume Reader groups 20 and 8 passed.
+- Android Clippy/JVM test task passed; Website 4 tests passed; dependency audit and 5 release rollback scenarios passed.
+- Artifacts: portable Windows x64 `16089561011`, Windows MSI install-test `16089286454`, Android Universal `16090351285`, Android ARM64 `16090550322`, Opus benchmark `16088947140`.
+
+### Not done / not claimed
+- No physical PC + Android phone end-to-end acceptance (0/15 groups).
+- No calibrated acoustic ear-to-ear latency measurement.
+- No screen-off/OEM battery-policy, AP/hotspot handover, real packet-loss audio quality, physical route switching or real hardware volume/mute test.
+- No signed production APK, public Release, GPG signatures or updater manifest.
+- Audio ducking is not implemented/tested and remains outside current 15-task scope unless explicitly added.
+
+### Next
+1. Do not publish stable release until physical acceptance is recorded.
+2. Ask for the coordinated real-device acceptance when user can run it; do not pretend emulator is physical handset.
+3. If ducking is desired in v1.0.0, define behavior and add source + regression tests before release.
+4. After acceptance, merge through protected PR path and run the formal tag-driven Release workflow; share actual EXE/MSI and signed APK assets from the public Release.
+
+
+## 2026-12-08 — exact-head progress reconciliation — `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`
+
+- Live GitHub confirms PR #7 remains open against protected `main` `a587fc2d4a31eeb7cca1f22783350061785d1bde`; no merge, tag or public Release. Current branch head is `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`.
+- Since the immediately preceding code head `7c7ec3fd77aba93c277d83440357dc1bf57edebd`, one code commit was added: `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` — bounded UDP capture test retry (5-second overall deadline, 250 ms receive slices, continues to require a real packet with payload length >9 bytes). It does not change product behavior or complete a new first-release feature.
+- Previous exact-head CI run `47992762002` failed because `capture_instance_should_encode_and_send_udp_packets` timed out after 500 ms (479 passed, 1 failed). Exact-head CI run `47993812554` on `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb` now passes all seven jobs. Exact-head Test Builds run `47993812533` passes Windows desktop build, Android arm64 APK build and Android x86_64 emulator install/launch/uninstall.
+- Windows backend groups: 480 + 91 + 77 passed; Windows Volume Reader groups: 20 + 8 passed. Frontend: 344 tests across 36 files passed. Android JVM/Clippy and website checks passed; release rollback safety passed. Android emulator verified install, Activity launch, multicast lock, foreground playback service lock through playing/paused/Activity pause, clean stop and uninstall.
+- Artifacts on this SHA: Windows x64 test `16138306461`; Windows MSI install-test `16137939994`; Android Universal debug `16138576433`; Android ARM64 debug `16137633808`; Opus benchmark `16137887602`. These are test/debug artifacts, not signed production assets.
+- Automatic discovery implementation and regression coverage remain in source: app-open discovery, offline-start recovery, DHCP fresh-IP refresh for stable paired PC identity, lowest measured HTTPS control-probe RTT among already-paired servers, fallback to next available server, unknown-PC pairing rejection, network/AP changes and Wi-Fi-only interface filtering. The 344-test frontend suite passed on this exact SHA. Physical network transitions and real-device reconnect remain unverified.
+- First-release denominator remains 15. The task tracker reports source implementation for all 15, but that must not be reported as 15/15 physically accepted: physical acceptance remains 0/15. No percentage baseline with agreed task weights exists in the tracker; do not invent a weighted overall percentage. Report implementation, automated verification, cloud/emulator and physical acceptance separately.
+- No formal Release or `v1.0.0` tag exists. Android release keystore and GPG signing secret availability remain unverified. No physical Windows + Android acceptance has been recorded.
+- Previous numeric progress report baseline could not be recovered from chat history. The closest evidence-backed code baseline for the immediate delta is `7c7ec3f`; the previous fully green packaged/emulator checkpoint was `90c11ad`.
+
+
+## 2026-12-08 — continued release-remediation review and exact-head verification
+
+### Work completed
+- Rechecked PR #7 and branch protection: PR #7 remains open; branch `work/v1.0.0-release-remediation` head `4849b137660e9e330a27cdba5bbc40b107ef6e9d`; protected `main` remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`. No merge, tag or release was performed.
+- CI Validation `48025615054` passed all seven jobs on the exact PR head.
+- Test Builds `48025615062` attempt 1 hit Maven Central HTTP 429 while Gradle resolved Kotlin 2.0.21. Reran only the failed Android job; attempt 2 built Universal + ARM64 APKs and the Android x86_64 emulator lifecycle gate passed.
+- Audited discovery/mDNS/UDP worker ownership, Wi-Fi-only interface classification, active-network identity, paired-server probe ranking/fallback, Windows endpoint + Audio-Go session volume handling, volume propagation, output-route restart coalescing, Android foreground service and lock lifecycle.
+- The multi-server metric is HTTPS control-probe RTT, not audio UDP RTT or calibrated end-to-end latency.
+- No reproducible new source defect was demonstrated; no product code was changed solely to create a commit. Documentation records were synchronized with exact run/artifact evidence.
+- Artifact IDs: Windows x64 `16151984162`; MSI `16151448843`; Android Universal `16155346607`; Android ARM64 `16153693916`; Opus benchmark `16151879865`.
+
+### Not done / remaining
+- No physical Windows/Android playback or Wi-Fi/AP/hotspot handover acceptance: 0/15.
+- No release signing run; Android keystore and GPG secret access remain unverified.
+- Android API 37+ same-configuration routing callback remains parked. AudioFocus CAN_DUCK remains a known no-op outside the fixed first-release task list.
+- No PR merge, tag or public GitHub Release.
+
+### Next
+Complete the single coordinated physical acceptance procedure in `docs/FIRST_RELEASE_ACCEPTANCE.md`; only then proceed to formal signing/release verification.
+
+
+## 2026-12-08 — exact-head verification and Android build resiliency hardening
+
+### Completed before workflow edit
+- PR head `e1131f4727a5060942e63b23cf728f0b968ff568` passed CI `48033540914` (all seven jobs) and Test Builds `48033540789` (attempt 1).
+- Windows x64 build/MSI test, Android Universal and ARM64 debug APKs and API 31 x86_64 emulator install/launch/service-lock/screen-off-paused/stop/uninstall all passed.
+- Artifacts: Windows x64 `16155976624`; MSI `16155571600`; Android Universal `16156053089`; Android ARM64 `16156013544`; Opus benchmark `16155788266`.
+- Corrected the MSI artifact byte count in the prior test-results entry from 4,700,470 to 4,702,153 bytes.
+
+### Workflow changes made in this candidate
+- Test Builds Universal and ARM64 APK retry waits changed from fixed 25s to exponential 60s/120s across three attempts.
+- Formal Release Universal and ARM64 APK generation now also uses three bounded attempts and 60s/120s backoff.
+- Third failure still exits non-zero. No test assertions, acceptance gates, audio code or signing behavior were altered.
+- The current candidate's CI and Test Builds are triggered on push/PR and must be inspected before treating this workflow change as validated.
+
+### Remaining
+- Physical Windows + Android acceptance remains 0/15.
+- No PR merge, tag, public Release or formal signing test. Android API 37+ same-configuration routing callback remains parked.
+
+
+## 2026-12-09 — full progress reconciliation against prior report
+
+### Baseline and exact delta
+- Recovered the last reliable progress-report baseline from the branch history: PR #7 code head `7c7ec3fd77aba93c277d83440357dc1bf57edebd`. At that head, CI run `47992762002` failed one UDP capture test (479 passed, 1 failed); Test Builds `47992762126` was cancelled.
+- No trustworthy weighted overall percentage was present in the prior report or task tracker. Task weights have never been agreed; do not invent one.
+- Commits since baseline:
+  1. `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`: bounded UDP capture test retry; product runtime behavior unchanged.
+  2. `4849b137660e9e330a27cdba5bbc40b107ef6e9d`: documentation-only project-memory synchronization.
+  3. `e1131f4727a5060942e63b23cf728f0b968ff568`: documentation-only test/build reconciliation.
+  4. `deac92e0b050b7766f34ad76ba11d1a28f790559`: bounded 60s/120s Android Gradle retry/backoff in Test Builds and Release; documentation updates.
+- No new first-release user-facing feature was added. No first-release item moved into physical acceptance. This delta repaired pipeline reliability and validation evidence, not the user-facing feature count.
+
+### Exact latest validation
+- PR #7 head `deac92e0b050b7766f34ad76ba11d1a28f790559`, application-source SHA `0cb9ef215b154aebab9e24ffd40bb9663ea12dfb`. Protected main remains `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI `48035914541`: SUCCESS, 7/7 jobs.
+- Test Builds `48035914523`: SUCCESS, 3/3 jobs. Windows MSI install-test, Android Universal/ARM64 APKs and API 31 x86_64 emulator lifecycle all passed.
+- Frontend 344/0 across 36 files; Windows Cargo groups 480 + 91 + 77; Volume Reader 20 + 8; website 4; release rollback 5 scenarios.
+- Artifacts: Windows `16155433749`; MSI `16155184976`; Android Universal `16155244290`; Android ARM64 `16157865148`; Opus benchmark `16156389775`.
+- The Android retry logic was validated by the successful normal run but was not forced through an induced HTTP 429 retry. Prior Maven Central 429 on `48025615062` was recovered by rerunning only the failed Android job; the newer full build `48033540789` and latest build `48035914523` succeeded on first attempt.
+
+### Current PR and release status
+- PR #7 open, non-draft, clean/mergeable; no merge. Main remains protected/unchanged.
+- PR #6 open and diverged, with 8 commits on #6 versus 88 commits on #7 from main; overlapping release/emulator/service/microphone-scope files. It has not been merged or closed. Do not wholesale merge.
+- PR #4 remains Draft/dirty on an outdated base. Do not merge wholesale.
+- No version tag and no public Release. No formal release/signing run; Android keystore and GPG secret availability remain unverified.
+- Physical acceptance remains 0/15. API 37+ same-config AAudio routing callback remains parked; AudioFocus ducking remains out of first-release scope.
+
+### Progress accounting
+- The first-release denominator is unchanged at 15 (#1–#7, #18–#20, #22–#26). Microphone #8–#17 and #21 remain excluded.
+- Source/automated work exists across the 15 task items, but no item can be marked physically accepted from CI or emulator evidence alone. Physical acceptance is 0/15 now and was 0/15 at baseline.
+- No weighted overall percent or workstream percentages are stored; task weights are undefined. Report stage results separately (source, automated, package, physical).
+
+
+## 2026-12-09 — validation closeout and PR cleanup
+
+- Current documentation head before this closeout: `d81265469a0456b1db50756f2bbb8bbf3033a0ec`. Its CI `48116772158` passed 7/7 and Test Builds `48116772197` passed 3/3.
+- Artifacts: Windows x64 `16194510226`; MSI `16191858828`; Android Universal `16194705420`; Android ARM64 `16192164056`; Opus `16192063675`.
+- PR #6 was closed as superseded by PR #7, not merged. Its branch history remains. PR #7 has no formal review submissions yet. PR #4 remains Draft/dirty.
+- No application source changed; physical acceptance remains 0/15; no Release/tag/signing run.
+
+
+## 2026-12-09 — continued exact-head audit and handoff synchronization
+
+### Verified state
+- PR #7 branch `work/v1.0.0-release-remediation` exact head before this documentation checkpoint: `5a3ac799f51ec48244a75855b409f1280a5fe4d9`; protected `main`: `a587fc2d4a31eeb7cca1f22783350061785d1bde`.
+- CI Validation `48119694131`: SUCCESS, 7/7 jobs. Test Builds `48119693839`: SUCCESS, 3/3 jobs.
+- Windows MSI install/launch/uninstall, firewall rule checks and preservation sentinel passed. Android Universal/ARM64 debug APKs built; API31 x86_64 emulator install/launch/uninstall passed.
+- Artifacts: Windows x64 `16195151255`; MSI `16193403667`; Android Universal `16193819570`; Android ARM64 `16195562246`; Opus benchmark `16194986390`.
+- PR #7 has no submitted formal reviews. PR #6 is closed unmerged; PR #4 remains Draft/dirty.
+
+### Audit performed
+- Sampled the MSI firewall ownership/scope implementation and its preservation test; Android emulator test hook and BuildConfig.DEBUG guard; CPAL digital-silence sample formats; WASAPI PCM8/24/64 and float64 decoder paths; updater required-asset/signature checks; and release rollback fail-closed logic.
+- No new defect was demonstrated in this review sample; no application source edit was justified.
+- The debug-only emulator service hook is gated by BuildConfig.DEBUG. The formal signed APK is separately smoke-tested for package startup and uninstall; neither test claims PC-to-phone audio streaming.
+
+### Remaining hard gates
+- Physical Windows + Android acceptance remains 0/15. Emulator and MSI cloud tests do not establish audible playback, hardware volume/mute, Wi-Fi handover, OEM screen-off/Doze, packet-loss audio quality or calibrated latency.
+- No public tag/Release or formal signing run. Android release keystore and GPG secret access remain unverified.
+- Do not merge or publish until physical acceptance and protected review are complete. Do not merge PR #4 wholesale; microphone remains deferred and USB/ADB remains prohibited.
+- Local working-tree cleanliness cannot be determined through GitHub; state remains unknown.
+
+
+## 2026-12-09 — progress reconciliation and Android lifecycle test work
+
+Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a201e186b383f6bb813f96282b86766`. 19 commits across 11 files.
+
+- Added Android service task-removal diagnostics and explicit `stopWithTask=false`; increased emulator memory; added process exit/memory diagnostics.
+- Added Google Maven Central mirror fallback to Android Gradle repositories.
+- Added native playback-service state query and Tauri ExitRequested guard; direct validation of this exact path remains outstanding.
+- Automated Recents swipe approaches did not remove the task. A Home/background emulator check passed; current test remains on this deterministic path and physical Recents dismissal is explicitly required.
+- Current CI `48262226217` SUCCESS 7/7; Test Builds `48262226101` SUCCESS 3/3. Windows MSI install/launch/uninstall, Windows x64, Android Universal/ARM64 builds, and Android API31 emulator Home/background FGS lifecycle passed.
+- No first-release feature task newly completed; source implementation remains 15/15 and physical acceptance 0/15. No tag or public Release.
+- Full comparison: `PROJECT_MEMORY/PROGRESS_RECONCILIATION_2026-12-09.md`.
+
+
+## 2026-12-09 — restore, discovery audit and release remediation continuation
+
+- Confirmed live GitHub: protected main a587fc2d4a31eeb7cca1f22783350061785d1bde; PR #7 open/unmerged; PR #4 draft; no v1.0.0 tag or public Release.
+- Fixed rustfmt-only failure on PR #7 in native discovery code; commit 304ed96f69c2b1e76a586dc3fdffd7993ada5688.
+- Investigated current auto-discovery code: UDP broadcast/multicast plus mDNS; Android Wi-Fi interface listener and 5-second subnet probe. Fresh presence updates DHCP IP; reconnect uses stable device identity and does not use stale cached address.
+- Verified automatic selection probes paired devices concurrently by HTTPS control RTT, chooses the lowest measurement, falls back if selected host disappears, and never auto-pairs unknown PCs. Tests cover DHCP changes, offline recovery, same-IP network changes, multi-PC selection/fallback and pairing guard.
+- Fixed startup ordering race: event listeners register before discovery starts; first network snapshot is not misinterpreted as a network change. Added tests. Source commits culminate in ffa9604615092f4d48fbafecd42a29db518b115f.
+- Frontend gate on ffa960 passed: Prettier, ESLint, TypeScript, Bun; 0 failures and 652 expect calls. Website, dependency audit and rollback safety passed. Windows/Android backend and package builds were still in progress at checkpoint (CI 48279859027, builds 48279859504).
+- Previous exact code SHA 304ed96 has green 7/7 CI and 3/3 Test Builds, MSI install/firewall/uninstall and API31 emulator lifecycle. Test/debug only, not physical acceptance.
+- Verified production 10 ms Opus frame and Android manifest without microphone permission. Android mediaPlayback FGS has its standard platform notification; do not remove the required service mechanism.
+- PR #4 still contains mic/reverse-mic and USB/ADB paths; not eligible for wholesale first-release merge. Fixed 15-task scope and physical acceptance 0/15 unchanged.
+- No release/tag/signing completed. Next: poll latest exact SHA workflows, fix any real failures, record artifacts, then physical acceptance and gated signing.
+
+
+## 2026-12-09 — continuous recovery and delivery session
+
+- Live repository verified; main stayed at a587fc2d4a31eeb7cca1f22783350061785d1bde; PR #7 remains open/unmerged.
+- Fixed Rustfmt formatting in native discovery code; then fixed app startup race by awaiting native event listeners before discovery starts; first network snapshot now establishes a baseline.
+- Made streamer-discovered event registration fail closed with cleanup of all successfully registered listeners; added regression test.
+- Corrected project memory to distinguish custom UDP Presence 224.0.0.124 from standard mDNS 224.0.0.251:5353.
+- Latest source is b2cea6544a7e95ff72e3c78e342d9754751a724f. CI 48282632161 passed 7/7 and Test Builds 48282632544 passed 3/3.
+- Frontend: 347 tests / 37 files / 0 failures; Windows test groups 480, 91, 77, 20 and 8 passed respectively; Android JVM, Clippy and formatting passed; website 4 tests passed; dependency audit no critical vulnerabilities; rollback safety passed.
+- Windows MSI test passed custom folder, TCP/UDP LocalSubnet firewall, port exclusions, launch, uninstall, cleanup and preservation of user-owned firewall rule. Windows x64 portable package and Opus benchmark uploaded.
+- Android Universal and ARM64 debug APKs uploaded. API31 x86_64 emulator passed install/launch, foreground service through Home, UI reopen, multicast lock lifecycle and uninstall.
+- Artifacts: MSI 16273281182; Windows x64 16272557483; Opus 16271888396; Android Universal 16271908810; Android ARM64 16272664853.
+- Opus production remains fixed 10 ms. Benchmark is encoder-only, not ear-to-ear latency. Android manifest has no microphone recording permission; platform mediaPlayback notification remains a system requirement.
+- First-release source status remains 15/15 according to tracker; physical acceptance 0/15. No task weights available for a defensible overall percentage. No signing credentials verified; no public signed Release. PR #4 remains Draft with out-of-scope microphone and USB/ADB code.
+
+
+## 2026-12-09 — Gradle dependency fix and dual-API emulator validation
+
+### Work completed
+- Investigated exact Test Builds failure on head `74410805`: Universal Android APK build exhausted three attempts after Maven Central returned HTTP 429 for Kotlin 2.0.21 dependencies. Windows build passed; emulator jobs were skipped because APK dependency failed.
+- Inspected Gradle root settings and the separate `buildSrc` build. Root project had the Google-hosted Maven Central mirror, but buildSrc plugin resolution had no settings-level plugin/dependency repository configuration.
+- Added `gemacast-mobile/src-tauri/gen/android/buildSrc/settings.gradle.kts` on commit `b05ba8aab49f4bb6a4ad6dd0a72d7e9c987edadb`; re-fetched the exact file and branch head to verify.
+- Exact-head CI `48289618118`: SUCCESS 7/7. Exact-head Test Builds `48289618272`: SUCCESS 4/4. Universal + ARM64 APK builds passed without HTTP 429.
+- Windows MSI install/launch/uninstall passed, including LocalSubnet firewall scoping, port exclusions, cleanup and preservation of a user-owned firewall rule. Windows portable artifact and Opus benchmark uploaded.
+- API 31 and API 36 x86_64 emulators both passed install, Activity launch, mediaPlayback FGS and multicast-lock lifecycle through Home/background, UI reopen, paused/screen-off paused state, clean stop/release and uninstall.
+- Opus benchmark at 10 ms: 100 packets/s, p50 204.40 µs, p95 233.30 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. Encoder-only; not acoustic latency.
+- Updated PR #7 body with exact-head CI/build evidence and artifact IDs.
+- Corrected the emulator script's hard-coded API 31 success banner to report `adb shell getprop ro.build.version.sdk`; the matrix had in fact provisioned API 36 and passed.
+
+### Artifacts
+- Windows x64: `16278130109`
+- MSI: `16275514630`
+- Opus benchmark: `16277725418`
+- Android Universal: `16277630842`
+- Android ARM64: `16277635891`
+
+### Remaining
+- No v1.0.0 tag/public Release; Android keystore and GPG signing secrets unverified.
+- PR #7 open/unmerged; PR #6 closed; PR #4 Draft and out of first-release scope.
+- Physical acceptance 0/15. It is user-owned final acceptance and does not block continued engineering. No weighted overall percentage because no task weights are defined.
+
+
+## 2026-12-10 — release signing preflight and exact-head validation
+
+### Work completed
+- Added `.github/scripts/preflight-release-signing.sh` to validate Android keystore data, alias, store/key passwords, GPG private key against the pinned fingerprint, and GPG passphrase using a temporary workspace. It emits only pass/fail diagnostics and does not print/upload the credential values.
+- Added `.github/scripts/test-release-signing-preflight.sh`, generating disposable JKS and GPG keys and testing valid credentials plus invalid/missing alias, wrong Android key password, wrong GPG fingerprint and wrong GPG passphrase.
+- Wired the preflight into `.github/workflows/ci.yml`, the Production Release workflow before Draft staging/builds, and the v1.0.0 tag workflow before tag creation.
+- Commit: `dd358219947686c424746ead66b050e2dff14bdc`.
+- Exact-head CI `48365591455`: SUCCESS; seven validation gates plus aggregate CI passed. Signing preflight test job passed.
+- Exact-head Test Builds `48365591437`: SUCCESS 4/4. Windows x64 and MSI test passed; Android Universal/ARM64 APKs built; API31/API36 emulator lifecycle both passed.
+- Frontend 347 tests / 37 files; Windows test groups 480 + 91 + 77 and volume-reader groups 20 + 8; Android JVM Gradle BUILD SUCCESSFUL; website 4 tests.
+- Windows MSI passed install/launch/uninstall and cleanup checks, including preservation of user-owned firewall rule.
+- Android emulators passed install, Activity, foreground service, multicast lock, Home/background, UI reopen, paused/screen-off-paused, stop/release and uninstall.
+- Uploaded artifacts: Windows x64 16314243613; MSI 16315595470; Opus 16315980001; Android Universal 16313099147; Android ARM64 16312924497.
+- PR #7 body updated with preflight and exact-head evidence. No tag or public Release was created.
+
+### Remaining
+- The preflight used generated ephemeral CI keys; actual Production signing credentials remain unverified.
+- PR #7 still requires protected review/merge. PR #4 remains Draft/out of scope.
+- Physical acceptance remains 0/15 and belongs to the user's final acceptance pass; engineering continues without waiting for that pass.

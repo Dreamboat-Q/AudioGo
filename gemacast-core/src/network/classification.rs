@@ -22,28 +22,38 @@ impl InterfaceClassifier {
                 .iter()
                 .any(|marker| name.contains(marker));
 
+        let wired_or_usb = ["eth", "enp", "eno", "enx", "usb", "rndis", "tether"]
+            .iter()
+            .any(|marker| name.contains(marker));
+
         InterfaceCapabilities {
-            wifi: !cellular && Self::is_wifi(interface, &name),
+            wifi: !cellular && !wired_or_usb && Self::is_wifi(interface, &name),
         }
     }
 
     fn is_wifi(interface: &netdev::Interface, name: &str) -> bool {
-        interface.if_type == netdev::prelude::InterfaceType::Wireless80211
-            || name.contains("wlan")
-            || name.contains("wifi")
-            || interface
+        let is_p2p = name.contains("p2p");
+        let is_station_wifi = !is_p2p
+            && (interface.if_type == netdev::prelude::InterfaceType::Wireless80211
+                || name.contains("wlan")
+                || name.contains("wifi"));
+        let is_soft_ap_interface =
+            name.starts_with("ap") || name.contains("softap") || name.contains("swlan") || is_p2p;
+        let is_soft_ap_gateway = is_soft_ap_interface
+            && interface
                 .ipv4
                 .iter()
-                .any(|network| Self::is_soft_ap_address(&network.addr()))
-            || name.starts_with("ap")
-            || ["softap", "swlan", "p2p"]
-                .iter()
-                .any(|marker| name.contains(marker))
+                .any(|network| Self::is_soft_ap_address(&network.addr()));
+
+        is_station_wifi || is_soft_ap_gateway
     }
 
     fn is_soft_ap_address(ip: &std::net::Ipv4Addr) -> bool {
         let octets = ip.octets();
-        octets[0] == 192 && octets[1] == 168 && octets[2] == 43
+        let is_private = octets[0] == 10
+            || (octets[0] == 172 && (16..=31).contains(&octets[1]))
+            || (octets[0] == 192 && octets[1] == 168);
+        is_private && octets[3] == 1
     }
 }
 
@@ -118,6 +128,41 @@ mod tests {
             Some("Ethernet"),
         );
         assert!(!InterfaceClassifier::classify(&interface).supports_wifi());
+    }
+
+    #[test]
+    fn usb_and_rndis_interfaces_are_not_wifi_even_on_the_soft_ap_subnet() {
+        for name in ["rndis0", "usb0", "eth0"] {
+            let interface = interface_with_ipv4(
+                name,
+                netdev::prelude::InterfaceType::Ethernet,
+                "192.168.43.1",
+            );
+            assert!(
+                !InterfaceClassifier::classify(&interface).supports_wifi(),
+                "{name} must not be classified as Wi-Fi"
+            );
+        }
+    }
+
+    #[test]
+    fn ordinary_p2p_client_is_not_a_hotspot() {
+        let interface = interface_with_ipv4(
+            "p2p0",
+            netdev::prelude::InterfaceType::Ethernet,
+            "192.168.43.2",
+        );
+        assert!(!InterfaceClassifier::classify(&interface).supports_wifi());
+    }
+
+    #[test]
+    fn p2p_gateway_address_is_a_hotspot() {
+        let interface = interface_with_ipv4(
+            "p2p0",
+            netdev::prelude::InterfaceType::Ethernet,
+            "192.168.43.1",
+        );
+        assert!(InterfaceClassifier::classify(&interface).supports_wifi());
     }
 
     #[test]

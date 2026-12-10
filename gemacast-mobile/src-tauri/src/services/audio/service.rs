@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use gemacast_core::control::types::ConnectReq;
 use gemacast_core::domain::types::{AudioSource, DeviceId, JitterConfig, LinkPair};
+#[cfg(target_os = "android")]
+use gemacast_core::network::NetworkInterfaces;
 
 use crate::services::audio::volume::{VolumeController, VolumeMix};
 use crate::traits::{
@@ -29,6 +31,7 @@ pub struct AudioService {
 const RECOVERY_PROBE_INTERVAL: Duration = Duration::from_secs(2);
 
 const RECOVERY_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const DISCOVERY_SELECTION_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 const RECOVERY_BUDGET: Duration = Duration::from_secs(60);
 
@@ -202,6 +205,12 @@ impl AudioService {
             .ip
             .parse()
             .map_err(|e: std::net::AddrParseError| e.to_string())?;
+        #[cfg(target_os = "android")]
+        if !NetworkInterfaces::is_wifi_lan_address(ip_addr) {
+            return Err(format!(
+                "Target {ip_addr} is not on the active Wi-Fi/LAN subnet"
+            ));
+        }
         let client = self.client_factory.create(ip_addr);
 
         let response = client
@@ -389,6 +398,13 @@ impl AudioService {
         interval: Duration,
         budget: Duration,
     ) {
+        #[cfg(target_os = "android")]
+        if !NetworkInterfaces::is_wifi_lan_address(ip) {
+            tracing::debug!(
+                "Skipping link recovery for {ip}: target is outside the active Wi-Fi/LAN subnet"
+            );
+            return;
+        }
         self.stop_link_recovery();
 
         let client = self
@@ -578,7 +594,13 @@ impl AudioService {
         ip: IpAddr,
         device_id: DeviceId,
     ) -> Result<gemacast_core::control::types::PresenceResponse, String> {
-        let client = self.client_factory.create(ip);
+        #[cfg(target_os = "android")]
+        if !NetworkInterfaces::is_wifi_lan_address(ip) {
+            return Err(format!("Target {ip} is not on the active Wi-Fi/LAN subnet"));
+        }
+        let client = self
+            .client_factory
+            .create_with_timeout(ip, DISCOVERY_SELECTION_PROBE_TIMEOUT);
         client.probe(Some(device_id)).await
     }
 

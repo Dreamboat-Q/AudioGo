@@ -75,6 +75,18 @@ jobs:
           PY
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Validate signing materials before creating the release tag
+        if: ${{ steps.version.outputs.version == '1.0.0' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          SIGNING_KEY_FINGERPRINT: 39CC5E917268B9C8BCDF8808CD07F0895F742E6F
+        run: bash .github/scripts/preflight-release-signing.sh
+
       - name: Push annotated release tag
         if: ${{ steps.version.outputs.version == '1.0.0' }}
         env:
@@ -84,6 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${VERSION}"
+          tag_created=false
           if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
             remote_commit="$(git ls-remote origin "refs/tags/${tag}^{}" | awk '{print $1}')"
             if [ "$remote_commit" != "$GITHUB_SHA" ]; then
@@ -97,9 +110,10 @@ jobs:
             git tag -a "${tag}" "${GITHUB_SHA}" -m "Audio-Go ${VERSION}"
             git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
             git push origin "refs/tags/${tag}"
+            tag_created=true
             echo "Pushed annotated tag ${tag}."
           fi
 
           # GITHUB_TOKEN pushes do not start a second workflow; dispatch it explicitly.
-          gh workflow run release.yml --ref main -f tag="${tag}"
+          gh workflow run release.yml --ref main -f tag="${tag}" -f tag_created="${tag_created}"
           echo "Dispatched signed builds, Windows MSI and Android emulator installer tests for ${tag}."

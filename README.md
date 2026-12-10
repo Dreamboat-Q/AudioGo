@@ -18,14 +18,14 @@ Audio-Go streams Windows desktop audio to an Android phone over a shared Wi-Fi o
 
 ### Project status
 
-This repository is an active development fork. It currently produces Windows x64 and Android ARM64 test builds through GitHub Actions. **There is no public stable release published from this repository yet.** CI packages are development artifacts, not a claim of completed real-device acceptance.
+This repository is an active development fork. It currently produces Windows x64, Android Universal and ARM64 test builds through GitHub Actions. **There is no public stable release published from this repository yet.** CI packages are development artifacts, not a claim of completed real-device acceptance.
 
 ### Supported platforms
 
 | Side | Supported target |
 | --- | --- |
 | Sender | Windows 10 or newer, x64 desktop |
-| Player | Android 8.0 or newer (API 26+); ARM64 test APK |
+| Player | Android 8.0 or newer (API 26+); Universal / ARM64 test APK |
 
 macOS, Linux, iOS and other platforms are not delivery targets.
 
@@ -36,7 +36,8 @@ macOS, Linux, iOS and other platforms are not delivery targets.
 - Use Opus or uncompressed PCM, with a 48 kHz stereo audio pipeline and a 10 ms production frame contract.
 - Adaptive jitter buffering, packet-loss concealment, reconnect recovery, volume matching and independent phone gain controls.
 - Six-digit initial pairing and authenticated TLS control traffic.
-- Manual IP entry is only an alternate way to discover a peer on the same Wi-Fi / LAN.
+- Automatic mDNS + UDP LAN discovery and silent reconnection to previously paired PCs; among multiple reachable paired PCs, the client chooses the lowest measured control-probe RTT and falls back if a server disappears.
+- Manual IP entry is only an alternate way to discover a peer on the same Wi-Fi / LAN; it is not required for normal startup or DHCP changes.
 
 #### Connection requirements
 
@@ -67,7 +68,7 @@ UDP audio packets are not encrypted or authenticated. The control channel uses T
 
 ### Development builds
 
-Open [Test Builds](https://github.com/Dreamboat-Q/Audio-Go/actions/workflows/test-builds.yml) and select the latest successful run to access the Windows x64 portable test folder and Android ARM64 debug APK. GitHub may require sign-in to download workflow artifacts. These are test builds, not public release installers.
+Open [Test Builds](https://github.com/Dreamboat-Q/Audio-Go/actions/workflows/test-builds.yml) and select the latest successful run to access the Windows x64 portable test folder and Android Universal and ARM64 debug APKs. GitHub may require sign-in to download workflow artifacts. These are test builds, not public release installers.
 
 ### Documentation
 
@@ -92,14 +93,14 @@ Audio-Go 通过同一个 Wi-Fi 或局域网，将 Windows 电脑的桌面音频�
 
 ### 项目状态
 
-本仓库是持续开发中的分支。目前通过 GitHub Actions 生成 Windows x64 和 Android ARM64 测试构建。**本仓库尚未发布公开稳定版。** CI 生成的文件属于开发测试产物，并不代表已经完成实体设备验收。
+本仓库是持续开发中的分支。目前通过 GitHub Actions 生成 Windows x64、Android Universal 和 ARM64 测试构建。**本仓库尚未发布公开稳定版。** CI 生成的文件属于开发测试产物，并不代表已经完成实体设备验收。
 
 ### 支持的平台
 
 | 角色 | 支持目标 |
 | --- | --- |
 | 发送端 | Windows 10 或更新版本，x64 桌面电脑 |
-| 播放端 | Android 8.0 或更新版本（API 26+）；当前提供 ARM64 测试 APK |
+| 播放端 | Android 8.0 或更新版本（API 26+）；当前提供 Universal / ARM64 测试 APK |
 
 macOS、Linux、iOS 和其他平台均不属于本项目交付范围。
 
@@ -110,7 +111,8 @@ macOS、Linux、iOS 和其他平台均不属于本项目交付范围。
 - 使用 Opus 或未压缩 PCM；音频处理链路为 48 kHz 立体声，正式生产帧长为 10 ms。
 - 自适应抖动缓冲、丢包隐藏、断线恢复、音量匹配，以及手机独立增益控制。
 - 首次配对使用六位数验证码，控制通道使用经过身份验证的 TLS 连接。
-- 手动输入 IP 只是发现同一 Wi-Fi / 局域网设备的另一种方式。
+- 通过 mDNS 和 UDP 自动发现局域网服务端，并安静地重连已经配对的电脑；多台电脑同时可用时，优先选择控制探测往返时间最低的服务端，连接失败则尝试下一台。
+- 手动输入 IP 只是发现同一 Wi-Fi / 局域网设备的备用方式，正常启动和 DHCP 地址变化不需要手动输入。
 
 #### 网络连接要求
 
@@ -141,7 +143,7 @@ UDP 音频数据包目前没有加密或身份验证。控制通道使用 TLS �
 
 ### 开发测试版本
 
-打开 [Test Builds 测试构建](https://github.com/Dreamboat-Q/Audio-Go/actions/workflows/test-builds.yml)，选择最近一次成功的工作流，即可获取 Windows x64 便携测试文件夹和 Android ARM64 调试 APK。下载 GitHub 工作流产物可能需要登录。它们属于测试版本，不是公开发布的正式安装包。
+打开 [Test Builds 测试构建](https://github.com/Dreamboat-Q/Audio-Go/actions/workflows/test-builds.yml)，选择最近一次成功的工作流，即可获取 Windows x64 便携测试文件夹和 Android Universal 和 ARM64 调试 APK。下载 GitHub 工作流产物可能需要登录。它们属于测试版本，不是公开发布的正式安装包。
 
 ### 项目文档
 
