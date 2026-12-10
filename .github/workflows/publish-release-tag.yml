@@ -10,6 +10,8 @@ on:
       - gemacast-mobile/package.json
       - gemacast-mobile/src-tauri/tauri.conf.json
       - .release-please-manifest.json
+      # One-shot marker starts the first signed release when PR #9 reaches main.
+      - .github/release/first-production-release.ready
   workflow_dispatch:
 
 permissions:
@@ -84,7 +86,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-          SIGNING_KEY_FINGERPRINT: 39CC5E917268B9C8BCDF8808CD07F0895F742E6F
+          SIGNING_KEY_FINGERPRINT: 2F524D87BE62002ECC64F3B191328E45634037AA
         run: bash .github/scripts/preflight-release-signing.sh
 
       - name: Push annotated release tag

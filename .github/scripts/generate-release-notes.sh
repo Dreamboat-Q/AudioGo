@@ -65,7 +65,7 @@ fi
   echo "All binaries are signed with the Audio-Go release key, fingerprint \`${FPR}\`."
   echo ""
   echo '```sh'
-  echo "gpg --keyserver keys.openpgp.org --recv-keys ${FPR}"
+  echo "gpg --import pubkey.asc"
   echo "gpg --verify gemacast-mobile.apk.sig gemacast-mobile.apk"
   echo '```'
   echo ""

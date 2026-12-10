@@ -1,3 +1,36 @@
+# Current recovery checkpoint — 2026-12-10
+
+This checkpoint supersedes earlier dated status notes below. Read LATEST_HANDOFF.md next, then CURRENT_STATUS.md, TASK_TRACKER.md, BLOCKERS.md and TEST_RESULTS.md.
+
+- Repository: Dreamboat-Q/AudioGo; protected main: 14e1dd3b761a01c081e2a9e1366837e12a5fe02a.
+- PR #9 branch fix/project-owned-release-signing, head 79b0e6b7752efc423126fc598446bf2b39cf308b. CI Validation 48481039279 SUCCESS 8/8; Test Builds 48481039301 SUCCESS 4/4.
+- Windows desktop + MSI install/launch/uninstall passed. Android Universal/ARM64 debug APKs built. Android API31/API36 emulator lifecycle passed.
+- Audio-Go-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA. Do not use inherited upstream fingerprint 39CC5E917268B9C8BCDF8808CD07F0895F742E6F.
+- User confirmed all six GitHub Production Environment secrets were saved. Their values cannot be read back; actual Production preflight is still required.
+- PR #9 includes a one-time release trigger marker; merge will run preflight before tag creation. No v1.0.0 tag/public Release exists at this checkpoint. Do not rerun stale failed job 48468802135.
+- Source implementation remains 15/15; physical PC + Android handset acceptance remains 0/15. Emulator tests are not physical playback or ear-to-ear latency.
+- Keep PR #4 Draft and out of scope (microphone and USB/ADB).
+
+## Recovery sequence
+1. Validate new PR head's CI and Test Builds.
+2. Squash merge PR #9 through protected main.
+3. Check Production preflight. Only on success will the automated workflow push v1.0.0 and dispatch the signed Release.
+4. Verify Windows MSI, Android Universal/ARM64 APK, package/version, APK signatures, GPG signatures, pubkey.asc, updater.json and public Release.
+5. Record physical acceptance separately; current status is 0/15.
+
+---
+## 2026-12-10 — Audio-Go-owned release signing identity checkpoint
+
+- PR #8 is merged; current protected main at checkpoint: `14e1dd3b761a01c081e2a9e1366837e12a5fe02a`.
+- PR #9 (`fix/project-owned-release-signing`) carries the release-identity correction: it replaces the inherited upstream GPG fingerprint, pins the new project key in both release workflows, and changes verifier instructions to import the included `pubkey.asc`. The PR also adds `docs/RELEASE_SIGNING.md`.
+- The former fingerprint `39CC5E917268B9C8BCDF8808CD07F0895F742E6F` resolves to an upstream public key whose UID names a different individual. Do not use that private-key identity for Audio-Go.
+- New project-owned OpenPGP identity: fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`, UID `Audio-Go Release Signing <release@audiogo.invalid>`, Ed25519 signing key. The `.invalid` email is deliberately non-routable and is not a contact address. Release notes now instruct verifiers to import the shipped `pubkey.asc`, not fetch the inherited key from keys.openpgp.org.
+- A new Android JKS keystore was generated for alias `audiogo-release` (RSA 4096, SHA-256, 10,000-day validity). Separate random passwords were generated for the keystore and key.
+- The actual generated Android keystore passed keytool store/alias/password checks and temporary PKCS#12 private-key import. The generated GPG private key passed import, fingerprint pin, passphrase unlock, detached signing and verification in an isolated GPG home. The repository preflight-equivalent check passed with these real generated materials.
+- These six values exist only in the current secure working environment; they have **not** been uploaded to GitHub. No secret values belong in Git, docs, logs or chat. After PR #9 merges, add the following GitHub Environment secrets under `Production`: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`.
+- Do not rerun the failed v1.0.0 tag job until PR #9 has merged and all six Production secrets are saved. Otherwise the old main-branch GPG fingerprint would reject the new project key.
+- Signing-key generation and local validation are complete; GitHub Environment secret storage, production preflight, official tag, signed Windows MSI / Android APKs, and public Release remain incomplete. Physical acceptance is still a separate gate.
+
 ## 2026-12-10 — authoritative post-merge checkpoint
 
 - Repository: `Dreamboat-Q/AudioGo`; protected `main` is now `5814b66f307ec61728071ce0be42ed5ea2af42b4`. The squash merge parent is the previous main `a587fc2d4a31eeb7cca1f22783350061785d1bde`; merged tree `efde3962bb57cff59a1919fa046cc1654bc4cac4`.
@@ -7,7 +40,7 @@
 - Latest test-only artifacts: Windows x64 `16316171708`; MSI install-test `16315923060`; Opus benchmark `16316771303`; Android Universal debug `16317750478`; Android ARM64 debug `16316082289`. These are not signed production downloads.
 - Main push CI run `48468802041` is the post-merge check on `5814b66f307ec61728071ce0be42ed5ea2af42b4`. Frontend, website, dependency audit, rollback-safety and generated-key signing-preflight tests passed; Windows and Android backend jobs were still running at latest poll. Record final result only after polling the exact run.
 - Release-tag workflow `48468802135`, job `148887492679`, failed before pushing any tag. Its exact log says `ANDROID_KEYSTORE_BASE64 is not configured in the Production environment`. The job stops at the first missing value, so other Production secrets have not yet been checked.
-- Required Production Environment secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`. `SIGNING_KEY_FINGERPRINT` is pinned in workflow code as `39CC5E917268B9C8BCDF8808CD07F0895F742E6F`; it is not a missing Environment secret.
+- Required Production Environment secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`. `SIGNING_KEY_FINGERPRINT` is pinned in workflow code as `2F524D87BE62002ECC64F3B191328E45634037AA`; it is not a missing Environment secret.
 - No remote `v1.0.0` tag exists and Releases API is empty. After all six Production secrets are populated, rerun job `148887492679`; successful preflight will create the annotated tag and dispatch the formal Release workflow.
 - Automatic discovery audit: Android discovery starts at app initialization after native event listeners are registered. Windows advertises custom UDP Presence over per-interface broadcast and multicast `224.0.0.124`, plus mDNS `_gemacast._tcp.local.`. Android listens for Presence/mDNS and probes current Wi-Fi/SoftAP /24 networks every 5 seconds while not streaming. Stable device ID links discoveries; fresh Presence updates the address after DHCP changes.
 - Only already-paired PCs are eligible for unattended connection. The client concurrently probes eligible paired candidates over HTTPS, ranks by measured control-plane RTT, and silently tries the next candidate if the fastest disappears. Network/interface changes restart discovery; app resume and Wi-Fi restoration trigger recovery. Unknown PCs are not automatically paired.

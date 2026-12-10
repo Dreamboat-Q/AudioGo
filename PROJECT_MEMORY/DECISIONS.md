@@ -88,3 +88,8 @@ Last reconciled: 2026-12-05
 - Production release remains gated on signing: tag workflow preflight identified missing `ANDROID_KEYSTORE_BASE64` in the Production environment before a tag was created. Never publish unsigned debug artifacts or bypass preflight.
 - Production Opus frame remains 10 ms. Automatic connection uses current discovery, stable device IDs and measured control-plane RTT; never describe that measurement as ear-to-ear latency.
 - First-release physical acceptance remains 0/15 and must be recorded separately from CI/emulator verification.
+## 2026-12-10 — First-party release signing identity
+
+- Audio-Go must not sign its fork's releases using the inherited upstream GPG public-key identity (the corresponding public UID names another individual). Use the newly generated project-owned Ed25519 key, fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`, and ship `pubkey.asc` with every signed release.
+- Verification instructions must import the public key bundled with the release; do not rely on retrieving the inherited upstream identity from keys.openpgp.org.
+- The Android JKS keystore is a long-lived app identity. Back it up securely and do not replace it after distribution without a deliberately designed Android signing-key upgrade path.

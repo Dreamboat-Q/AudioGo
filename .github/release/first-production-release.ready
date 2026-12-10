@@ -1,0 +1,8 @@
+Audio-Go first production release activation marker
+
+This one-time marker is intentionally included in PR #9 so its merge to protected main
+starts the Production signing preflight and v1.0.0 tag workflow.
+
+It contains no credentials. The workflow validates all six Production signing secrets
+before creating the annotated release tag. Keep this file unchanged after the first
+release so unrelated workflow maintenance does not trigger another initial release.

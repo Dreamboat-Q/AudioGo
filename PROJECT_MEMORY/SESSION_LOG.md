@@ -784,3 +784,13 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Fixed first-release scope remains 15 tasks (#1–#7, #18–#20, #22–#26); microphone #8–#17 and #21 remain future backlog.
 - Source implementation 15/15 per tracker; physical acceptance 0/15. No weighted total because task weights are undefined.
 - No actual handset or PC acoustic test has run. Emulator lifecycle and encoder-only Opus measurements must not be described as end-to-end latency or physical acceptance.
+
+## 2026-12-10 — project-owned signing key generation and PR #9
+
+- Inspected the hardcoded upstream fingerprint `39CC5E917268B9C8BCDF8808CD07F0895F742E6F` against keys.openpgp.org. The returned public key UID was `Echa Apriliyanto (Windows)`, not an Audio-Go project identity; it must not be used to sign the fork's release.
+- Generated Android JKS keystore: RSA 4096 / SHA256withRSA, alias `audiogo-release`, 10,000-day validity. Generated independent random store and key passwords.
+- Generated Ed25519 GPG signing identity `Audio-Go Release Signing <release@audiogo.invalid>`, fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`. The `.invalid` UID address is a non-routable label, not a contact address.
+- Actual local Android checks passed: Base64 decode, keytool list/alias/store password, and key password import into a temporary PKCS#12 store.
+- Actual local GPG checks passed: import, exact fingerprint pin, passphrase unlock, detached sign and verify. The preflight-equivalent test completed with PASS; no credential value was printed into repo files.
+- Opened PR #9: `fix(release): use project-owned signing identity`. It updates both `.github/workflows/release.yml` and `.github/workflows/publish-release-tag.yml`, changes release notes to import `pubkey.asc`, and adds `docs/RELEASE_SIGNING.md`.
+- Production GitHub Environment secret upload remains pending. Do not rerun failed tag job until PR #9 is merged and all six Production secrets are saved.

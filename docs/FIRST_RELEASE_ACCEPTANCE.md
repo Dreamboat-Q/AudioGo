@@ -174,3 +174,8 @@ The current Android service requests audio focus only in Exclusive mode. Its `AU
 - Main push CI `48468802041` was still in progress on Windows and Android backend jobs at latest poll.
 - Production tag workflow `48468802135` / job `148887492679` stopped before tag creation because `ANDROID_KEYSTORE_BASE64` was missing from Production. No tag or public Release exists. Configure the six signing secrets, then rerun this job.
 - Physical Windows + Android handset acceptance remains 0/15; emulator results do not substitute for audible playback, OEM background, AP/hotspot/DHCP or calibrated latency checks.
+
+## 2026-12-10 — release-signing identity checkpoint
+
+- A project-owned Android JKS and Ed25519 GPG signing identity have been generated and passed local preflight-equivalent validation. Current GPG fingerprint: `2F524D87BE62002ECC64F3B191328E45634037AA`.
+- The workflow fingerprint replacement is proposed in PR #9. GitHub Production environment secrets are not yet configured, and no official signed release/tag has been produced. These items remain acceptance blockers.

@@ -263,3 +263,21 @@ Artifact links:
 - 10 ms Opus encoder-only benchmark at 48 kHz stereo / 128 kbps: 100 packets/s, p50 163.20 µs, p95 180.80 µs, mean payload 161.02 B, estimated IPv4/UDP 158.41 kbps. It excludes capture/network/jitter/decode/output and does not represent ear-to-ear latency. Production remains 10 ms.
 - Source implementation remains 15/15 per the tracker; no new first-release end-user feature task was completed in this release-preflight delta. Physical acceptance remains 0/15. No agreed task weights exist; no overall percentage is calculated.
 - Real device acceptance remains the user's final pass and is not a blocker to independent engineering. Actual Production secrets and PR approval/merge remain the gates before publishing.
+
+## 2026-12-10 — generated production signing materials (local validation)
+
+- Generated a project-owned Android JKS keystore (RSA 4096, alias `audiogo-release`) and an Ed25519 OpenPGP signing key (fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`). These are actual proposed production credentials, not the disposable keys used by CI test fixtures.
+- Android checks passed: Base64 decode, keytool alias/store-password validation, and key-password unlock/private-key import into a temporary PKCS#12 store.
+- GPG checks passed: private-key import, exact pinned-fingerprint match, passphrase unlock, detached signing and verification in an isolated GPG home.
+- The repository preflight-equivalent script completed successfully with the generated materials. GitHub Production secrets have not yet been written; therefore the hosted production preflight/tag/release is not yet verified.
+
+## 2026-12-10 — exact PR #9 candidate validation
+
+- PR head 79b0e6b7752efc423126fc598446bf2b39cf308b.
+- CI Validation run 48481039279: SUCCESS 8/8 — Windows backend, Android backend, frontend, Website, dependency audit, signing-preflight tests, rollback safety, aggregate CI.
+- Test Builds run 48481039301: SUCCESS 4/4 — Windows desktop build; MSI install/launch/uninstall; Android Universal and ARM64 debug APK builds/uploads; Android API31 and API36 emulator install/launch/playback-service lifecycle/uninstall.
+- Artifact IDs: Windows x64 16369862930; MSI 16369793836; Opus benchmark 16370626946; Android Universal 16370729274; Android ARM64 16371487652.
+- These are debug/test artifacts, not signed production downloads. They do not prove real-device audio output or calibrated ear-to-ear latency.
+- Project-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA. Local JKS and GPG key checks passed. User confirmed six Production secrets saved; hosted preflight remains pending.
+- A one-time marker in PR #9 starts Production preflight on merge. The workflow must validate all six secrets before it pushes v1.0.0. No tag or public Release exists yet.
+- Source implementation remains 15/15; physical acceptance remains 0/15.
