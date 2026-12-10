@@ -1,3 +1,15 @@
+## Current release checkpoint — 2026-12-10 (post v1.0.0 release-gate failure)
+
+- PR #9 merged into protected main as c410f27ffa49d7456b6f5d3c68e0513e398b35b2; pre-merge exact head d7e10f54b2c77062a818fd270b184a39f8c63529 passed CI 8/8 (48484328352) and Test Builds 4/4 (48484328334).
+- The six GitHub Production signing secrets were validated on real hosted runners: tag preflight 48485771103 SUCCESS and Release preflight 48485796156 SUCCESS. Android JKS credentials and project-owned GPG identity both unlocked and passed sign/verify.
+- v1.0.0 annotated tag currently points to c410f27ffa49d7456b6f5d3c68e0513e398b35b2.
+- Formal Release run 48485796156 built Windows x64 release artifacts, private Draft, Windows MSI and Android Universal/ARM64 signed APKs. Windows MSI install/launch/uninstall passed.
+- Android final verification failed because the workflow hardcoded versionCode=10000. The actual APK metadata was package com.apir.gemacast, versionName=1.0.0, versionCode=1000000. Tauri v2 default SemVer formula makes 1000000 correct for 1.0.0; this is an erroneous test expectation, not an app build/signing failure. The step stopped before apksigner verification/emulator installation.
+- Draft Release 476258595 remains private. GPG asset signatures, pubkey.asc, updater.json and public announce were skipped. No public release.
+- Repair branch fix/android-release-version-code-check updates the Android check to derive expected versionCode from explicit bundle.android.versionCode or Tauri SemVer formula, and validates app version against release tag. Re-run full release only after exact-head CI/build pass and the repair is merged.
+- Physical PC + handset acceptance remains 0/15. Do not treat emulator lifecycle/encoder benchmarks as acoustic latency evidence.
+- GPG fingerprint remains 2F524D87BE62002ECC64F3B191328E45634037AA; never use inherited upstream fingerprint.
+
 ## 2026-12-10 — Audio-Go-owned release signing identity checkpoint
 
 - PR #8 is merged; current protected main at checkpoint: `14e1dd3b761a01c081e2a9e1366837e12a5fe02a`.
