@@ -1,0 +1,52 @@
+name: Resume Audio-Go v1.0.0 Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/release/resume-v1.0.0-ready
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: resume-audiogo-v1.0.0-release
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: Dispatch corrected v1.0.0 Release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Verify corrected release workflow, tag, and private Draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: v1.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'EXPECTED_VERSION_CODE' .github/workflows/release.yml
+          gh api "repos/${REPOSITORY}/git/ref/tags/${TAG}" >/dev/null
+          is_draft="$(gh release view "${TAG}" --repo "${REPOSITORY}" --json isDraft --jq .isDraft)"
+          if [[ "${is_draft}" != "true" ]]; then
+            echo "::error::Expected the existing v1.0.0 Release to remain a private Draft; refusing to dispatch."
+            exit 1
+          fi
+          echo "PASS: corrected workflow, existing tag, and private Draft verified."
+
+      - name: Start a fresh signed Release against corrected main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --repo "${REPOSITORY}" --ref main --field tag=v1.0.0
+          echo "Dispatched release.yml against main for the existing v1.0.0 tag."
