@@ -1,3 +1,14 @@
+## 2026-12-10 — current PR #10 release repair checkpoint
+
+- Protected main: c410f27ffa49d7456b6f5d3c68e0513e398b35b2. PR #9 merged project-owned signing identity; main CI 48485771134 SUCCESS 8/8.
+- Production signing preflight passed twice: tag run 48485771103 and formal Release run 48485796156.
+- v1.0.0 annotated tag points to c410f27; private Draft Release 476258595 remains unpublished.
+- Formal Release 48485796156 failed at Android metadata guard: actual versionCode 1000000 for Tauri 1.0.0, old hard-coded assertion expected 10000. It failed before apksigner and emulator. Windows MSI build/install/launch/uninstall passed.
+- PR #10 fixes versionCode by explicit config override or Tauri SemVer formula. Code head 99dc1df passed CI 8/8 and Test Builds 4/4, including Android Universal/ARM64 debug APKs and API31/API36 emulator checks.
+- PR #10 includes one-shot resume workflow. Latest PR head a586ec3e608463f37b86b2145f7550eb25145fd5: CI 48592258352 SUCCESS 8/8; Test Builds 48592258420 still running. The workflow/docs commit must be validated on this exact SHA.
+- Source implementation 15/15; physical acceptance 0/15; task weights undefined.
+- Remaining Release gates: formal APK metadata + apksigner + no-microphone permission + API31 emulator; GPG asset signatures, pubkey.asc, updater.json and public announce. Keep Draft private until all pass.
+
 ## Current release checkpoint — 2026-12-10 (post v1.0.0 release-gate failure)
 
 - PR #9 merged into protected main as c410f27ffa49d7456b6f5d3c68e0513e398b35b2; pre-merge exact head d7e10f54b2c77062a818fd270b184a39f8c63529 passed CI 8/8 (48484328352) and Test Builds 4/4 (48484328334).
