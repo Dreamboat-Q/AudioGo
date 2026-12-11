@@ -811,3 +811,9 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Rebased PR #14 onto the new main after detecting the original branch had diverged. Replayed only the same six files and preserved the merged #13 task-tracker update. Exact rebased head CI 8/8 and Test Builds 4/4 passed, including Windows MSI install/launch/uninstall and Android API31/API36 emulator lifecycle. Merged PR #14 by protected Squash.
 - Main is now `9143cf26a727b3eb529a869827371f5a1e8b14e3`; PR #13 and #14 source fixes are merged. Physical acceptance remains separate and untested.
 - Next: rebase/compact docs PR #15 on this main; then rebase PR #12's release-resume workflow/marker onto the final main while preserving compact memory files and the physical acceptance additions. Keep the v1.0.0 Draft private until full signed-release verification.
+
+ 
+## 2026-12-11 — PR #15 rebase and handoff self-audit
+- Rebased the seven-file memory update onto main after PR #13/#14 merges. New checkpoint branch was ahead 1 / behind 0 and changed only PROJECT_MEMORY documents.
+- Independent review caught that the copied LATEST_HANDOFF still said PR #15 needed rebasing. Corrected the handoff to reflect the rebased state and require live exact-HEAD CI/Test Builds verification; this intentional documentation correction creates a new PR #15 head and invalidates the previous head's running checks.
+- PR #15 body and live PR status must be refreshed after the correction. Merge only when the new exact HEAD's CI Validation + Test Builds pass.
