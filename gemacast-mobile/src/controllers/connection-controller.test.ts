@@ -776,6 +776,33 @@ describe('automatic paired-server selection', () => {
     expect(useAppStore.getState().connectedStreamer?.deviceId).toBe('pc-fast');
   });
 
+  it('reconnects to a paired PC after its live session registry was reset', async () => {
+    prepareCandidates();
+    setupInvokeMock({
+      get_paired_pc_ids: ['pc-slow'],
+      probe_streamer: async () => ({
+        deviceId: 'pc-slow',
+        streamerName: 'Slow PC',
+        isOffline: false,
+        // The PC's runtime session registry is empty after restart, while its
+        // persistent trusted-device record can still authorize this phone.
+        deviceRegistered: false,
+      }),
+      connect_to_streamer: undefined,
+      apply_playback_settings: undefined,
+      establish_websocket: undefined,
+      get_audio_sources: [[], { supportsProcessCapture: false }],
+      get_process_list: [],
+    });
+
+    await connectionController.reconnectToBestPairedStreamer();
+
+    const connectCall = invokeCalls.find((call) => call.cmd === 'connect_to_streamer');
+    expect(connectCall).toBeTruthy();
+    expect((connectCall!.args as Record<string, unknown>).ip).toBe('192.168.1.10');
+    expect(useAppStore.getState().connectedStreamer?.deviceId).toBe('pc-slow');
+  });
+
   it('selects the lowest measured probe RTT when no last PC is saved', async () => {
     prepareCandidates(null);
     setupInvokeMock({

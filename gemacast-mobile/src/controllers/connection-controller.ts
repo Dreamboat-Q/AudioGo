@@ -153,11 +153,12 @@ export class ConnectionController {
               deviceId: state.deviceInfo.deviceId,
             });
             const rttMs = Math.max(0, performance.now() - startedAt);
-            if (
-              presence.deviceId !== streamer.deviceId ||
-              presence.isOffline ||
-              presence.deviceRegistered === false
-            ) {
+            // The probe's deviceRegistered field reflects the PC's transient
+            // active-session registry, not its persisted pairing trust. A PC
+            // restart or expired session can legitimately return false for a
+            // phone that is still trusted. The local paired-ID allowlist limits
+            // candidates; connect() re-verifies the pinned PC identity.
+            if (presence.deviceId !== streamer.deviceId || presence.isOffline) {
               return null;
             }
             return {
