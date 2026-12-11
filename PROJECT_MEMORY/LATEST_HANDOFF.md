@@ -1,38 +1,41 @@
 # Audio-Go — Latest Handoff
 
-Date: 2026-12-10 (Asia/Singapore)
+Date: 2026-12-10
 Repository: Dreamboat-Q/AudioGo
-Protected main: 14e1dd3b761a01c081e2a9e1366837e12a5fe02a
-PR #9: fix(release): use an Audio-Go-owned signing identity
-PR branch: fix/project-owned-release-signing
-Latest validated PR head: 79b0e6b7752efc423126fc598446bf2b39cf308b
+Protected main: c410f27ffa49d7456b6f5d3c68e0513e398b35b2
+Merged PRs: #7, #8, #9
+Open PR: #10 — fix(release): derive Android versionCode from Tauri SemVer
+Branch: fix/android-release-version-code-check
+Last code-verified PR #10 head: 99dc1df0d2474daed7714fa642486ab8e7a115d4
+Latest branch head after one-shot resume workflow: 921796a81f8b57aebf52985c2d6b5940871bdf7b (must be revalidated)
 
-## Verified PR state
-- PR #9 is open, non-draft and mergeable. Main ruleset #28804009 is active: PR required, CI + Website Checks required, Squash only, no bypass, zero required approvals.
-- CI Validation 48481039279: SUCCESS 8/8 on PR head 79b0e6b7752efc423126fc598446bf2b39cf308b.
-- Test Builds 48481039301: SUCCESS 4/4 on the same exact head.
-- Windows portable app built; Windows MSI built and passed install/launch/uninstall; Android Universal and ARM64 debug APKs built; Android API31 and API36 x86_64 emulator lifecycle passed.
-- Test artifacts: Windows x64 16369862930; MSI 16369793836; Opus benchmark 16370626946; Android Universal 16370729274; Android ARM64 16371487652. These are debug/test artifacts only.
-- cargo-dist release targets Windows x64 only; Android builds Universal and ARM64. Linux/macOS release targets are not configured.
+## Verified main / release state
+- PR #7 merged as 5814b66; PR #8 merged as 14e1dd3; PR #9 merged as c410f27.
+- Main CI run 48485771134: SUCCESS 8/8.
+- PR #9 exact head d7e10f54b2c77062a818fd270b184a39f8c63529: CI 48484328352 SUCCESS 8/8; Test Builds 48484328334 SUCCESS 4/4.
+- Production signing preflight passed twice: tag run 48485771103 and formal Release run 48485796156. JKS store/alias/key password and GPG fingerprint/passphrase/detached signature were validated on hosted runners.
+- Annotated tag v1.0.0 points to c410f27. Private Draft Release ID 476258595 remains unpublished.
+- Formal Release 48485796156: plan, signing preflight, Windows x64 cargo-dist, global artifacts, Draft host, MSI build, MSI install/launch/uninstall and Android APK build/sign succeeded. Android metadata guard failed because it expected versionCode 10000; actual Tauri APK metadata is package com.apir.gemacast, versionName 1.0.0, versionCode 1000000.
+- The faulty guard stopped before apksigner verification and API31 emulator installation. GPG signatures, pubkey.asc, updater.json and public announce were skipped.
 
-## Signing
-- Audio-Go GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA; UID Audio-Go Release Signing <release@audiogo.invalid>.
-- Do not use inherited upstream fingerprint 39CC5E917268B9C8BCDF8808CD07F0895F742E6F.
-- Android keystore: JKS, alias audiogo-release, RSA-4096. Local keytool store/alias/key-password tests and GPG import/fingerprint/passphrase/signature tests passed.
-- User confirmed six GitHub Production secrets were saved. GitHub does not reveal values after saving. They are not technically verified until the hosted preflight passes.
-- PR #9 adds a one-time marker .github/release/first-production-release.ready to the tag workflow path filter. Merging PR #9 starts preflight automatically. The workflow validates all six values before pushing v1.0.0; on failure it stops without creating a tag. On success it tags main and dispatches release.yml.
-- No v1.0.0 tag or public Release exists yet. Do not rerun stale tag workflow run 48468802135; it used the old fingerprint.
+## PR #10 fix and validation
+- Guard now derives Android versionCode from explicit bundle.android.versionCode or Tauri SemVer formula major*1,000,000 + minor*1,000 + patch; it verifies app version equals the release tag.
+- Exact code head 99dc1df0d2474daed7714fa642486ab8e7a115d4: CI 48585540199 SUCCESS 8/8; Test Builds 48585540189 SUCCESS 4/4.
+- Windows desktop/MSI installation, launch, uninstall passed; Android Universal and ARM64 debug APK builds passed; API31 and API36 x86_64 emulator install/launch/uninstall passed.
+- Test artifacts: Windows x64 16424277105; MSI 16426325168; Opus 16422984929; Android Universal 16425513458; Android ARM64 16425372563.
+- A one-shot resume workflow with marker .github/release/resume-v1.0.0-ready is included in PR #10. On merge, it checks the corrected guard, existing tag and private Draft, then dispatches release.yml on main. It uses GITHUB_TOKEN with actions:write; no credentials are added.
+- Current branch head 921796a adds the dispatcher. CI/Test Builds must be rerun for this exact head before merge.
 
-## Next actions
-1. Wait for validation on the new PR head with one-time marker + memory updates.
-2. Squash merge PR #9 using the exact validated head SHA.
-3. Inspect the automatically triggered Production preflight/tag workflow; if preflight fails, report only the exact missing/invalid secret name, never its value.
-4. Confirm v1.0.0 points to the merge commit and release.yml has started.
-5. Verify all release gates and public assets: Windows MSI, Android Universal/ARM64 APK, APK package/version/signatures, GPG signatures, pubkey.asc, updater.json, install tests, and public Release.
+## Next steps
+1. Verify CI + Test Builds on current PR #10 head 921796a.
+2. Squash merge PR #10 through protected main.
+3. Verify resume-v1.0.0-release workflow dispatched a new release.yml run with ref main and tag v1.0.0.
+4. Verify both formal APKs: package, versionName, derived versionCode, apksigner, no microphone permission, API31 emulator install/launch/uninstall.
+5. Verify MSI gate, GPG signatures for all assets, exported pubkey.asc fingerprint, updater.json, then publish the Draft.
+6. Verify public Release URL, asset list and digests; append final evidence to memory.
 
-## Product scope and physical acceptance
-- First-release tasks: #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 deferred.
-- Source implementation 15/15; physical acceptance 0/15.
-- Physical PC + handset audible playback, gain/mute, app background/screen-off, Wi-Fi/AP/hotspot/DHCP, multi-PC fallback, route changes and calibrated acoustic latency remain unverified.
-- API31/API36 emulators establish lifecycle only, not physical playback, OEM Doze behavior, RF quality or ear-to-ear latency. Opus benchmark is encoder-only; 10 ms remains production frame.
-- Keep PR #4 Draft/out of scope. Do not invent an overall progress percentage because task weights are undefined.
+## Scope and acceptance
+- First-release tasks: #1–#7, #18–#20, #22–#26. Source implementation remains 15/15; physical acceptance remains 0/15.
+- CI, debug builds and emulators do not prove physical playback, RF quality, OEM Doze, Bluetooth route behavior or calibrated ear-to-ear latency.
+- Production Opus frame remains 10 ms; encoder-only benchmark is not end-to-end latency.
+- Keep PR #4 Draft/out of scope (microphone and USB/ADB). No agreed task weights; no weighted overall percentage.

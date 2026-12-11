@@ -1,0 +1,11 @@
+Audio-Go v1.0.0 release-resume marker.
+
+This one-time marker is merged with the Android versionCode gate repair.
+When it reaches protected main, resume-v1.0.0-release.yml verifies that:
+- the corrected Android versionCode guard exists;
+- the annotated v1.0.0 tag exists; and
+- the v1.0.0 GitHub Release remains a private Draft.
+
+It then dispatches release.yml against main for tag v1.0.0. The workflow_dispatch
+uses the optional tag_created input default (false), preserving the pre-existing tag
+on rollback. Do not modify or re-add this marker after the first resume attempt.

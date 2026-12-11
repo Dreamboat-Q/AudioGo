@@ -1,22 +1,26 @@
 # Current recovery checkpoint — 2026-12-10
 
-This checkpoint supersedes earlier dated status notes below. Read LATEST_HANDOFF.md next, then CURRENT_STATUS.md, TASK_TRACKER.md, BLOCKERS.md and TEST_RESULTS.md.
+Read LATEST_HANDOFF.md next, then CURRENT_STATUS.md, TASK_TRACKER.md, BLOCKERS.md and TEST_RESULTS.md. This checkpoint supersedes earlier notes below where they conflict.
 
-- Repository: Dreamboat-Q/AudioGo; protected main: 14e1dd3b761a01c081e2a9e1366837e12a5fe02a.
-- PR #9 branch fix/project-owned-release-signing, head 79b0e6b7752efc423126fc598446bf2b39cf308b. CI Validation 48481039279 SUCCESS 8/8; Test Builds 48481039301 SUCCESS 4/4.
-- Windows desktop + MSI install/launch/uninstall passed. Android Universal/ARM64 debug APKs built. Android API31/API36 emulator lifecycle passed.
-- Audio-Go-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA. Do not use inherited upstream fingerprint 39CC5E917268B9C8BCDF8808CD07F0895F742E6F.
-- User confirmed all six GitHub Production Environment secrets were saved. Their values cannot be read back; actual Production preflight is still required.
-- PR #9 includes a one-time release trigger marker; merge will run preflight before tag creation. No v1.0.0 tag/public Release exists at this checkpoint. Do not rerun stale failed job 48468802135.
-- Source implementation remains 15/15; physical PC + Android handset acceptance remains 0/15. Emulator tests are not physical playback or ear-to-ear latency.
+- Repository: Dreamboat-Q/AudioGo. Protected main: c410f27ffa49d7456b6f5d3c68e0513e398b35b2.
+- PR #9 merged. Project-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA; inherited upstream fingerprint 39CC5E917268B9C8BCDF8808CD07F0895F742E6F must never be reused.
+- Production signing credentials passed hosted preflights in tag run 48485771103 and formal Release run 48485796156. JKS and GPG fingerprint/passphrase/signature were validated.
+- Annotated v1.0.0 tag points to c410f27. Private Draft Release 476258595 exists; do not publish until every gate passes.
+- Formal Release 48485796156 passed plan, signing preflight, Windows build, Draft host, MSI build/install/launch/uninstall and Android APK build/sign. Android test failed because it hard-coded versionCode 10000 while the APK correctly reported 1000000 for Tauri 1.0.0; failure was before apksigner/emulator checks. GPG signatures, pubkey.asc, updater.json and announce were skipped.
+- PR #10 code head 99dc1df passed CI 48585540199 8/8 and Test Builds 48585540189 4/4: Windows MSI, Android Universal/ARM64 debug builds, API31/API36 emulator install/launch/uninstall.
+- PR #10 includes a one-shot resume workflow and marker. When merged, it verifies corrected release guard, existing v1.0.0 tag and private Draft, then dispatches release.yml on main.
+- Latest PR #10 head is a586ec3e608463f37b86b2145f7550eb25145fd5. CI run 48592258352 SUCCESS 8/8. Test Builds run 48592258420 is still in progress (Windows and Android jobs). Do not merge before this exact head's Test Builds passes.
+- Source implementation remains 15/15. Physical acceptance remains 0/15. No task weights exist; do not invent a weighted overall percentage.
 - Keep PR #4 Draft and out of scope (microphone and USB/ADB).
 
 ## Recovery sequence
-1. Validate new PR head's CI and Test Builds.
-2. Squash merge PR #9 through protected main.
-3. Check Production preflight. Only on success will the automated workflow push v1.0.0 and dispatch the signed Release.
-4. Verify Windows MSI, Android Universal/ARM64 APK, package/version, APK signatures, GPG signatures, pubkey.asc, updater.json and public Release.
-5. Record physical acceptance separately; current status is 0/15.
+1. Finish Test Builds 48592258420 on exact head a586ec3.
+2. Squash merge PR #10 through protected main.
+3. Verify one-shot resume workflow dispatches release.yml against main.
+4. Pass formal APK metadata, apksigner, no-microphone permission and API31 install/launch/uninstall gates; confirm MSI gate.
+5. Pass GPG signatures for all assets, pubkey.asc fingerprint, updater.json and final announce.
+6. Verify public Release URL/assets/digests and append final evidence.
+7. Keep physical acceptance separate; status remains 0/15.
 
 ---
 ## 2026-12-10 — Audio-Go-owned release signing identity checkpoint

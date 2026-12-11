@@ -688,6 +688,35 @@ jobs:
             exit 1
           fi
 
+          CONFIG="gemacast-mobile/src-tauri/tauri.conf.json"
+          APP_VERSION=$(jq -r '.version // empty' "$CONFIG")
+          TAG_VERSION="${TAG#v}"
+          if [ -z "$APP_VERSION" ] || [ "$APP_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Tauri app version ($APP_VERSION) does not match release tag ($TAG_VERSION)"
+            exit 1
+          fi
+
+          # Tauri v2 derives Android versionCode from SemVer as
+          # major*1,000,000 + minor*1,000 + patch unless an explicit
+          # bundle.android.versionCode override is configured.
+          VERSION_CODE_OVERRIDE=$(jq -r '.bundle.android.versionCode // empty' "$CONFIG")
+          if [ -n "$VERSION_CODE_OVERRIDE" ]; then
+            EXPECTED_VERSION_CODE="$VERSION_CODE_OVERRIDE"
+          else
+            VERSION_CORE="${APP_VERSION%%[-+]*}"
+            IFS='.' read -r VERSION_MAJOR VERSION_MINOR VERSION_PATCH <<< "$VERSION_CORE"
+            if [[ ! "$VERSION_MAJOR" =~ ^[0-9]+$ || ! "$VERSION_MINOR" =~ ^[0-9]+$ || ! "$VERSION_PATCH" =~ ^[0-9]+$ ]]; then
+              echo "::error::Cannot derive Android versionCode from Tauri app version: $APP_VERSION"
+              exit 1
+            fi
+            EXPECTED_VERSION_CODE=$((VERSION_MAJOR * 1000000 + VERSION_MINOR * 1000 + VERSION_PATCH))
+          fi
+          if [[ ! "$EXPECTED_VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || (( EXPECTED_VERSION_CODE > 2100000000 )); then
+            echo "::error::Invalid Android versionCode in Tauri config: $EXPECTED_VERSION_CODE"
+            exit 1
+          fi
+          echo "Expected Android package version: $APP_VERSION (versionCode $EXPECTED_VERSION_CODE)"
+
           for APK in "$APK_PATH" "$ARM64_APK_PATH"; do
             if [ ! -s "$APK" ]; then
               echo "::error::Required signed APK is missing or empty: $APK"
@@ -697,16 +726,16 @@ jobs:
             PKG=$(echo "$BADGING" | grep "^package:" | head -1)
             echo "$APK: $PKG"
 
-            if ! echo "$PKG" | grep -q "name='com.apir.gemacast'"; then
+            if [[ "$PKG" != *"name='com.apir.gemacast'"* ]]; then
               echo "::error::Unexpected package name in $APK: $PKG"
               exit 1
             fi
-            if ! echo "$PKG" | grep -q "versionCode='10000'"; then
-              echo "::error::Expected Android versionCode 10000 (1.0.0) in $APK: $PKG"
+            if [[ "$PKG" != *"versionCode='$EXPECTED_VERSION_CODE'"* ]]; then
+              echo "::error::Expected Android versionCode $EXPECTED_VERSION_CODE for app version $APP_VERSION in $APK: $PKG"
               exit 1
             fi
-            if ! echo "$PKG" | grep -q "versionName='1.0.0'"; then
-              echo "::error::Expected Android versionName 1.0.0 in $APK: $PKG"
+            if [[ "$PKG" != *"versionName='$APP_VERSION'"* ]]; then
+              echo "::error::Expected Android versionName $APP_VERSION in $APK: $PKG"
               exit 1
             fi
 
