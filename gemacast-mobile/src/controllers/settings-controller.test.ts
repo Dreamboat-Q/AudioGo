@@ -31,6 +31,7 @@ function connected() {
 
 describe('useSettings matchPcVolume', () => {
   it('stores the choice without an IPC call while nothing is connected', async () => {
+    useAppStore.getState().updateSettings({ matchPcVolume: false });
     const { result } = renderHook(() => useSettings());
 
     await result.current.update({ matchPcVolume: true });
@@ -40,6 +41,7 @@ describe('useSettings matchPcVolume', () => {
   });
 
   it('pushes the choice to the session while connected', async () => {
+    useAppStore.getState().updateSettings({ matchPcVolume: false });
     connected();
     const { result } = renderHook(() => useSettings());
 
@@ -51,6 +53,7 @@ describe('useSettings matchPcVolume', () => {
   });
 
   it('leaves the setting untouched when the session rejects it', async () => {
+    useAppStore.getState().updateSettings({ matchPcVolume: false });
     setupInvokeMock({
       set_match_pc_volume: () => {
         throw new Error('denied');

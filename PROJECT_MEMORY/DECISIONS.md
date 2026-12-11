@@ -93,3 +93,10 @@ Last reconciled: 2026-12-05
 - Audio-Go must not sign its fork's releases using the inherited upstream GPG public-key identity (the corresponding public UID names another individual). Use the newly generated project-owned Ed25519 key, fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`, and ship `pubkey.asc` with every signed release.
 - Verification instructions must import the public key bundled with the release; do not rely on retrieving the inherited upstream identity from keys.openpgp.org.
 - The Android JKS keystore is a long-lived app identity. Back it up securely and do not replace it after distribution without a deliberately designed Android signing-key upgrade path.
+
+
+## 2026-12-11 — default PC-to-phone volume synchronization
+
+- New installs default `matchPcVolume` to enabled so changes to Windows system/Audio-Go session volume and mute are reflected in the phone's Audio-Go playback gain, as required for the core PC-volume-control experience.
+- Users can turn Match Volume With PC off at any time to restore independent phone playback volume. Existing saved boolean preferences are preserved; this changes only first-run / missing-setting default behavior.
+- The PC watcher continues to report endpoint + Audio-Go process-session gain; no new UI notification or status indicator is added.

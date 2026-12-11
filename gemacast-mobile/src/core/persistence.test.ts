@@ -97,6 +97,11 @@ describe('settings persistence', () => {
     expect(localStorage.getItem('gemacast_last_mode')).toBeNull();
   });
 
+  it('matches PC volume by default so Windows volume controls phone playback', () => {
+    expect(DEFAULT_SETTINGS.matchPcVolume).toBe(true);
+    expect(loadSettings().matchPcVolume).toBe(true);
+  });
+
   it('loadSettings returns defaults when empty', () => {
     const loaded = loadSettings();
     expect(loaded).toEqual(DEFAULT_SETTINGS);
