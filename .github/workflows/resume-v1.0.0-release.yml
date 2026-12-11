@@ -38,7 +38,7 @@ jobs:
           RELEASE_ID: "476258595"
           # The only accepted old target is the original v1.0.0 release source.
           PREVIOUS_TAG_COMMIT: c410f27ffa49d7456b6f5d3c68e0513e398b35b2
-          GITHUB_SHA: ${{ github.sha }}
+          SOURCE_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -58,7 +58,7 @@ jobs:
             exit 1
           fi
 
-          if [[ "${old_target}" == "${GITHUB_SHA}" ]]; then
+          if [[ "${old_target}" == "${SOURCE_SHA}" ]]; then
             echo "PASS: ${TAG} already points to this exact release-source commit."
           elif [[ "${old_target}" == "${PREVIOUS_TAG_COMMIT}" ]]; then
             git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
