@@ -292,3 +292,19 @@ Artifact links:
 - PR #11 fixes the resume workflow to query Release ID, validates both tag name and draft, and edits the one-shot marker to retrigger after merge. Validate its newest SHA and its own CI/Test Builds.
 - Tag v1.0.0 remains at c410f27; Draft stays private. Formal Android apksigner/emulator, GPG asset signatures, pubkey.asc, updater.json and public announce are still pending.
 - Physical acceptance remains 0/15.
+
+ 
+## 2026-12-11 — PR #13 PC restart reconnect fix and merge
+- PR #13 exact head `ae8092a2e474f003f1fe17b9656a9ea9fb101149`: CI Validation run `48748845629` SUCCESS (8 jobs); Test Builds `48748845779` SUCCESS (4 jobs).
+- Squash merge commit / main SHA: `ab7f85122d82b6f6ad8c2ae884435d7e0a235500`; post-merge main CI run `48800375440` SUCCESS on that exact SHA.
+- Root cause: probe `deviceRegistered` represented volatile active-session membership, not durable pairing trust. Fix removes that incorrect filter but retains paired-ID allowlist, device-ID/offline checks and authenticated certificate/trust handshake.
+- This closes source implementation work for #20; physical PC restart/session expiry and wireless recovery tests remain pending. CI/emulator are not physical acceptance.
+
+## 2026-12-11 — PR #14 default PC volume matching, rebase, validation and merge
+- Original PR head `b52c11a38a8f7795397f467ccb6ceaaa442ec258` diverged after #13 merged. Replayed the same six-file change onto current main; final PR head `238fb45f17d7c4b52c3160bc7a37992a8bbd1f8c`, one commit ahead / zero behind base `ab7f85122d82b6f6ad8c2ae884435d7e0a235500`.
+- First CI attempt on the old branch exposed two tests whose preconditions assumed the former false default. Corrected by explicitly setting `matchPcVolume=false` in toggle/rejection tests; added an independent test that DEFAULT_SETTINGS and loadSettings default to true. No tests removed or weakened.
+- Exact final-head CI Validation `48800834999`: SUCCESS, all 8 jobs.
+- Exact final-head Test Builds `48800835027`: SUCCESS, all 4 jobs — Windows desktop/MSI build and install/launch/uninstall; Opus frame benchmark; Android Universal + ARM64 debug APK; Android API 31 and API 36 emulator install/launch/uninstall.
+- Exact-head artifacts: Windows portable `16530990874` (SHA-256 `6535e195f492646d6cb17cb94b187cd9aa9f8acfbca0008dccb74eb8b8819677`); Android Universal `16530775618` (`76caf2820ccb6f85be4d282c38bc906e1c30a39281778853ec6f362cbe0a235f`); MSI install test `16529878349` (`6e03a94f84dc2c09fe6befbfd28e2b17f2ab9afd0f814fd5ca7f02cc038f1295`, expires 2026-12-14); Android ARM64 `16529393778` (`005d282b4f2f616fb0f100a8a3c1b7d0740ffaaf1c9bcd64702348c04324f669`); Opus benchmark `16529353566` (`179f94a4f319c767f80ce622353d04857a4c20205c1b9f421e963c569c61e6f2`).
+- Squash merge commit / main SHA: `9143cf26a727b3eb529a869827371f5a1e8b14e3`. Post-merge main CI run `48802588146` was still in progress at the time this note was drafted; refresh before recording final outcome.
+- No Windows/Android physical-device acceptance was performed. Volume/mute behavior and actual audio continuity remain unverified on the user's hardware.

@@ -804,3 +804,10 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Opened PR #11 to replace CLI tag lookup with Release ID API and validate tag_name/draft, plus update marker to re-trigger.
 - PR #11 current recorded head 9be6c8effe31f84a02a2904ccbb380b8920917e6; re-check newest SHA and pass CI/Test Builds before merge.
 - No public Release. GPG asset signatures, pubkey.asc, updater.json and publish still pending; physical acceptance 0/15.
+
+ 
+## 2026-12-11 — merge reconnect + default PC-volume work; prepare memory compaction
+- Merged PR #13 after exact-head CI 8/8 and Test Builds 4/4. It fixes the PC-restart bug caused by confusing volatile active-session Presence with persistent pairing trust; paired-ID allowlist and authenticated trust checks remain.
+- Rebased PR #14 onto the new main after detecting the original branch had diverged. Replayed only the same six files and preserved the merged #13 task-tracker update. Exact rebased head CI 8/8 and Test Builds 4/4 passed, including Windows MSI install/launch/uninstall and Android API31/API36 emulator lifecycle. Merged PR #14 by protected Squash.
+- Main is now `9143cf26a727b3eb529a869827371f5a1e8b14e3`; PR #13 and #14 source fixes are merged. Physical acceptance remains separate and untested.
+- Next: rebase/compact docs PR #15 on this main; then rebase PR #12's release-resume workflow/marker onto the final main while preserving compact memory files and the physical acceptance additions. Keep the v1.0.0 Draft private until full signed-release verification.
