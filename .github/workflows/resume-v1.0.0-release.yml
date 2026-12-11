@@ -8,9 +8,8 @@ on:
       - .github/release/resume-v1.0.0-ready
 
 # Draft Releases are visible only to credentials with repository push access.
-# contents: write is therefore required for GITHUB_TOKEN to inspect the
-# existing private Draft by release ID. actions: write is required to dispatch
-# the corrected release workflow. No package/code contents are changed here.
+# contents: write is required both to inspect the private Draft and to realign
+# the still-unpublished annotated tag. actions: write dispatches the final build.
 permissions:
   actions: write
   contents: write
@@ -21,39 +20,76 @@ concurrency:
 
 jobs:
   dispatch:
-    name: Dispatch corrected v1.0.0 Release
+    name: Verify Draft, align release tag, and dispatch signed build
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          # Tag and build must refer to the exact commit that triggered this run.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify corrected release workflow, tag, and private Draft
+      - name: Verify release workflow and private Draft, then align the unpublished tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           TAG: v1.0.0
           RELEASE_ID: "476258595"
+          # The only accepted old target is the original v1.0.0 release source.
+          PREVIOUS_TAG_COMMIT: c410f27ffa49d7456b6f5d3c68e0513e398b35b2
+          GITHUB_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
           grep -q 'EXPECTED_VERSION_CODE' .github/workflows/release.yml
-          gh api "repos/${REPOSITORY}/git/ref/tags/${TAG}" >/dev/null
+
           release_json="$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}")"
           release_tag="$(jq -r '.tag_name' <<<"${release_json}")"
           is_draft="$(jq -r '.draft' <<<"${release_json}")"
           if [[ "${release_tag}" != "${TAG}" || "${is_draft}" != "true" ]]; then
-            echo "::error::Expected Release ${RELEASE_ID} to be tag ${TAG} and remain a private Draft."
+            echo "::error::Expected Release ${RELEASE_ID} to remain a private Draft for ${TAG}; refusing to retag or dispatch."
             exit 1
           fi
-          echo "PASS: corrected workflow, existing tag and private Draft verified via Release API ID."
 
-      - name: Start a fresh signed Release against corrected main
+          old_target="$(git ls-remote origin "refs/tags/${TAG}^{}" | awk 'NR == 1 {print $1}')"
+          if [[ -z "${old_target}" ]]; then
+            echo "::error::Could not resolve the existing annotated tag ${TAG}; refusing to guess."
+            exit 1
+          fi
+
+          if [[ "${old_target}" == "${GITHUB_SHA}" ]]; then
+            echo "PASS: ${TAG} already points to this exact release-source commit."
+          elif [[ "${old_target}" == "${PREVIOUS_TAG_COMMIT}" ]]; then
+            git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+            git config user.name "Audio-Go Release Bot"
+            git config user.email "audio-go-release-bot@users.noreply.github.com"
+            git tag --force --annotate "${TAG}" "${GITHUB_SHA}" -m "Audio-Go 1.0.0 release source ${GITHUB_SHA}"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git"
+            git push --force origin "refs/tags/${TAG}"
+            echo "Updated the unpublished ${TAG} from its known original source commit to ${GITHUB_SHA}."
+          else
+            echo "::error::Refusing to move ${TAG}: it points to unexpected commit ${old_target}, not the known original ${PREVIOUS_TAG_COMMIT} or current ${GITHUB_SHA}."
+            exit 1
+          fi
+
+          new_target="$(git ls-remote origin "refs/tags/${TAG}^{}" | awk 'NR == 1 {print $1}')"
+          if [[ "${new_target}" != "${GITHUB_SHA}" ]]; then
+            echo "::error::Tag verification failed: expected ${GITHUB_SHA}, received ${new_target:-<none>}."
+            exit 1
+          fi
+          echo "PASS: private Draft is verified and ${TAG} resolves to the exact workflow source commit."
+
+      - name: Start the signed Release from the exact tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+          TAG: v1.0.0
+        shell: bash
         run: |
           set -euo pipefail
-          gh workflow run release.yml --repo "${REPOSITORY}" --ref main --field tag=v1.0.0
-          echo "Dispatched release.yml against main for the existing v1.0.0 tag."
+          # GITHUB_TOKEN pushes do not start a second workflow; explicitly run
+          # the release workflow on the newly aligned tag so checkout/build and
+          # the Release target are byte-for-byte tied to the same source commit.
+          gh workflow run release.yml --repo "${REPOSITORY}" --ref "${TAG}" --field tag="${TAG}" --field tag_created=false
+          echo "Dispatched the signed Release workflow from ${TAG}; rollback must preserve the pre-existing tag."

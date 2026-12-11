@@ -9,7 +9,7 @@ Merged: PR #7–#11. Open engineering: PR #12 and #13. PR #4 remains Draft/out o
 
 - Main SHA `4eefe5470b04114edc57901c15dd157f420b1a56`; tree `7e29463db4c3cd4d5617fa920b16ccb6db684ae2`; branch protected.
 - Main CI `48711840564`: PASS on exact main SHA.
-- PR #12 branch `fix/resume-draft-release-contents-write`; permission fix commit `16f02bf1cd50f56f86fefd12a5102185ec47ab66`, memory commit `b4497f31fc045905fdfffe03e507427d6cb10d71`; its newest head/tests must be rechecked live. It adds `contents: write` to the one-shot resume workflow, retains `actions: write`, and changes the one-time resume marker to revision 3 so this merge triggers exactly one retry.
+- PR #12 branch `fix/resume-draft-release-contents-write`; includes `contents: write`, revision-3 marker, and a fail-closed retag step. The retry only realigns the private Draft's `v1.0.0` tag from known original target `c410f27ffa49d7456b6f5d3c68e0513e398b35b2` to the exact PR #12 merge SHA; unexpected tag targets, missing/public Drafts or failed tag verification stop the workflow. It then dispatches `release.yml` from the tag itself to keep source and release target identical. Recheck newest PR head and exact-SHA tests live.
 - PR #13 branch `fix/autoreconnect-after-pc-restart`; initial code commit `035b48413a11f64885aaee1fe1f7393cace1627c`; CI `48745681899` and Test Builds `48745681874`: running at checkpoint. Two Android frontend files changed; one regression added.
 - PR #11 merged on main. Exact PR head CI `48704009569` and Test Builds `48704009597` passed 4/4. Windows MSI install/launch/uninstall, Opus benchmark, Android Universal/ARM64 debug APKs, API31/API36 x86_64 emulator lifecycle passed. Debug/test artefacts are not physical acceptance.
 - Resume workflow run `48711840616`, job `149736794476`, failed at private Draft GET with HTTP 403; tag lookup passed; formal Release dispatch skipped.
@@ -39,7 +39,7 @@ Merged: PR #7–#11. Open engineering: PR #12 and #13. PR #4 remains Draft/out o
 
 ## Immediate next steps
 
-1. Poll latest PR #12 Test Builds; validate latest SHA and merge through protected branch. Confirm revision-3 marker triggers one resume run and formal Release dispatch.
+1. Poll PR #13 CI + Test Builds; if green, merge #13 first. Then merge PR #12 only after its newest exact-head CI/build pass. Confirm revision-3 marker performs the guarded tag realignment and starts one formal Release from `v1.0.0`.
 2. Poll latest PR #13 CI and Test Builds; if green, review and merge through protected branch.
 3. Run signed v1.0.0 formal pipeline; verify all asset and installer checks before public release.
 4. Perform and record real PC + handset acceptance separately. Keep 0/15 until actual hardware results exist.

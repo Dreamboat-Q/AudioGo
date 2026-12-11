@@ -9,7 +9,7 @@ Protected main: `4eefe5470b04114edc57901c15dd157f420b1a56`
 - User impact: formal v1.0.0 Release cannot resume from the existing private Draft.
 - Evidence: run `48711840616`, job `149736794476`, GET Release ID `476258595` returned HTTP 403 `Resource not accessible by integration`; earlier tag lookup passed; dispatch skipped.
 - Cause: one-shot workflow token had `contents: read`, insufficient to inspect private Draft.
-- Fix: PR #12 changes only this workflow to `contents: write`; keeps `actions: write`, exact tag/ID and `draft=true` safeguards.
+- Fix: PR #12 changes this workflow to `contents: write`; keeps `actions: write`, exact Release ID and `draft=true` safeguards. It also makes the one bounded retry re-point the unpublished annotated tag only from known old commit `c410f27ffa49d7456b6f5d3c68e0513e398b35b2` to the exact triggering merge SHA. It verifies the result, then dispatches `release.yml` on tag `v1.0.0`; unexpected state fails closed.
 - CI `48744669096` PASS; Test Builds `48744669253` running at checkpoint. Recheck latest head before merge.
 
 ### PR #13 — PC restart auto-reconnect (#20)

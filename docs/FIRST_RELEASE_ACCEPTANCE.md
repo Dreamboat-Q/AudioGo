@@ -1,3 +1,5 @@
+> **Release provenance gate:** Before the public Release, verify annotated tag `v1.0.0` resolves to the exact source commit used for the signed build. The one-shot resume workflow may realign the unpublished Draft tag only from the explicitly known old target to its exact triggering commit; unexpected tag changes or a public/missing Draft must stop the pipeline. Do not retag after publication.
+
 > **2026-12-11 engineering checkpoint:** main `4eefe5470b04114edc57901c15dd157f420b1a56`. PR #12 fixes private-Draft resume permissions; PR #13 fixes automatic reconnect after a trusted PC restarts. Both require exact-head CI/build verification. Physical acceptance remains **NOT TESTED (0/15)**; this note does not mark a device row PASS.
 
 # Audio-Go first-release physical acceptance

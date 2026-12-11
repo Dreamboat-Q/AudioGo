@@ -813,3 +813,11 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Found a real #20 defect: mobile code rejected `presence.deviceRegistered === false`. PC Probe obtains this flag from volatile `DeviceRegistry::update_last_seen`, not persistent `TrustedDeviceStore`; restart/session expiry can report false for a still-paired phone. Actual connect checks key/certificate and persistent trust. Created PR #13, branch `fix/autoreconnect-after-pc-restart`, initial commit `035b48413a11f64885aaee1fe1f7393cace1627c`; removes only the false gate and adds a regression. CI `48745681899` and Test Builds `48745681874` running at checkpoint.
 - The Android WebView path uses online/offline and visibility events + 3s foreground polling; native interface/multicast refresh continues while the service/process lives. No explicit native `registerDefaultNetworkCallback` was found in inspected MainActivity. Physical background AP/hotspot changes remain untested.
 - Conservative source progress 14/15 until #20 closes; physical acceptance 0/15; no task weights. Product rules unchanged: Windows + Android, Wi-Fi/LAN/hotspot only, no USB/ADB/RNDIS, no v1 microphone, no status/mute flashes/Toast/tray prompts, 10ms Opus production frame.
+
+
+## 2026-12-11 — release provenance ordering correction
+
+- Compared `v1.0.0` annotated tag target `c410f27ffa49d7456b6f5d3c68e0513e398b35b2` with main `4eefe5470b04114edc57901c15dd157f420b1a56`; only two release-workflow/project-memory commits differed, not product source.
+- Since PR #13 changes Android product source, the old tag would no longer match the release code if the resume workflow simply built current main.
+- PR #12 resume workflow was extended with strict tag alignment: checkout exact triggering commit SHA; verify private Draft ID/tag; accept only the known old tag target or exact current SHA; re-create the annotated tag to the exact merge SHA; verify peeled ref; dispatch `release.yml` from the tag itself. Any unexpected prior target, public/missing Draft, permission error or verification mismatch fails closed.
+- Correct merge order: PR #13 first; then PR #12. The revision-3 marker on PR #12 triggers one release resume after PR #13 source is already in main. The final workflow commit is based on the latest parent tree and will require fresh CI/Test Build checks.
