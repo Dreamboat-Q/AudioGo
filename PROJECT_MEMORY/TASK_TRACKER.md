@@ -1,12 +1,13 @@
-## 2026-12-11 — current release checkpoint
+## 2026-12-11 — current merged-source checkpoint
 
-- PR #10 merged into main as `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96` after exact-head CI 8/8 + Test Builds 4/4 on `8717019951affb642868e43d082a41050ab5b119`.
-- Main CI `48702688329` passed.
-- Product source task count remains 15/15; no new product feature was added in this release-infrastructure delta.
-- Physical acceptance remains 0/15.
-- Resume workflow triggered but failed on GitHub CLI Draft-by-tag lookup; Draft ID 476258595 is valid via REST API. PR #11 fixes it by Release ID and resets marker.
-- Await PR #11 exact-head CI and Test Builds, merge only through protected branch.
-- First-release microphone/USB work remains excluded. No agreed task weights; do not create a weighted overall percentage.
+- Protected main: `9143cf26a727b3eb529a869827371f5a1e8b14e3`. PR #13 reconnect fix and PR #14 default PC-volume matching are merged by Squash.
+- PR #13 exact head `ae8092a2e474f003f1fe17b9656a9ea9fb101149`: CI `48748845629` PASS 8/8; Test Builds `48748845779` PASS 4/4; merge `ab7f85122d82b6f6ad8c2ae884435d7e0a235500`; post-merge main CI `48800375440` PASS.
+- PR #14 exact rebased head `238fb45f17d7c4b52c3160bc7a37992a8bbd1f8c`: CI `48800834999` PASS 8/8; Test Builds `48800835027` PASS 4/4 (Windows MSI, Opus benchmark, Android Universal/ARM64, API31/API36 emulators); merge `9143cf26a727b3eb529a869827371f5a1e8b14e3`.
+- Post-merge main CI `48802588146` was in progress at last check; refresh before claiming it passed.
+- Product source groups remain 15/15; physical Windows + Android acceptance remains 0/15.
+- PR #15 compacts project memory and adds recurring upkeep/audit rules; its old branch must be rebased onto current main and revalidated.
+- PR #12 repairs private-Draft access and tag/source provenance. Rebase it after PR #15 and merge it last; no public Release exists.
+- Microphone #8–#17 and #21 remain deferred. No task weights are defined; do not invent an overall percentage.
 
 ## 2026-12-10 — Audio-Go-owned release signing identity checkpoint
 
@@ -38,7 +39,7 @@ Status means source state only unless physical acceptance is explicitly recorded
 
 | # | Work item | Current status | Remaining acceptance |
 |---|---|---|---|
-| 1 | Windows system + Audio-Go app volume control phone stream | PC volume capture/sync source implemented; PR #14 changes the first-run default from OFF to ON and adds a default-value regression test; pre-rebase CI/build passed, exact rebased head requires fresh validation | Windows reads default render endpoint master gain/mute and Audio-Go process-session gain/mute, combines them and sends updates to the phone; watcher re-syncs periodically after reconnect. Android applies PC gain only when Match Volume With PC is enabled. PR #14 enables matching for new installs/missing settings while preserving an existing saved user choice; user can turn it off to restore independent phone playback. Physical Volume Mixer, mute and Android playback behaviour still require device acceptance |
+| 1 | Windows system + Audio-Go app volume control phone stream | Source fix merged via PR #14 as `9143cf26a727b3eb529a869827371f5a1e8b14e3`; `matchPcVolume=true` for new installs/missing settings; exact PR-head CI `48800834999` PASS and Test Builds `48800835027` PASS 4/4 | Windows endpoint master gain/mute and Audio-Go process-session gain/mute are combined and sent to Android. Existing saved true/false choice is preserved; user can turn matching OFF for independent phone volume. Physical Windows master/app-session volume, mute/unmute and Android playback remain unaccepted |
 | 2 | Independent Android playback volume | Implemented | Verify independence from PC gain/mute on Android |
 | 3 | Independent Audio Gain | Implemented | Verify independence from PC master and Android system volume |
 | 4 | PC mute synchronization | Source hardened; automated tests + CI passed | Endpoint/app-session mute read errors fail closed; missing PC volume data clears previous host mute; mute and zero volume remain distinct. Verify real mute/unmute propagation on device |
@@ -76,7 +77,7 @@ These 11 microphone tasks are deliberately excluded from first release and do no
 |---|---|---|---|
 | 18 | Low-latency transport/frame tuning | Reproducible 2.5/5/10/20 ms Opus benchmark exists; production remains 10 ms | Full-path capture/pacer/jitter/decode proof before any frame-contract change |
 | 19 | Jitter monitoring/adaptive degradation | Source + automated coverage; first static review found no source defect | Bounded IAT history/histogram/gap windows, burst detection, hysteresis/ramp/downward probing, starvation-floor decay, 500 ms concealment/recovery windows and bounded WSOLA staging were reviewed; corresponding regression tests exist. No code edit justified in this pass. Congested-LAN and physical jitter/quality validation remain |
-| 20 | Disconnect recovery/reconnect | Source fix + PC-restart/session-reset regression added in PR #13; CI Validation PASS on exact head `035b48413a11f64885aaee1fe1f7393cace1627c`; Test Builds still running | Link-loss recovery probes every 2 s, each with a 2 s timeout and a 60 s overall budget; recovery/device-ID/budget/cancellation/duplicate-loop tests remain. PR #13 removes the incorrect rejection of `device_registered=false` (volatile PC active-session state) for a locally paired PC; the actual authenticated connect still checks durable trust. PC restart, expired session and fresh-IP reconnect regression added. A separate 5 s HTTPS probe only backs up missing WebSocket control heartbeats. Physical transient Wi-Fi loss, PC reboot and automatic wireless reconnect remain acceptance tests |
+| 20 | Disconnect recovery/reconnect | PC-restart/session-reset source fix merged via PR #13 as `ab7f85122d82b6f6ad8c2ae884435d7e0a235500`; exact PR-head CI `48748845629` PASS and Test Builds `48748845779` PASS 4/4 | Automatic reconnect candidates remain limited to locally paired PC IDs; volatile `deviceRegistered=false` no longer incorrectly excludes a still-paired PC after reboot/session expiry. Actual connection still validates device identity/certificate and durable trust. Physical PC reboot, expired session, Wi-Fi interruption/recovery, DHCP change and multi-PC fallback remain unaccepted |
 | 21 | Reverse microphone transport | Deferred with microphone phase | Authentication/reconnect/device validation |
 | 22 | Wi-Fi/network-interface switching | Multicast/interface refresh implemented; mDNS task lifecycle leak fixed; latest frontend/backend CI passed on `4849b13` | mDNS is owned by the discovery JoinSet and starts only after UDP bind succeeds; stop/restart cancels it with UDP/heartbeat/subnet workers. CI on `26c8323` passed Windows + Android backends, frontend, website and dependency audit. Physical AP/hotspot/cellular transitions and discovery rebind timing remain |
 | 23 | Packet-loss detection/recovery | Source + automated coverage; first static review found no source defect | Fixed-capacity 512-slot jitter buffer, reorder/stale handling, PLC/rebuffer/stream reanchor, bounded PCM assembly expiry, UDP sequence diagnostics and distinct local queue-drop accounting have regression coverage. No edit made absent a demonstrated flaw. Physical loss/reordering/PLC and bounded-latency checks remain |
