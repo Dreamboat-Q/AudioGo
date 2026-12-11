@@ -7,9 +7,13 @@ on:
     paths:
       - .github/release/resume-v1.0.0-ready
 
+# Draft Releases are visible only to credentials with repository push access.
+# contents: write is therefore required for GITHUB_TOKEN to inspect the
+# existing private Draft by release ID. actions: write is required to dispatch
+# the corrected release workflow. No package/code contents are changed here.
 permissions:
   actions: write
-  contents: read
+  contents: write
 
 concurrency:
   group: resume-audiogo-v1.0.0-release
