@@ -9,7 +9,7 @@ Merged: PR #7–#11. Open engineering: PR #12 and #13. PR #4 remains Draft/out o
 
 - Main SHA `4eefe5470b04114edc57901c15dd157f420b1a56`; tree `7e29463db4c3cd4d5617fa920b16ccb6db684ae2`; branch protected.
 - Main CI `48711840564`: PASS on exact main SHA.
-- PR #12 branch `fix/resume-draft-release-contents-write`; initial code commit `16f02bf1cd50f56f86fefd12a5102185ec47ab66`; CI `48744669096`: PASS; Test Builds `48744669253`: running at checkpoint. It adds `contents: write` to the one-shot resume workflow; `actions: write` and all tag/Release-ID/Draft checks remain.
+- PR #12 branch `fix/resume-draft-release-contents-write`; permission fix commit `16f02bf1cd50f56f86fefd12a5102185ec47ab66`, memory commit `b4497f31fc045905fdfffe03e507427d6cb10d71`; its newest head/tests must be rechecked live. It adds `contents: write` to the one-shot resume workflow, retains `actions: write`, and changes the one-time resume marker to revision 3 so this merge triggers exactly one retry.
 - PR #13 branch `fix/autoreconnect-after-pc-restart`; initial code commit `035b48413a11f64885aaee1fe1f7393cace1627c`; CI `48745681899` and Test Builds `48745681874`: running at checkpoint. Two Android frontend files changed; one regression added.
 - PR #11 merged on main. Exact PR head CI `48704009569` and Test Builds `48704009597` passed 4/4. Windows MSI install/launch/uninstall, Opus benchmark, Android Universal/ARM64 debug APKs, API31/API36 x86_64 emulator lifecycle passed. Debug/test artefacts are not physical acceptance.
 - Resume workflow run `48711840616`, job `149736794476`, failed at private Draft GET with HTTP 403; tag lookup passed; formal Release dispatch skipped.
@@ -39,7 +39,7 @@ Merged: PR #7–#11. Open engineering: PR #12 and #13. PR #4 remains Draft/out o
 
 ## Immediate next steps
 
-1. Poll latest PR #12 Test Builds; validate latest SHA and merge through protected branch, then verify resume dispatch/formal Release.
+1. Poll latest PR #12 Test Builds; validate latest SHA and merge through protected branch. Confirm revision-3 marker triggers one resume run and formal Release dispatch.
 2. Poll latest PR #13 CI and Test Builds; if green, review and merge through protected branch.
 3. Run signed v1.0.0 formal pipeline; verify all asset and installer checks before public release.
 4. Perform and record real PC + handset acceptance separately. Keep 0/15 until actual hardware results exist.

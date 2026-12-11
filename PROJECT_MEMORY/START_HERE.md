@@ -7,7 +7,7 @@ Protected `main`: `4eefe5470b04114edc57901c15dd157f420b1a56`
 ## Live state
 
 - PR #11 is merged through protected main. Main CI `48711840564`: PASS on exact SHA `4eefe5470b04114edc57901c15dd157f420b1a56`.
-- Open engineering PR #12: `fix/resume-draft-release-contents-write`; initial code commit `16f02bf1cd50f56f86fefd12a5102185ec47ab66`. CI `48744669096`: PASS; Test Builds `48744669253`: in progress at checkpoint.
+- Open engineering PR #12: `fix/resume-draft-release-contents-write`; permission fix commit `16f02bf1cd50f56f86fefd12a5102185ec47ab66`. Its latest memory commit is `b4497f31fc045905fdfffe03e507427d6cb10d71`; verify the newest head and exact-SHA CI/Test Builds live. A revision-3 resume marker is included so merging PR #12 causes the one bounded retry after the previous 403.
 - Open engineering PR #13: `fix/autoreconnect-after-pc-restart`; head `035b48413a11f64885aaee1fe1f7393cace1627c`. CI `48745681899` and Test Builds `48745681874`: in progress at checkpoint.
 - Resume run `48711840616`, job `149736794476`, failed with HTTP 403 while reading private Draft Release ID `476258595`. PR #12 raises this workflow's `contents` permission to `write`; it retains `actions: write` and all tag/ID/Draft checks.
 - Tag `v1.0.0` points to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`; Draft `476258595` has `tag_name=v1.0.0`, `draft=true`. No public Release is confirmed.
@@ -42,7 +42,7 @@ Protected `main`: `4eefe5470b04114edc57901c15dd157f420b1a56`
 
 ## Immediate gates
 
-1. Finish PR #12 exact-head Test Builds, merge by branch protection, verify the resume workflow dispatches formal `release.yml`.
+1. Finish PR #12 exact-head Test Builds, merge by branch protection, verify the changed revision-3 marker triggers the resume workflow and dispatches formal `release.yml`.
 2. Finish PR #13 exact-head CI + Test Builds, review and merge by branch protection.
 3. Verify fresh formal Release: Windows MSI, signed Universal/ARM64 APKs, metadata, no mic permission, apksigner, GPG signatures, `pubkey.asc`, `updater.json`, then public release.
 4. Keep physical acceptance at 0/15 until actual device results are recorded against exact artifact SHA/IDs.
