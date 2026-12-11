@@ -64,18 +64,18 @@ jobs:
             git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
             git config user.name "Audio-Go Release Bot"
             git config user.email "audio-go-release-bot@users.noreply.github.com"
-            git tag --force --annotate "${TAG}" "${GITHUB_SHA}" -m "Audio-Go 1.0.0 release source ${GITHUB_SHA}"
+            git tag --force --annotate "${TAG}" "${SOURCE_SHA}" -m "Audio-Go 1.0.0 release source ${SOURCE_SHA}"
             git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git"
             git push --force origin "refs/tags/${TAG}"
-            echo "Updated the unpublished ${TAG} from its known original source commit to ${GITHUB_SHA}."
+            echo "Updated the unpublished ${TAG} from its known original source commit to ${SOURCE_SHA}."
           else
-            echo "::error::Refusing to move ${TAG}: it points to unexpected commit ${old_target}, not the known original ${PREVIOUS_TAG_COMMIT} or current ${GITHUB_SHA}."
+            echo "::error::Refusing to move ${TAG}: it points to unexpected commit ${old_target}, not the known original ${PREVIOUS_TAG_COMMIT} or current ${SOURCE_SHA}."
             exit 1
           fi
 
           new_target="$(git ls-remote origin "refs/tags/${TAG}^{}" | awk 'NR == 1 {print $1}')"
-          if [[ "${new_target}" != "${GITHUB_SHA}" ]]; then
-            echo "::error::Tag verification failed: expected ${GITHUB_SHA}, received ${new_target:-<none>}."
+          if [[ "${new_target}" != "${SOURCE_SHA}" ]]; then
+            echo "::error::Tag verification failed: expected ${SOURCE_SHA}, received ${new_target:-<none>}."
             exit 1
           fi
           echo "PASS: private Draft is verified and ${TAG} resolves to the exact workflow source commit."
