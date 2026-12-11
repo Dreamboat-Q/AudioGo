@@ -1,3 +1,5 @@
+> **2026-12-11 engineering checkpoint:** main `4eefe5470b04114edc57901c15dd157f420b1a56`. PR #12 fixes private-Draft resume permissions; PR #13 fixes automatic reconnect after a trusted PC restarts. Both require exact-head CI/build verification. Physical acceptance remains **NOT TESTED (0/15)**; this note does not mark a device row PASS.
+
 # Audio-Go first-release physical acceptance
 
 Scope: **15 tasks** — #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are excluded.

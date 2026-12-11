@@ -1,13 +1,17 @@
-## 2026-12-11 — Current PR #11 / Release checkpoint
+## 2026-12-11 — authoritative current checkpoint
 
-- Main: `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`; PR #10 merged through protected Squash.
-- PR #10 exact head `8717019951affb642868e43d082a41050ab5b119`: CI `48593576993` SUCCESS 8/8; Test Builds `48593576915` SUCCESS 4/4. Windows MSI install/launch/uninstall, Android Universal/ARM64 debug builds, API31/API36 emulator install/launch/uninstall passed.
-- Main CI `48702688329`: SUCCESS.
-- v1.0.0 annotated tag points to c410f27; private Draft Release 476258595 is present (`tag_name=v1.0.0`, `draft=true`). Production signing preflights passed twice.
-- Formal Release 48485796156 failed before apksigner/emulator because its Android versionCode expectation was 10000 rather than actual 1000000. No GPG asset signatures, pubkey.asc, updater.json or public announcement completed.
-- Resume workflow 48702688356 was triggered after PR #10 merge but failed at `gh release view v1.0.0`; Release exists by ID 476258595, direct REST GET works.
-- PR #11 (`fix/resume-draft-release-api-lookup`) updates the one-shot workflow to query Release ID and verify `tag_name` + `draft`; it also updates the marker. Recorded head `9be6c8effe31f84a02a2904ccbb380b8920917e6`; re-check current head and tests.
-- Source tasks 15/15; physical acceptance 0/15; task weights undefined.
+- Protected main: `4eefe5470b04114edc57901c15dd157f420b1a56`; PR #11 merged. Main CI `48711840564` PASS on this exact SHA.
+- PR #12 (`fix/resume-draft-release-contents-write`), initial code head `16f02bf1cd50f56f86fefd12a5102185ec47ab66`: CI `48744669096` PASS; Test Builds `48744669253` in progress at checkpoint. It fixes the resume token's `contents: read` permission, which caused HTTP 403 when reading Draft Release `476258595`; fail-closed checks are retained.
+- PR #13 (`fix/autoreconnect-after-pc-restart`), head `035b48413a11f64885aaee1fe1f7393cace1627c`: CI `48745681899` and Test Builds `48745681874` in progress at checkpoint. It corrects use of transient `device_registered` as a paired-device trust signal; adds a regression for an already-paired PC after session reset.
+- Resume run `48711840616`, job `149736794476`, failed with HTTP 403 `Resource not accessible by integration`; dispatch did not run. PR #12 adds `contents: write` only to this one-shot workflow and keeps `actions: write`, tag, exact Release ID, matching tag name and `draft=true` checks.
+- Tag `v1.0.0` points to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`; Draft `476258595` remains private, `tag_name=v1.0.0`, `draft=true`. No public Release confirmed. Prior production signing preflight passed, but a fresh full formal Release remains required.
+- Discovery: PC advertises custom UDP broadcast/multicast `224.0.0.124` and mDNS `_gemacast._tcp.local.`; Android refreshes Wi-Fi/SoftAP memberships every 3s, scans Wi-Fi /24 every 5s while not streaming. Audio-Go ranks locally paired PCs by concurrent measured HTTPS control RTT and tries fallbacks; DHCP uses stable PC ID and fresh address.
+- Upstream comparison: `apirJS/gemacast` main `830a0a7547a5d7319505d9636875cd2ba44b31ca` has UDP/mDNS and simpler last-device reconnect. Audio-Go adds DHCP stable-ID rediscovery and paired-only measured RTT/fallback.
+- No explicit Android native `registerDefaultNetworkCallback` found in inspected MainActivity source; network events, 3s foreground polling and native interface/multicast refresh are used. Physical AP/hotspot/DHCP behaviour remains untested.
+- Conservative source accounting: **14/15**, with #20 reopened pending PR #13. Physical acceptance **0/15**. No task weights; no weighted overall percentage.
+- First-release scope: #1–#7, #18–#20, #22–#26. Mic #8–#17 and #21 deferred. Windows + Android; Wi-Fi/LAN/hotspot; no USB/ADB/RNDIS. Opus production frame fixed at 10ms.
+
+
 ## 2026-12-10 — current PR #10 release repair checkpoint
 
 - Protected main: c410f27ffa49d7456b6f5d3c68e0513e398b35b2. PR #9 merged project-owned signing identity; main CI 48485771134 SUCCESS 8/8.

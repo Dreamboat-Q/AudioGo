@@ -1,41 +1,45 @@
 # Audio-Go — Latest Handoff
 
 Updated: 2026-12-11
-Repository: `Dreamboat-Q/AudioGo`
-Protected main: `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`
-Merged PRs: #7, #8, #9, #10
-Open PR: #11 — `fix(ci): verify the v1.0.0 Draft by Release ID`
-Branch: `fix/resume-draft-release-api-lookup`
-Recorded PR #11 head: `9be6c8effe31f84a02a2904ccbb380b8920917e6` (re-check newest head).
+Repo: `Dreamboat-Q/AudioGo`
+Protected main: `4eefe5470b04114edc57901c15dd157f420b1a56`
+Merged: PR #7–#11. Open engineering: PR #12 and #13. PR #4 remains Draft/out of scope.
 
-## Verified
-- PR #10 merged as `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`.
-- PR #10 exact head `8717019951affb642868e43d082a41050ab5b119`: CI `48593576993` PASS 8/8; Test Builds `48593576915` PASS 4/4. Windows MSI, Android Universal/ARM64, API31/API36 emulator gates all passed.
-- Main CI `48702688329`: PASS.
-- Production signing preflight passed twice (`48485771103`, `48485796156`). Project GPG fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`.
-- Tag `v1.0.0` points to c410f27. Private Draft Release ID `476258595`: `tag_name=v1.0.0`, `draft=true`.
+## GitHub and CI
 
-## Formal Release outcome
-- Run `48485796156`: signing preflight, Windows artifacts/MSI and MSI install/launch/uninstall passed; Android APK build/sign action passed.
-- Android metadata gate failed before apksigner/emulator because hard-coded expected versionCode 10000 differed from actual Tauri 1.0.0 value 1000000.
-- GPG asset signatures, pubkey.asc, updater.json and public announce were not run. Draft remains private.
+- Main SHA `4eefe5470b04114edc57901c15dd157f420b1a56`; tree `7e29463db4c3cd4d5617fa920b16ccb6db684ae2`; branch protected.
+- Main CI `48711840564`: PASS on exact main SHA.
+- PR #12 branch `fix/resume-draft-release-contents-write`; initial code commit `16f02bf1cd50f56f86fefd12a5102185ec47ab66`; CI `48744669096`: PASS; Test Builds `48744669253`: running at checkpoint. It adds `contents: write` to the one-shot resume workflow; `actions: write` and all tag/Release-ID/Draft checks remain.
+- PR #13 branch `fix/autoreconnect-after-pc-restart`; initial code commit `035b48413a11f64885aaee1fe1f7393cace1627c`; CI `48745681899` and Test Builds `48745681874`: running at checkpoint. Two Android frontend files changed; one regression added.
+- PR #11 merged on main. Exact PR head CI `48704009569` and Test Builds `48704009597` passed 4/4. Windows MSI install/launch/uninstall, Opus benchmark, Android Universal/ARM64 debug APKs, API31/API36 x86_64 emulator lifecycle passed. Debug/test artefacts are not physical acceptance.
+- Resume workflow run `48711840616`, job `149736794476`, failed at private Draft GET with HTTP 403; tag lookup passed; formal Release dispatch skipped.
 
-## Resume workflow failure and repair
-- Resume run `48702688356` correctly triggered after PR #10 merge, proving the marker trigger works; it failed at `gh release view v1.0.0` (`release not found`).
-- Direct GitHub API GET `/repos/Dreamboat-Q/AudioGo/releases/476258595` returns the correct Draft and tag. The Draft HTML URL is `untagged-*`, explaining the CLI tag lookup failure.
-- PR #11 switches to API ID lookup and checks `.tag_name == v1.0.0` and `.draft == true`, then re-triggers by modifying marker.
-- Validate latest PR #11 head's own CI and Test Builds before merge.
+## Release state
 
-## Next steps
-1. Verify PR #11 exact-head CI and Test Builds.
-2. Squash merge via protected main.
-3. Confirm resume workflow succeeds and dispatches a fresh `release.yml` on main with `tag=v1.0.0`.
-4. Verify formal Android metadata, apksigner, no microphone permission, API31 emulator install/launch/uninstall and Windows MSI gate.
-5. Verify all GPG signatures, `pubkey.asc` fingerprint, `updater.json`, then publish Draft only after complete validation.
-6. Verify public asset list and SHA-256 digests; update memory.
+- Tag `v1.0.0` points to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`.
+- Draft Release ID `476258595`: `tag_name=v1.0.0`, `draft=true`; still private. No public Release verified.
+- Prior hosted signing preflight passed. Fresh full formal Release still needs to produce and verify signed Windows MSI + Android Universal/ARM64 APKs, package/version metadata, no microphone permissions, apksigner, API31 install/launch/uninstall, GPG signatures, `pubkey.asc`, `updater.json`, hashes, then publish only after all gates.
 
-## Product acceptance
-- First-release tasks #1–#7, #18–#20, #22–#26. Source implementation remains 15/15; physical Windows + Android handset acceptance 0/15.
-- CI/debug builds/emulators do not prove physical audio, Wi-Fi/DHCP, OEM Doze, device routing or calibrated ear-to-ear latency.
-- Production Opus frame 10 ms; encoder-only benchmark is not end-to-end latency.
-- Keep PR #4 Draft/out of scope (microphone, USB/ADB). No agreed task weights; no invented overall percentage.
+## Automatic discovery and reconnect
+
+- Upstream source: `apirJS/gemacast` main `830a0a7547a5d7319505d9636875cd2ba44b31ca`. Upstream has UDP broadcast/multicast and mDNS plus basic reconnect to a previously saved device when present in discovery.
+- Audio-Go PC broadcasts Presence per Wi-Fi interface and globally, plus multicast `224.0.0.124`; mDNS service `_gemacast._tcp.local.`. Android listens via UDP/mDNS, refreshes Wi-Fi/SoftAP multicast membership every 3s and probes Wi-Fi /24 hosts every 5s while not streaming. Discovery child workers are supervised and cancelled together.
+- Audio-Go auto-connects only devices in local paired-PC IDs; candidate PCs are concurrently HTTPS-probed and ranked by measured control RTT. It silently tries the next responsive PC if the fastest disappears. Fresh device-ID Presence updates the PC address after DHCP changes; old saved IP is not authoritative.
+- **#20 defect:** candidate filter rejected `presence.deviceRegistered === false`. PC Probe obtains this from transient active-session `DeviceRegistry::update_last_seen`, while durable pairing is `TrustedDeviceStore::is_trusted`. After PC restart/session expiry, false is normal for a still-paired phone. PR #13 removes this invalid pairing gate; local paired-ID allowlist and actual certificate/trusted-key handshake remain.
+- Existing discovery tests cover DHCP change, multiple paired PCs by measured RTT, failover, unpaired PC rejection, app reopen and Wi-Fi return after offline start. PR #13 adds PC restart/session-reset false-registry regression. Do not close #20 until its exact-head CI and Test Builds pass and it merges.
+- Android network changes currently use browser online/offline and visibility events, 3s foreground polling, and native interface/multicast refresh. No explicit native `registerDefaultNetworkCallback` was found in inspected MainActivity source. Verify actual transitions on handset.
+- Control-probe RTT is not audio ear-to-ear latency. Android `START_NOT_STICKY` is not a process-death restart guarantee.
+
+## Scope and progress
+
+- Fixed 15 tasks: #1–#7, #18–#20, #22–#26. Mic #8–#17 and #21 excluded. Windows + Android only; Wi-Fi/LAN/hotspot only; no USB/ADB/RNDIS; no added status/mute flashes/Toast/tray prompts; Opus production frames fixed at 10ms.
+- Source task count currently 14/15 considered complete; #20 reopened pending PR #13. Physical Windows/Android acceptance remains 0/15. CI/emulators do not count as physical acceptance.
+- #24 caveat: Android API37+ same-configuration output route callback remains parked due Rust Oboe 0.6.1 wrapper limitation.
+- Task weights are undefined; never invent an overall weighted percentage.
+
+## Immediate next steps
+
+1. Poll latest PR #12 Test Builds; validate latest SHA and merge through protected branch, then verify resume dispatch/formal Release.
+2. Poll latest PR #13 CI and Test Builds; if green, review and merge through protected branch.
+3. Run signed v1.0.0 formal pipeline; verify all asset and installer checks before public release.
+4. Perform and record real PC + handset acceptance separately. Keep 0/15 until actual hardware results exist.
