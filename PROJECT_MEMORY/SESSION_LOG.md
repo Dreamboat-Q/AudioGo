@@ -794,3 +794,13 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Actual local GPG checks passed: import, exact fingerprint pin, passphrase unlock, detached sign and verify. The preflight-equivalent test completed with PASS; no credential value was printed into repo files.
 - Opened PR #9: `fix(release): use project-owned signing identity`. It updates both `.github/workflows/release.yml` and `.github/workflows/publish-release-tag.yml`, changes release notes to import `pubkey.asc`, and adds `docs/RELEASE_SIGNING.md`.
 - Production GitHub Environment secret upload remains pending. Do not rerun failed tag job until PR #9 is merged and all six Production secrets are saved.
+
+## 2026-12-11 — PR #10 merge, release-resume failure and PR #11
+
+- PR #10 exact head 8717019951affb642868e43d082a41050ab5b119 passed CI 48593576993 8/8 and Test Builds 48593576915 4/4.
+- Merged PR #10 via protected Squash as 54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96; main CI 48702688329 passed.
+- One-shot Resume workflow 48702688356 triggered automatically but failed at `gh release view v1.0.0` with `release not found`.
+- Direct API GET Release ID 476258595 succeeds and confirms tag_name v1.0.0/draft=true; its html_url uses an untagged route.
+- Opened PR #11 to replace CLI tag lookup with Release ID API and validate tag_name/draft, plus update marker to re-trigger.
+- PR #11 current recorded head 9be6c8effe31f84a02a2904ccbb380b8920917e6; re-check newest SHA and pass CI/Test Builds before merge.
+- No public Release. GPG asset signatures, pubkey.asc, updater.json and publish still pending; physical acceptance 0/15.

@@ -9,3 +9,5 @@ When it reaches protected main, resume-v1.0.0-release.yml verifies that:
 It then dispatches release.yml against main for tag v1.0.0. The workflow_dispatch
 uses the optional tag_created input default (false), preserving the pre-existing tag
 on rollback. Do not modify or re-add this marker after the first resume attempt.
+
+Resume workflow validation revision 2: use GitHub Release API ID 476258595 to verify tag_name and draft state; do not use gh release view by tag.

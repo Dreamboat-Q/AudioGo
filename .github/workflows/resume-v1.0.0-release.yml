@@ -30,17 +30,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           TAG: v1.0.0
+          RELEASE_ID: "476258595"
         shell: bash
         run: |
           set -euo pipefail
           grep -q 'EXPECTED_VERSION_CODE' .github/workflows/release.yml
           gh api "repos/${REPOSITORY}/git/ref/tags/${TAG}" >/dev/null
-          is_draft="$(gh release view "${TAG}" --repo "${REPOSITORY}" --json isDraft --jq .isDraft)"
-          if [[ "${is_draft}" != "true" ]]; then
-            echo "::error::Expected the existing v1.0.0 Release to remain a private Draft; refusing to dispatch."
+          release_json="$(gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}")"
+          release_tag="$(jq -r '.tag_name' <<<"${release_json}")"
+          is_draft="$(jq -r '.draft' <<<"${release_json}")"
+          if [[ "${release_tag}" != "${TAG}" || "${is_draft}" != "true" ]]; then
+            echo "::error::Expected Release ${RELEASE_ID} to be tag ${TAG} and remain a private Draft."
             exit 1
           fi
-          echo "PASS: corrected workflow, existing tag, and private Draft verified."
+          echo "PASS: corrected workflow, existing tag and private Draft verified via Release API ID."
 
       - name: Start a fresh signed Release against corrected main
         env:

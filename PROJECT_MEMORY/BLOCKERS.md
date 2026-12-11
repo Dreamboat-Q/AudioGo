@@ -1,23 +1,23 @@
-## Current blockers — 2026-12-10
+## Current blockers — 2026-12-11
 
 ### Resolved
-- PR #7, #8 and #9 merged into protected main.
-- Audio-Go-owned GPG signing identity pinned: 2F524D87BE62002ECC64F3B191328E45634037AA.
-- All six Production secrets passed two hosted preflights (48485771103 and 48485796156).
-- Windows x64 formal artifacts and MSI install/launch/uninstall passed.
-- PR #10 code head 99dc1df passed CI 8/8 and Test Builds 4/4, including Android Universal/ARM64 builds and API31/API36 emulator install/launch/uninstall.
+- PR #7/#8/#9/#10 merged; main `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`.
+- Production Android JKS and Audio-Go GPG credentials passed two hosted preflights.
+- Windows formal MSI build/install/launch/uninstall passed.
+- PR #10 exact head `8717019`: CI8/8, Test Builds4/4 including Windows MSI, both Android debug APKs and API31/API36 emulator lifecycle.
+- Post-merge main CI `48702688329` passed.
 
-### Active release gate
-- First formal Release run 48485796156 failed only at the Android versionCode assertion: expected 10000, actual Tauri 1.0.0 value 1000000. The step stopped before apksigner and emulator checks.
-- PR #10 fixes the guard using configured override or Tauri SemVer formula and checks versionName against the tag.
-- A one-shot resume workflow is added to PR #10; on merge it will dispatch a fresh release.yml only after verifying corrected guard, v1.0.0 tag and private Draft.
-- The latest PR #10 branch head 921796a includes workflow additions and has not yet been revalidated. Do not merge until its exact-head CI and Test Builds both pass.
-- Draft Release 476258595 remains private. GPG asset signatures, pubkey.asc, updater.json and public announce remain uncompleted. Do not publish any staged assets before all gates pass.
+### Active Release blockers
+- Formal Release `48485796156` failed Android metadata assertion (expected 10000; actual 1000000) before apksigner/emulator. PR #10 corrected that guard and was merged; a fresh formal Release is still needed.
+- Resume workflow `48702688356` was triggered after PR #10 merge but failed because `gh release view v1.0.0` could not find the Draft.
+- Draft Release ID `476258595` is present by direct API, with tag_name v1.0.0 and draft=true. PR #11 changes the lookup to use this ID and modifies the marker for another attempt.
+- Do not merge PR #11 until its exact latest SHA has CI and Test Builds success.
+- After formal Release retry, verify apksigner, no microphone permission, API31 emulator; GPG signatures for all assets, pubkey.asc, updater.json and public announcement. Keep Draft private until every gate passes.
 
-### Physical acceptance — NOT TESTED (0/15)
-- Real Windows PC + Android handset validation remains outstanding: audio playback, volume/mute, background/screen-off, Wi-Fi/AP/hotspot/DHCP, multiple PCs/fallback, output routes, jitter/loss and calibrated ear-to-ear latency.
-- API31/API36 emulators are cloud lifecycle evidence only, not physical playback or RF acceptance.
+### Physical acceptance — 0/15
+- Real Windows PC + Android handset: audio output, volume/mute, background/screen-off, Wi-Fi/AP/hotspot/DHCP, multi-PC fallback, routing, jitter/loss and calibrated ear-to-ear latency remain unverified.
+- API31/API36 emulator checks are lifecycle evidence only, not physical acceptance.
 - API37+ same-config audio-route callback remains a compatibility caveat.
 
 ### Scope exclusions
-- PR #4 stays Draft. Microphone/reverse-microphone and USB/ADB remain excluded from v1.0.0.
+- PR #4 remains Draft; microphone/reverse microphone and USB/ADB remain excluded from v1.0.0.

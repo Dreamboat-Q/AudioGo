@@ -1,3 +1,13 @@
+## 2026-12-11 — Current PR #11 / Release checkpoint
+
+- Main: `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`; PR #10 merged through protected Squash.
+- PR #10 exact head `8717019951affb642868e43d082a41050ab5b119`: CI `48593576993` SUCCESS 8/8; Test Builds `48593576915` SUCCESS 4/4. Windows MSI install/launch/uninstall, Android Universal/ARM64 debug builds, API31/API36 emulator install/launch/uninstall passed.
+- Main CI `48702688329`: SUCCESS.
+- v1.0.0 annotated tag points to c410f27; private Draft Release 476258595 is present (`tag_name=v1.0.0`, `draft=true`). Production signing preflights passed twice.
+- Formal Release 48485796156 failed before apksigner/emulator because its Android versionCode expectation was 10000 rather than actual 1000000. No GPG asset signatures, pubkey.asc, updater.json or public announcement completed.
+- Resume workflow 48702688356 was triggered after PR #10 merge but failed at `gh release view v1.0.0`; Release exists by ID 476258595, direct REST GET works.
+- PR #11 (`fix/resume-draft-release-api-lookup`) updates the one-shot workflow to query Release ID and verify `tag_name` + `draft`; it also updates the marker. Recorded head `9be6c8effe31f84a02a2904ccbb380b8920917e6`; re-check current head and tests.
+- Source tasks 15/15; physical acceptance 0/15; task weights undefined.
 ## 2026-12-10 — current PR #10 release repair checkpoint
 
 - Protected main: c410f27ffa49d7456b6f5d3c68e0513e398b35b2. PR #9 merged project-owned signing identity; main CI 48485771134 SUCCESS 8/8.

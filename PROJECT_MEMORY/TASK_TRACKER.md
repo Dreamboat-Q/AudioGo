@@ -1,3 +1,13 @@
+## 2026-12-11 — current release checkpoint
+
+- PR #10 merged into main as `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96` after exact-head CI 8/8 + Test Builds 4/4 on `8717019951affb642868e43d082a41050ab5b119`.
+- Main CI `48702688329` passed.
+- Product source task count remains 15/15; no new product feature was added in this release-infrastructure delta.
+- Physical acceptance remains 0/15.
+- Resume workflow triggered but failed on GitHub CLI Draft-by-tag lookup; Draft ID 476258595 is valid via REST API. PR #11 fixes it by Release ID and resets marker.
+- Await PR #11 exact-head CI and Test Builds, merge only through protected branch.
+- First-release microphone/USB work remains excluded. No agreed task weights; do not create a weighted overall percentage.
+
 ## 2026-12-10 — Audio-Go-owned release signing identity checkpoint
 
 - PR #8 is merged; current protected main at checkpoint: `14e1dd3b761a01c081e2a9e1366837e12a5fe02a`.
