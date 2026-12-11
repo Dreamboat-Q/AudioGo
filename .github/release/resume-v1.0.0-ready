@@ -7,8 +7,8 @@ resume-v1.0.0-release.yml must verify that:
 - the annotated v1.0.0 tag exists; and
 - Release ID 476258595 still has tag_name=v1.0.0 and draft=true.
 
-It then dispatches release.yml against main for tag v1.0.0. The workflow_dispatch
-uses tag_created=false so rollback preserves the already-existing tag.
+It then dispatches release.yml from the exact v1.0.0 tag commit. The workflow_dispatch
+uses tag_created=false so rollback preserves the pre-existing tag.
 Do not create repeated marker changes or retry loops: this is one deliberate
 retry after the documented 403 permission failure.
 

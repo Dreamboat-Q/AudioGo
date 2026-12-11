@@ -1,15 +1,15 @@
-## 2026-12-11 — authoritative current checkpoint
+## 2026-12-11 — authoritative live checkpoint
 
-- Protected main: `4eefe5470b04114edc57901c15dd157f420b1a56`; PR #11 merged. Main CI `48711840564` PASS on this exact SHA.
-- PR #12 (`fix/resume-draft-release-contents-write`), initial code head `16f02bf1cd50f56f86fefd12a5102185ec47ab66`: CI `48744669096` PASS; Test Builds `48744669253` in progress at checkpoint. It fixes the resume token's `contents: read` permission, which caused HTTP 403 when reading Draft Release `476258595`; fail-closed checks are retained.
-- PR #13 (`fix/autoreconnect-after-pc-restart`), head `035b48413a11f64885aaee1fe1f7393cace1627c`: CI `48745681899` and Test Builds `48745681874` in progress at checkpoint. It corrects use of transient `device_registered` as a paired-device trust signal; adds a regression for an already-paired PC after session reset.
-- Resume run `48711840616`, job `149736794476`, failed with HTTP 403 `Resource not accessible by integration`; dispatch did not run. PR #12 adds `contents: write` only to this one-shot workflow and keeps `actions: write`, tag, exact Release ID, matching tag name and `draft=true` checks.
-- Tag `v1.0.0` points to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`; Draft `476258595` remains private, `tag_name=v1.0.0`, `draft=true`. No public Release confirmed. Prior production signing preflight passed, but a fresh full formal Release remains required.
-- Discovery: PC advertises custom UDP broadcast/multicast `224.0.0.124` and mDNS `_gemacast._tcp.local.`; Android refreshes Wi-Fi/SoftAP memberships every 3s, scans Wi-Fi /24 every 5s while not streaming. Audio-Go ranks locally paired PCs by concurrent measured HTTPS control RTT and tries fallbacks; DHCP uses stable PC ID and fresh address.
-- Upstream comparison: `apirJS/gemacast` main `830a0a7547a5d7319505d9636875cd2ba44b31ca` has UDP/mDNS and simpler last-device reconnect. Audio-Go adds DHCP stable-ID rediscovery and paired-only measured RTT/fallback.
-- No explicit Android native `registerDefaultNetworkCallback` found in inspected MainActivity source; network events, 3s foreground polling and native interface/multicast refresh are used. Physical AP/hotspot/DHCP behaviour remains untested.
-- Conservative source accounting: **14/15**, with #20 reopened pending PR #13. Physical acceptance **0/15**. No task weights; no weighted overall percentage.
-- First-release scope: #1–#7, #18–#20, #22–#26. Mic #8–#17 and #21 deferred. Windows + Android; Wi-Fi/LAN/hotspot; no USB/ADB/RNDIS. Opus production frame fixed at 10ms.
+- Protected main: `4eefe5470b04114edc57901c15dd157f420b1a56`; main CI `48711840564` PASS on that exact SHA.
+- PR #13 `fix/autoreconnect-after-pc-restart`, head `035b48413a11f64885aaee1fe1f7393cace1627c`: CI `48745681899` PASS. Test Builds `48745681874`: Windows desktop build PASS; Android Universal APK was still building at last poll. PC-restart reconnect regression remains open until the full build passes and PR merges.
+- PR #12 `fix/resume-draft-release-contents-write`, workflow code head `4cf7f2b262565f8943fcdda8d38fdb45ff66ba90`: CI `48747335380` and Test Builds `48747334120` in progress. A later memory/marker correction will change its branch head; obtain new exact-SHA runs after the final push. These older run IDs do not validate that later head.
+- PR #12 fixes private Draft GET 403 with `contents: write`, retains `actions: write`, adds marker revision 3, verifies Draft ID `476258595`, and allows tag movement only from known prior target `c410f27ffa49d7456b6f5d3c68e0513e398b35b2` to exact triggering SHA. It verifies the peeled tag and starts `release.yml` from the tag itself.
+- Required order: **merge PR #13 first, PR #12 second**. PR #12 marker triggers the one bounded release attempt.
+- Resume run `48711840616`, job `149736794476`, failed HTTP 403 when reading private Draft; no formal Release dispatch took place. Current tag still points to `c410f27...`; Draft `476258595` remains `draft=true`; no public Release.
+- Upstream comparison: `apirJS/gemacast` main `830a0a7547a5d7319505d9636875cd2ba44b31ca`. Audio-Go retains UDP/mDNS and extends paired-only stable-ID DHCP discovery, measured HTTPS control RTT ranking and failover.
+- #20 bug: PC probe `device_registered` is volatile active-session membership, not durable pairing; PR #13 corrects it. Network transitions use online/offline + visibility, 3s foreground polling and native interface/multicast refresh; no explicit native `registerDefaultNetworkCallback` found in inspected MainActivity.
+- Source implementation gate **14/15**; physical Windows + Android acceptance **0/15**. No agreed task weights. Probe RTT is not ear-to-ear latency; Android `START_NOT_STICKY` is not a process-death restart guarantee.
+- First-release scope: #1–#7, #18–#20, #22–#26. Mic #8–#17 and #21 deferred. Windows + Android, Wi-Fi/LAN/phone hotspot only, no USB/ADB/RNDIS; Opus 10ms.
 
 
 ## 2026-12-10 — current PR #10 release repair checkpoint

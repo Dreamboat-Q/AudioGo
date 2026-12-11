@@ -1,15 +1,15 @@
 ## 2026-12-11 — current exact-head reconciliation
 
-- Protected main `4eefe5470b04114edc57901c15dd157f420b1a56`; main CI `48711840564` PASS.
-- PR #12 initial code head `16f02bf1cd50f56f86fefd12a5102185ec47ab66`: CI `48744669096` PASS; Test Builds `48744669253` running at checkpoint.
-- PR #13 head `035b48413a11f64885aaee1fe1f7393cace1627c`: CI `48745681899` and Test Builds `48745681874` running at checkpoint. #20 reopened for PC-restart reconnect defect.
-- Resume run `48711840616` failed HTTP 403 on Draft lookup because token had `contents: read`; PR #12 raises it to `contents: write`.
-- Source task gate: 14/15 currently considered complete; #20 pending fix. Physical acceptance: 0/15. No task weights are defined.
+- Main `4eefe5470b04114edc57901c15dd157f420b1a56`; CI `48711840564` PASS.
+- PR #13 head `035b48413a11f64885aaee1fe1f7393cace1627c`: CI `48745681899` PASS; Test Builds `48745681874` Windows build PASS, Android Universal build in progress at last poll.
+- PR #12 pre-final-memory head `4cf7f2b262565f8943fcdda8d38fdb45ff66ba90`: CI `48747335380`, Test Builds `48747334120` in progress. Final marker/status reconciliation changes the head; poll fresh runs before merge.
+- PR #12 now checks the private Draft, uses `contents: write`, safely aligns the unpublished tag to the exact triggering SHA, and dispatches formal Release from the tag. Merge #13 before #12.
+- Source implementation **14/15** (by count); #20 reopened pending merge. Physical hardware acceptance **0/15**. No task weights.
 
 
 # Audio-Go task tracker
 
-Last reconciled: 2026-12-11, protected main `4eefe547`; PR #12 release-resume permissions and PR #13 PC-restart auto-reconnect active · First-release denominator 15 (#1–#7, #18–#20, #22–#26); #20 reopened; microphone #8–#17 and #21 deferred.
+Last reconciled: 2026-12-11 · main `4eefe547` · PR #13 reconnect + PR #12 release provenance active · 15-task denominator (#1–#7, #18–#20, #22–#26); #20 reopened; microphone #8–#17 and #21 excluded.
 
 Status means source state only unless physical acceptance is explicitly recorded.
 
