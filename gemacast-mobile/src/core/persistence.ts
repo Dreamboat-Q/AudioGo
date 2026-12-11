@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   bitratePreset: '128',
   customBitrateKbps: 128,
   gainDb: 0,
-  matchPcVolume: false,
+  matchPcVolume: true,
 };
 
 function sanitizeJitterConfig(value: unknown, fallback: JitterConfig): JitterConfig {

@@ -34,7 +34,8 @@ describe('MatchPcVolumeToggle', () => {
     expect(toggle.hasAttribute('checked')).toBe(true);
   });
 
-  it('persists the setting when toggled', () => {
+  it('persists the setting when toggled on from the independent-volume state', () => {
+    useAppStore.getState().updateSettings({ matchPcVolume: false });
     useAppStore.getState().setStreamerCapabilities({
       supportsProcessCapture: false,
       supportsVolumeSync: true,
