@@ -281,3 +281,14 @@ Artifact links:
 - Project-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA. Local JKS and GPG key checks passed. User confirmed six Production secrets saved; hosted preflight remains pending.
 - A one-time marker in PR #9 starts Production preflight on merge. The workflow must validate all six secrets before it pushes v1.0.0. No tag or public Release exists yet.
 - Source implementation remains 15/15; physical acceptance remains 0/15.
+
+## 2026-12-11 — PR #10 merged and resume workflow blocker
+
+- PR #10 exact head `8717019951affb642868e43d082a41050ab5b119`: CI `48593576993` SUCCESS 8/8; Test Builds `48593576915` SUCCESS 4/4.
+- Windows MSI install/launch/uninstall passed; Android Universal/ARM64 debug APKs built; API31/API36 emulator install/launch/uninstall passed.
+- PR #10 Squash merge SHA: `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`; main CI `48702688329` SUCCESS.
+- Resume workflow `48702688356` triggered, but failed at `gh release view v1.0.0` (`release not found`).
+- Direct Release API GET ID `476258595` succeeds and confirms tag_name `v1.0.0` and draft `true`; HTML path uses `untagged-*`.
+- PR #11 fixes the resume workflow to query Release ID, validates both tag name and draft, and edits the one-shot marker to retrigger after merge. Validate its newest SHA and its own CI/Test Builds.
+- Tag v1.0.0 remains at c410f27; Draft stays private. Formal Android apksigner/emulator, GPG asset signatures, pubkey.asc, updater.json and public announce are still pending.
+- Physical acceptance remains 0/15.

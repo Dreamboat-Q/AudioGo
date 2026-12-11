@@ -1,26 +1,38 @@
-# Current recovery checkpoint — 2026-12-10
+# Audio-Go — Quick Recovery / Current Checkpoint
 
-Read LATEST_HANDOFF.md next, then CURRENT_STATUS.md, TASK_TRACKER.md, BLOCKERS.md and TEST_RESULTS.md. This checkpoint supersedes earlier notes below where they conflict.
+Updated: 2026-12-11
+Repository: `Dreamboat-Q/AudioGo`
+Protected `main`: `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`
+Merged: PR #7, #8, #9, #10. Open: PR #11 (`fix/resume-draft-release-api-lookup`).
+PR #11 recorded head: `9be6c8effe31f84a02a2904ccbb380b8920917e6`; always re-check newest head.
 
-- Repository: Dreamboat-Q/AudioGo. Protected main: c410f27ffa49d7456b6f5d3c68e0513e398b35b2.
-- PR #9 merged. Project-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA; inherited upstream fingerprint 39CC5E917268B9C8BCDF8808CD07F0895F742E6F must never be reused.
-- Production signing credentials passed hosted preflights in tag run 48485771103 and formal Release run 48485796156. JKS and GPG fingerprint/passphrase/signature were validated.
-- Annotated v1.0.0 tag points to c410f27. Private Draft Release 476258595 exists; do not publish until every gate passes.
-- Formal Release 48485796156 passed plan, signing preflight, Windows build, Draft host, MSI build/install/launch/uninstall and Android APK build/sign. Android test failed because it hard-coded versionCode 10000 while the APK correctly reported 1000000 for Tauri 1.0.0; failure was before apksigner/emulator checks. GPG signatures, pubkey.asc, updater.json and announce were skipped.
-- PR #10 code head 99dc1df passed CI 48585540199 8/8 and Test Builds 48585540189 4/4: Windows MSI, Android Universal/ARM64 debug builds, API31/API36 emulator install/launch/uninstall.
-- PR #10 includes a one-shot resume workflow and marker. When merged, it verifies corrected release guard, existing v1.0.0 tag and private Draft, then dispatches release.yml on main.
-- Latest PR #10 head is a586ec3e608463f37b86b2145f7550eb25145fd5. CI run 48592258352 SUCCESS 8/8. Test Builds run 48592258420 is still in progress (Windows and Android jobs). Do not merge before this exact head's Test Builds passes.
-- Source implementation remains 15/15. Physical acceptance remains 0/15. No task weights exist; do not invent a weighted overall percentage.
-- Keep PR #4 Draft and out of scope (microphone and USB/ADB).
+## Current truth
+- PR #10 merged to protected main as `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`.
+- PR #10 exact head `8717019951affb642868e43d082a41050ab5b119`: CI `48593576993` PASS 8/8; Test Builds `48593576915` PASS 4/4. Windows MSI install/launch/uninstall, Android Universal/ARM64 debug APKs, API31/API36 emulator install/launch/uninstall passed.
+- Main CI after merge `48702688329`: PASS.
+- Annotated tag `v1.0.0` points to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`. Production signing credentials passed hosted preflight twice (`48485771103`, `48485796156`).
+- Private Draft Release ID `476258595`: `tag_name=v1.0.0`, `draft=true`. Keep it private until all gates pass.
+- Formal Release `48485796156` passed signing preflight, Windows x64/MSI build and MSI install/launch/uninstall, Android APK build/sign step. Android metadata check failed before apksigner/emulator: old expected `10000`, actual Tauri v2 1.0.0 `versionCode=1000000`. GPG assets, pubkey.asc, updater.json and public announce were skipped.
+- Resume workflow `48702688356` triggered on PR #10 merge, then failed at `gh release view v1.0.0` (`release not found`). Direct API Release ID lookup works and confirms the Draft is present.
+- PR #11 replaces CLI tag lookup with `gh api repos/$REPOSITORY/releases/476258595`, checking both tag_name and draft=true; it updates the marker to trigger another resume attempt. Validate latest PR #11 SHA before merge.
+- Source tasks remain 15/15; physical Windows + Android handset acceptance 0/15. No agreed task weights; never fabricate a total percentage.
+- PR #4 remains Draft/out of scope (microphone/reverse microphone and USB/ADB).
 
-## Recovery sequence
-1. Finish Test Builds 48592258420 on exact head a586ec3.
-2. Squash merge PR #10 through protected main.
-3. Verify one-shot resume workflow dispatches release.yml against main.
-4. Pass formal APK metadata, apksigner, no-microphone permission and API31 install/launch/uninstall gates; confirm MSI gate.
-5. Pass GPG signatures for all assets, pubkey.asc fingerprint, updater.json and final announce.
-6. Verify public Release URL/assets/digests and append final evidence.
-7. Keep physical acceptance separate; status remains 0/15.
+## Fast but complete read order
+1. Read only this top checkpoint in START_HERE.md.
+2. Read all of LATEST_HANDOFF.md and BLOCKERS.md.
+3. Read only the first/current section of CURRENT_STATUS.md and TASK_TRACKER.md.
+4. Read the newest dated section at the end of TEST_RESULTS.md.
+5. Read SESSION_LOG.md only for a specific historical question. Do not scan its full append-only history by default.
+6. Verify live GitHub main, PR head, exact-SHA CI/Test Builds, Actions states, tag and Release API before asserting the current state. These notes are an index, not a substitute for live verification.
+
+## Immediate next actions
+1. Validate latest PR #11 head: CI + Test Builds pass on the same SHA.
+2. Check review threads and required statuses; squash-merge PR #11 through branch protection.
+3. Confirm resume workflow succeeds and dispatches `release.yml` on main for `v1.0.0`.
+4. Verify APK metadata, apksigner, no microphone permission and API31 install/launch/uninstall; verify Windows MSI gate.
+5. Verify GPG signatures for all assets, pubkey.asc fingerprint, updater.json; publish only after all gates.
+6. Verify public Release URL/assets/digests. Keep physical acceptance separate.
 
 ---
 ## 2026-12-10 — Audio-Go-owned release signing identity checkpoint
