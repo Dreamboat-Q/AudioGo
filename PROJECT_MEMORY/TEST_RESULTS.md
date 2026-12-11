@@ -292,3 +292,24 @@ Artifact links:
 - PR #11 fixes the resume workflow to query Release ID, validates both tag name and draft, and edits the one-shot marker to retrigger after merge. Validate its newest SHA and its own CI/Test Builds.
 - Tag v1.0.0 remains at c410f27; Draft stays private. Formal Android apksigner/emulator, GPG asset signatures, pubkey.asc, updater.json and public announce are still pending.
 - Physical acceptance remains 0/15.
+
+## 2026-12-11 — main, PR #12 and PR #13 exact-SHA evidence
+
+- Protected main `4eefe5470b04114edc57901c15dd157f420b1a56`: CI Validation `48711840564` SUCCESS on exact SHA.
+- PR #11 head `78221a61be227f18ac4eee244878772b4855824d`: CI `48704009569` SUCCESS; Test Builds `48704009597` SUCCESS 4/4. Windows MSI install/launch/uninstall, Opus benchmark, Android Universal/ARM64 debug packages and API31/API36 x86_64 emulator lifecycle passed. Artifacts: Opus `16483438912`, MSI `16483042415`, Android ARM64 `16482779946`, Windows x64 `16482613304`, Android Universal `16482214239`. Debug/test only; not physical acceptance.
+- Resume run `48711840616`, job `149736794476`: FAILED. Workflow guard and tag lookup passed; Draft Release ID `476258595` lookup failed HTTP 403 `Resource not accessible by integration`; dispatch skipped. PR #12 raises `contents` permission.
+- PR #12 initial code head `16f02bf1cd50f56f86fefd12a5102185ec47ab66`: CI `48744669096` SUCCESS; Test Builds `48744669253` IN_PROGRESS at this note.
+- PR #13 initial head `035b48413a11f64885aaee1fe1f7393cace1627c`: CI `48745681899` and Test Builds `48745681874` IN_PROGRESS at this note. Adds restart regression; exact-head result must be polled again.
+- Source audit: UDP per-interface/global broadcast + multicast `224.0.0.124`; mDNS `_gemacast._tcp.local.`; Android Wi-Fi/SoftAP membership refresh 3s; Wi-Fi /24 probe every 5s while not streaming; discovery worker tree is supervised/cancelled. Auto-connect ranks locally paired PCs by concurrent measured HTTPS control RTT and falls back when candidate disappears; stable ID + fresh Presence handle DHCP address change.
+- New #20 cause: PC Probe fills `device_registered` from volatile `DeviceRegistry::update_last_seen`; pairing trust is separately stored in `TrustedDeviceStore::is_trusted`. PC restart/session expiry may return false for a trusted device. PR #13 removes this incorrect candidate filter; keep #20 open until CI/build pass and merge.
+- Upstream cross-check: `apirJS/gemacast` main `830a0a7547a5d7319505d9636875cd2ba44b31ca` has UDP/mDNS and simpler last-device reconnect. Audio-Go adds paired-only measured-RTT ranking and fallback.
+- Physical acceptance remains 0/15. No real device or calibrated acoustic latency claim.
+
+
+## 2026-12-11 — release source/tag alignment hardening (PR #12 head update)
+
+- Compared tag `v1.0.0` commit `c410f27ffa49d7456b6f5d3c68e0513e398b35b2` with protected main `4eefe5470b04114edc57901c15dd157f420b1a56`: two commits ahead, and the diff was limited to release workflow + project memory files; application source was unchanged at that point.
+- PR #13 adds an Android application-source fix. The previously planned resume workflow would have dispatched `release.yml` on main while the existing tag remained at the older source commit. That would make tag provenance and build source differ.
+- Updated PR #12 resume workflow to: checkout exact triggering `github.sha`; verify Draft ID `476258595` remains private and for `v1.0.0`; resolve existing annotated tag; allow only the known previous target `c410f27...` or the already-aligned current SHA; retag to exact triggering SHA using `contents: write`; verify peeled tag target equals that SHA; dispatch the signed release workflow from the tag ref with `tag_created=false`.
+- Fail-closed: if Draft missing/public, tag missing/unannotated, old target unexpected, force push denied or post-push verification differs, no Release dispatch occurs. Retag is performed only while the associated Release is still Draft. The tag must not be changed after public publication.
+- PR #13 must merge before PR #12. PR #12's revision-3 marker triggers the single bounded attempt. Recheck the newest PR #12 head's CI and Test Builds after this workflow change.

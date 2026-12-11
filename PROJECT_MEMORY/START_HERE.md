@@ -2,39 +2,53 @@
 
 Updated: 2026-12-11
 Repository: `Dreamboat-Q/AudioGo`
-Protected `main`: `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`
-Merged: PR #7, #8, #9, #10. Open: PR #11 (`fix/resume-draft-release-api-lookup`).
-PR #11 recorded head: `9be6c8effe31f84a02a2904ccbb380b8920917e6`; always re-check newest head.
+Protected `main`: `4eefe5470b04114edc57901c15dd157f420b1a56`
 
-## Current truth
-- PR #10 merged to protected main as `54da0dd9aaa6b46f1fb8f9c9e150124fbfb64d96`.
-- PR #10 exact head `8717019951affb642868e43d082a41050ab5b119`: CI `48593576993` PASS 8/8; Test Builds `48593576915` PASS 4/4. Windows MSI install/launch/uninstall, Android Universal/ARM64 debug APKs, API31/API36 emulator install/launch/uninstall passed.
-- Main CI after merge `48702688329`: PASS.
-- Annotated tag `v1.0.0` points to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`. Production signing credentials passed hosted preflight twice (`48485771103`, `48485796156`).
-- Private Draft Release ID `476258595`: `tag_name=v1.0.0`, `draft=true`. Keep it private until all gates pass.
-- Formal Release `48485796156` passed signing preflight, Windows x64/MSI build and MSI install/launch/uninstall, Android APK build/sign step. Android metadata check failed before apksigner/emulator: old expected `10000`, actual Tauri v2 1.0.0 `versionCode=1000000`. GPG assets, pubkey.asc, updater.json and public announce were skipped.
-- Resume workflow `48702688356` triggered on PR #10 merge, then failed at `gh release view v1.0.0` (`release not found`). Direct API Release ID lookup works and confirms the Draft is present.
-- PR #11 replaces CLI tag lookup with `gh api repos/$REPOSITORY/releases/476258595`, checking both tag_name and draft=true; it updates the marker to trigger another resume attempt. Validate latest PR #11 SHA before merge.
-- Source tasks remain 15/15; physical Windows + Android handset acceptance 0/15. No agreed task weights; never fabricate a total percentage.
-- PR #4 remains Draft/out of scope (microphone/reverse microphone and USB/ADB).
+## Live state
+
+- PR #11 is merged through protected main. Main CI `48711840564`: PASS on exact SHA `4eefe5470b04114edc57901c15dd157f420b1a56`.
+- Open engineering PR #12: `fix/resume-draft-release-contents-write`; includes permission repair, revision-3 marker, fail-closed Draft/tag alignment and source-matched Release dispatch. Verify its newest head and exact-SHA CI/Test Builds live. Merge it only after PR #13's app fix is merged, so the one bounded retry ships the corrected app.
+- Open engineering PR #13: `fix/autoreconnect-after-pc-restart`; head `035b48413a11f64885aaee1fe1f7393cace1627c`. CI `48745681899` and Test Builds `48745681874`: in progress at checkpoint.
+- Resume run `48711840616`, job `149736794476`, failed with HTTP 403 while reading private Draft Release ID `476258595`. PR #12 raises this workflow's `contents` permission to `write`; it retains `actions: write` and all tag/ID/Draft checks.
+- Tag `v1.0.0` points to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`; Draft `476258595` has `tag_name=v1.0.0`, `draft=true`. No public Release is confirmed.
+- PR #4 remains Draft and outside v1.0 scope.
+
+## Automatic discovery — current source facts
+
+- Upstream is `apirJS/gemacast` (main `830a0a7547a5d7319505d9636875cd2ba44b31ca`). It already has UDP broadcast/mDNS and basic last-device reconnect.
+- Audio-Go uses per-interface + global UDP broadcast, multicast `224.0.0.124`, and mDNS `_gemacast._tcp.local.`. Android refreshes Wi-Fi/SoftAP multicast membership every 3s and probes Wi-Fi /24 subnets every 5s while not streaming. Discovery workers are supervised/cancelled together.
+- Audio-Go adds stable-ID DHCP rediscovery, a locally paired-PC allowlist, concurrent HTTPS control probes ranked by measured RTT, and fallback to the next candidate if the fastest disappears. Tests cover DHCP address change, multiple PCs, fallback, unpaired-PC exclusion, Wi-Fi return after offline start, app reopen and network changes.
+- **#20 reopened:** Android excluded servers returning `device_registered=false`. PC Probe derives this from the volatile active-session registry, not persistent pairing trust; after PC restart/session expiry a still-paired phone can legitimately receive false. PR #13 removes this false pairing gate, retains paired-ID filtering and real authentication, and adds the restart regression. Do not close #20 before exact-head CI/build pass and merge.
+- Network changes use online/offline + visibility events, 3s foreground polling and native interface/multicast refresh. No explicit Android native `registerDefaultNetworkCallback` was found in inspected MainActivity source. Real AP/hotspot/DHCP behaviour remains untested.
+- Probe RTT is control-plane RTT, not ear-to-ear delay. Android process-death restart is not guaranteed.
 
 ## Fast but complete read order
-1. Read only this top checkpoint in START_HERE.md.
-2. Read all of LATEST_HANDOFF.md and BLOCKERS.md.
-3. Read only the first/current section of CURRENT_STATUS.md and TASK_TRACKER.md.
-4. Read the newest dated section at the end of TEST_RESULTS.md.
-5. Read SESSION_LOG.md only for a specific historical question. Do not scan its full append-only history by default.
-6. Verify live GitHub main, PR head, exact-SHA CI/Test Builds, Actions states, tag and Release API before asserting the current state. These notes are an index, not a substitute for live verification.
 
-## Immediate next actions
-1. Validate latest PR #11 head: CI + Test Builds pass on the same SHA.
-2. Check review threads and required statuses; squash-merge PR #11 through branch protection.
-3. Confirm resume workflow succeeds and dispatches `release.yml` on main for `v1.0.0`.
-4. Verify APK metadata, apksigner, no microphone permission and API31 install/launch/uninstall; verify Windows MSI gate.
-5. Verify GPG signatures for all assets, pubkey.asc fingerprint, updater.json; publish only after all gates.
-6. Verify public Release URL/assets/digests. Keep physical acceptance separate.
+1. Read this top checkpoint.
+2. Read all of `LATEST_HANDOFF.md` and `BLOCKERS.md`.
+3. Read only the newest header in `CURRENT_STATUS.md`; read `TASK_TRACKER.md` header plus the 15 in-scope rows (#1–#7, #18–#20, #22–#26).
+4. Read only the newest dated section at the end of `TEST_RESULTS.md`.
+5. Read `DECISIONS.md` only if a decision is changing or being questioned.
+6. Read only the latest append at the end of `SESSION_LOG.md`; search old entries only for a specific historical question.
+7. Read `docs/FIRST_RELEASE_ACCEPTANCE.md` for acceptance procedure, not as proof the procedure ran.
+8. Independently verify live GitHub main, PR heads, exact-SHA CI/Test Builds, Release tag/Draft/public state and artifact IDs.
+
+## Progress accounting
+
+- Implementation tasks currently considered complete: **14/15**; #20 reopened pending PR #13. This is a count, not a weighted global percentage.
+- Physical Windows + Android acceptance: **0/15**.
+- No task weights are defined. Never invent a weighted overall percentage.
+- Fixed scope: #1–#7, #18–#20, #22–#26. Mic #8–#17 and #21 deferred. Windows + Android only; Wi-Fi/LAN/hotspot only; no USB/ADB/RNDIS; Opus production frame fixed at 10ms.
+
+## Immediate gates
+
+1. Finish PR #13 exact-head Test Builds and merge #13 first. Then merge PR #12 by branch protection; its revision-3 marker verifies the private Draft, aligns the unpublished tag only from the known old commit to the exact merge SHA, and dispatches formal `release.yml` from that tag.
+2. Finish PR #13 exact-head CI + Test Builds, review and merge by branch protection.
+3. Verify fresh formal Release: Windows MSI, signed Universal/ARM64 APKs, metadata, no mic permission, apksigner, GPG signatures, `pubkey.asc`, `updater.json`, then public release.
+4. Keep physical acceptance at 0/15 until actual device results are recorded against exact artifact SHA/IDs.
 
 ---
+
 ## 2026-12-10 — Audio-Go-owned release signing identity checkpoint
 
 - PR #8 is merged; current protected main at checkpoint: `14e1dd3b761a01c081e2a9e1366837e12a5fe02a`.
