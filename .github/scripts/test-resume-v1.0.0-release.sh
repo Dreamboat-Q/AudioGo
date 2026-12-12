@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Static workflow-contract regression checks. These assert the security-critical
+# release-resume guards remain wired into the one-shot workflow; they do not
+# replace the hosted private-Draft / tag-provenance integration run.
+set -euo pipefail
+
+workflow=".github/workflows/resume-v1.0.0-release.yml"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+require() {
+  grep -Fq -- "$1" "$workflow" || fail "missing required workflow contract: $1"
+}
+
+require "  actions: write"
+require "  contents: write"
+require 'RELEASE_ID: "476258595"'
+require 'PREVIOUS_TAG_COMMIT: c410f27ffa49d7456b6f5d3c68e0513e398b35b2'
+require 'SOURCE_SHA: ${{ github.sha }}'
+require 'release_tag'
+require 'is_draft'
+require '[[ "${release_tag}" != "${TAG}" || "${is_draft}" != "true" ]]'
+require 'refs/tags/${TAG}^{}'
+require '[[ "${old_target}" == "${SOURCE_SHA}" ]]'
+require '[[ "${old_target}" == "${PREVIOUS_TAG_COMMIT}" ]]'
+require '[[ "${new_target}" != "${SOURCE_SHA}" ]]'
+require 'gh workflow run release.yml --repo "${REPOSITORY}" --ref "${TAG}" --field tag="${TAG}" --field tag_created=false'
+
+if grep -Fq 'gh release view' "$workflow"; then
+  fail "tag-based gh release view lookup must not return"
+fi
+if grep -Eq 'ref: main|--ref main' "$workflow"; then
+  fail "resume must build from the exact triggering/tag SHA, not floating main"
+fi
+
+echo "PASS: release-resume workflow retains private-Draft, allowlisted-tag, exact-source and tag-dispatch guards."
