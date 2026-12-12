@@ -817,3 +817,13 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Rebased the seven-file memory update onto main after PR #13/#14 merges. New checkpoint branch was ahead 1 / behind 0 and changed only PROJECT_MEMORY documents.
 - Independent review caught that the copied LATEST_HANDOFF still said PR #15 needed rebasing. Corrected the handoff to reflect the rebased state and require live exact-HEAD CI/Test Builds verification; this intentional documentation correction creates a new PR #15 head and invalidates the previous head's running checks.
 - PR #15 body and live PR status must be refreshed after the correction. Merge only when the new exact HEAD's CI Validation + Test Builds pass.
+
+## 2026-12-12 — compact recovery, independent GitHub audit and release-route correction
+
+- Read only START_HERE, LATEST_HANDOFF, WORKING_SET and BLOCKERS; confirmed PR #15 is merged, so compact memory is already live on main.
+- Reconciled main SHA/tree, active ruleset, main CI jobs, PRs, branch ancestry, annotated tag peel and private Draft asset metadata. Main CI run 48805655692 passed 9/9 on exact SHA 36a00ebe64522b1df2b1343bff1ede32a7472a61.
+- Found PR #12 stale/diverged (7 ahead, 3 behind; merge-base 4eefe547...). Its old exact-head runs 48747905548 / 48747905489 passed only the old SHA. Corrected an attribution hazard: runs 48803691055 / 48803691048 and artifacts 1653... belong to PR #15 branch docs/compact-project-memory, not PR #12.
+- Inspected PR #12's changed files. Its memory snapshots would overwrite the compact memory structure; only the marker, resume workflow and release-provenance/PC-restart acceptance changes are eligible to carry forward.
+- Current tag still peels to c410f27...; Draft 476258595 is private and contains nine old assets. No public release or physical acceptance.
+- No local repository/worktree was mounted, so local uncommitted changes remain unverified.
+- Replacement branch fix/resume-release-current-main is prepared from current main with the selective changes and updated compact blocker/handoff/test/session records. Exact-head CI + Test Builds and merge are still pending.

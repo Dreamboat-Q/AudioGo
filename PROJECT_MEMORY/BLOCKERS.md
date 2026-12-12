@@ -1,46 +1,47 @@
 # Audio-Go — Active Blocker / Trial Ledger
 
-Updated: 2026-12-11
-Authority: refresh live GitHub before acting; this file records root causes, attempts, results and the next untried proof.
+Updated: 2026-12-12
+Authority: live GitHub is authoritative for refs, PRs, checks and artifacts. This file records causes, trials, limits and next proof.
 
 ## Trial rules
-For each unresolved issue, keep: symptom/task, exact evidence/SHA, confirmed root cause (or "not isolated"), materially different attempts and outcomes, current fix and limits, next untried check, dependencies and stop condition.
-Update immediately after each attempt. Never repeat a failed route without new evidence. Maximum three materially different attempts per blocker, then record and switch workstreams. On resolution, remove it from the active queue and retain a one-line conclusion in the task/working set; preserve exact proof in test history.
+Record every materially different attempt with exact SHA, command/test, result and reason. Do not repeat a failed route without new evidence. Maximum three materially different attempts per blocker, then pause it and switch workstreams. Remove resolved blockers from this queue while preserving proof in TEST_RESULTS and durable conclusions in WORKING_SET.
 
-## Active — PR #12: resume signed v1.0.0 from the existing private Draft
-**User-visible failure:** The one-shot release-resume workflow does not dispatch the signed Release.
+## Active — signed v1.0.0 release-resume workflow
+**Symptom:** The one-shot resume workflow did not dispatch the signed Release from the existing private Draft.
 
-**Confirmed causes and attempts**
-1. Resume run `48702688356`: `gh release view v1.0.0` said release not found. The Draft exists by API ID, but its HTML path is `untagged-...`; CLI lookup by tag was the wrong lookup.
-2. Resume run `48711840616`, job `149736794476`: direct GET of Release ID `476258595` returned HTTP 403 `Resource not accessible by integration`. The workflow had `contents:read`; access to this private Draft and retagging require write permission.
-3. PR #12 changes the workflow to `contents:write` while retaining `actions:write`, looks up the fixed Release ID and verifies `tag_name=v1.0.0` plus `draft=true`.
-4. It also fixes source provenance: checkout exact triggering `github.sha`; accept only the known old peeled tag target `c410f27ffa49d7456b6f5d3c68e0513e398b35b2` or a tag already at the exact triggering SHA; retag the still-unpublished annotated tag; verify the peeled tag; dispatch `release.yml` from `v1.0.0` with `tag_created=false`. Unexpected targets fail closed.
-5. Previous PR #12 head `71fcb96e3c10bf045f8702b11c47a3af18b2ad33` passed CI `48747905548` and Test Builds `48747905489`, but those results are pre-rebase and do not validate the final source.
+**Confirmed causes and prior attempts**
+1. Run 48702688356: `gh release view v1.0.0` could not find the Draft because its HTML path is `untagged-...`; tag-based CLI lookup was wrong.
+2. Run 48711840616, job 149736794476: GET Release ID 476258595 returned HTTP 403 `Resource not accessible by integration`; the resume workflow had `contents:read`, insufficient for the private Draft lookup and tag write.
+3. Existing PR #12 changes permissions to `contents:write` + `actions:write`, checks Release ID 476258595 and `draft=true`, accepts only the known old peeled target c410f27ffa49d7456b6f5d3c68e0513e398b35b2 or the exact triggering SHA, verifies the peeled tag, then dispatches `release.yml` from tag v1.0.0 with `tag_created=false`.
+4. PR #12 head 71fcb96e3c10bf045f8702b11c47a3af18b2ad33 passed its own CI 48747905548 and Test Builds 48747905489. Those are valid for that old head only.
+5. Route audit: PR #12 base was 4eefe5470b04114edc57901c15dd157f420b1a56. Against current main 36a00ebe64522b1df2b1343bff1ede32a7472a61 it is diverged: 7 commits ahead, 3 behind, merge-base 4eefe5470b04114edc57901c15dd157f420b1a56. Do not merge it unchanged.
+6. Runs 48803691055 / 48803691048 are PR #15's memory-compaction runs on head f577c8b04a55419e4a184c703cdcfae3d7fa09f6, not PR #12. Do not attribute them to #12.
 
-**Next proof**
-- After PR #15 merges, rebase #12 onto the resulting main. Preserve the workflow and marker exactly; do not overwrite the new compact `START_HERE`, `LATEST_HANDOFF`, `BLOCKERS` or `WORKING_SET` with its stale versions. Retain the added release-provenance and PC-restart steps in `docs/FIRST_RELEASE_ACCEPTANCE.md`.
-- Run exact-head CI Validation + Test Builds. Then merge #12 last through protected Squash.
-- Inspect the resume workflow run: verify Draft ID/tag/draft; confirm old peeled tag target is exactly the known commit; confirm updated tag peels to the merge-trigger SHA; confirm formal Release run checks out the same tag commit and uses the intended Production environment.
-- Keep Draft private on any failure. Do not use a personal token or bypass permission/provenance guards. Never force-move a published tag.
+**Current repair route**
+- Replacement branch `fix/resume-release-current-main` is based directly on current main and selectively carries only the release marker, guarded resume workflow, and acceptance-procedure changes. Do not copy PR #12's stale memory files over the compact structure.
+- Workflow retains private-Draft checks, least-purpose permissions, exact triggering SHA checkout, fail-closed old-tag allowlist, peeled-tag verification, and dispatch from the exact tag.
+- The acceptance procedure now explicitly includes PC restart/session-reset reconnect verification and release-source provenance.
+- Next: inspect the replacement PR diff and ancestry; run CI Validation and Test Builds against its exact latest HEAD; inspect every job and artifact; merge only through the active main ruleset after checks pass.
+- After merge, inspect the one-shot resume run and formal Release run. Confirm Draft ID/tag/draft, exact tag peel == triggering merge SHA, Production environment, signed Windows MSI and Universal/ARM64 APKs, apksigner, no microphone permission, GPG signatures, pubkey.asc, updater.json and SHA-256. Keep Draft private on any failure. Never retag a published release.
+- Stop condition: if the replacement workflow fails on an unexpected Draft/tag state or cannot prove provenance, keep the Draft private and do not retry by bypassing guards or using a personal token.
 
 ## Parked — Android API 37+ active output-route callback
-- Existing pre-API37 AAudio disconnect/rebuild recovery and Kotlin output-device inventory callback exist; inventory changes do not prove every active route transition is detected.
-- API37+ can preserve a compatible stream and report routing changes. Current project uses Android compile SDK 36 and Rust Oboe `0.6.1`; the required routing callback setter is not exposed by the current binding.
-- Reviewed routes: upgrade SDK/NDK and implement native/Rust bridge; extend/fork Oboe binding; park pending a reproduced device gap or explicit API37+ requirement. Current choice: **park**. Do not start a wrapper fork without new evidence; it adds native maintenance.
-- Physical Android speaker/wired/BT and Windows endpoint route matrix remains untested.
+- Existing pre-API37 AAudio disconnect/rebuild recovery and Kotlin output-device inventory callback exist; inventory changes do not prove all active route transitions.
+- Current compile SDK is 36 and Rust Oboe 0.6.1 does not expose the required same-config routing callback setter.
+- Upgrade SDK/native bridge or extend/fork Oboe only after a reproduced physical gap or explicit API37+ requirement. Current decision: park; avoid speculative wrapper maintenance.
 
 ## Separate physical acceptance gate — 0/15
-- #1 volume/mute, #20 PC restart/session expiry, #22 Wi-Fi/AP/hotspot/DHCP/fallback, #24 output routes, #26 screen-off/background, and remaining first-release audio quality items still need real Windows + Android device testing.
-- CI, debug packages, emulator install/launch/uninstall, source review and encoder benchmark never count as physical PASS.
-- Do not start the user's device test until the non-microphone implementation/release engineering is ready for the coordinated acceptance pass. Record actual device/model, source/package SHA, steps, observations and result in `docs/FIRST_RELEASE_ACCEPTANCE.md`.
+- Real Windows + Android acceptance remains NOT TESTED for volume/mute, PC restart/session expiry, Wi-Fi/AP/hotspot/DHCP/fallback, output routes, background/screen-off/Doze, jitter/loss, conversion and calibrated latency.
+- CI, MSI/package builds, emulator lifecycle, source review and encoder benchmarks are not physical acceptance.
+- Record device/model/build, app SHA, artifact IDs, steps, observations and result in docs/FIRST_RELEASE_ACCEPTANCE.md.
 
-## Resolved source fixes (not active blockers)
-- **#20 PC restart reconnect:** PR #13 merged as `ab7f85122d82b6f6ad8c2ae884435d7e0a235500`. Root cause was a volatile active-session Presence flag misused as durable pairing trust. The fix retains the local paired-ID allowlist and authenticated certificate/trust handshake. Physical reboot/session-expiry/Wi-Fi recovery proof remains pending.
-- **#1 PC volume default:** PR #14 merged as `9143cf26a727b3eb529a869827371f5a1e8b14e3`. New installs/missing settings default `matchPcVolume=true`; prior saved boolean choice remains intact. Physical PC master/app-session volume and mute propagation remain pending.
+## Resolved source fixes
+- **#20 PC restart reconnect:** PR #13 merged as ab7f85122d82b6f6ad8c2ae884435d7e0a235500. Root cause: volatile active-session Presence was misused as durable pairing trust. Paired-ID allowlist and authenticated certificate/trust handshake remain. Physical reboot/session-expiry proof pending.
+- **#1 PC volume default:** PR #14 merged as 9143cf26a727b3eb529a869827371f5a1e8b14e3. New installs/missing settings default matchPcVolume=true; saved explicit OFF remains OFF. Physical volume/mute matrix pending.
 
 ## Release facts
-- Private Draft Release ID: `476258595`, `tag_name=v1.0.0`, `draft=true`; no public release.
-- The Draft holds nine old assets from an incomplete earlier run. Re-run must replace/verify them against the final tag/source and include signed artifacts, `pubkey.asc`, `updater.json`, checksums and GPG signatures.
-- Earlier formal Release `48485796156` passed signing preflight and Windows MSI install/launch/uninstall, then failed Android versionCode guard (expected 10000 vs actual 1000000) before apksigner/emulator. PR #10 corrected the guard; a new complete signed run is required.
-- Project-owned GPG fingerprint: `2F524D87BE62002ECC64F3B191328E45634037AA`. Never use inherited upstream identity. No credential values in Git, docs, logs or chat.
-- Android JKS is a long-lived app signing identity; do not replace after distribution without a designed signing-key upgrade path.
+- Draft Release ID 476258595: tag_name=v1.0.0, draft=true, unpublished; no public Release.
+- Draft currently contains nine assets from the incomplete earlier build. Replace/verify against final source; require signed MSI/APKs, pubkey.asc, updater.json, checksums and GPG signatures.
+- Current annotated tag v1.0.0 peels to c410f27ffa49d7456b6f5d3c68e0513e398b35b2, not current main. The replacement resume workflow must align it only under the guarded unpublished-Draft conditions.
+- Prior formal Release 48485796156 passed signing preflight and Windows MSI install/launch/uninstall, then failed Android versionCode guard (expected 10000 vs actual 1000000) before apksigner/emulator. PR #10 corrected the guard; a fresh full signed Release is required.
+- Project-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA. Never use inherited upstream signing identity or expose secrets. Android JKS is a long-lived identity.

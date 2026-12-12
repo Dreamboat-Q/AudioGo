@@ -1,29 +1,35 @@
 # Audio-Go — Latest Handoff
 
-Updated: 2026-12-11
+Updated: 2026-12-12
 Repo: `Dreamboat-Q/AudioGo`
-Main: `9143cf26a727b3eb529a869827371f5a1e8b14e3`
-Main tree: `d844e85d4bec6fcc0e9eefe3b25d1f15de2ee8bd`
+Current main: `36a00ebe64522b1df2b1343bff1ede32a7472a61`
+Main tree: `c6ac864fc2d87e27fd13a1e43acffe698d5bcae2`
 
-## Current state
-- PR #13 PC-restart reconnect fix merged as `ab7f85122d82b6f6ad8c2ae884435d7e0a235500`. Its exact PR head passed CI 8/8 and Test Builds 4/4; post-merge main CI `48800375440` passed on that merge SHA.
-- PR #14 default PC-volume matching merged as `9143cf26a727b3eb529a869827371f5a1e8b14e3`. Exact PR head `238fb45f17d7c4b52c3160bc7a37992a8bbd1f8c`: CI `48800834999` passed 8/8; Test Builds `48800835027` passed 4/4 (Windows/MSI, Android Universal + ARM64, API31 + API36 emulator lifecycle).
-- Main CI after #14 merge, run `48802588146`, was still running Windows volume-reader tests at last check. Refresh live run before handoff.
-- PR #15 compaction branch has been rebased onto current main. The handoff correction itself creates a new exact HEAD; query the live PR #15 HEAD and its own CI Validation + Test Builds before merge. Do not rely on an earlier in-progress or pre-correction SHA.
-- PR #12 release-resume repair remains on the old pre-#13 base, head `71fcb96e3c10bf045f8702b11c47a3af18b2ad33`. Rebase it after PR #15, preserving its guarded workflow/marker and the physical acceptance additions. Merge it last.
-- Physical Windows + Android acceptance remains **0/15**. CI, package builds and emulators are not device acceptance.
+## Verified live state
+- PR #15 memory compaction is merged. The four-file compact recovery structure is live on main.
+- PR #13 reconnect fix and PR #14 default PC-volume matching are merged.
+- Main CI run `48805655692` passed all 9 jobs on exact main SHA `36a00ebe64522b1df2b1343bff1ede32a7472a61`.
+- Active Repository Ruleset `28804009` protects `refs/heads/main`: no deletion/non-fast-forward, PR required, unresolved review threads blocked, Squash only, strict required checks CI + Website Checks. Required approving review count is 0.
+- PR #12 is still open but stale: head `71fcb96e3c10bf045f8702b11c47a3af18b2ad33`, merge-base `4eefe5470b04114edc57901c15dd157f420b1a56`; compared with current main it is 7 ahead / 3 behind and diverged. Do not merge unchanged.
+- Replacement branch `fix/resume-release-current-main` carries only the release-resume marker/workflow and physical-acceptance procedure changes onto current main. Verify its live PR/HEAD before acting.
+- PR #4 remains Draft and out of v1.0 scope; its branch contains microphone/USB/ADB-related work. Do not merge it.
 
 ## Release gate
-- No public v1.0.0 Release. Draft Release ID `476258595` remains private; its nine existing assets come from the earlier incomplete run and are not verified for the final source.
-- Annotated tag `v1.0.0` still peels to old source `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`.
-- PR #12 checks the Draft ID/tag/draft state, retags only from that known old target to its exact triggering SHA, verifies the peeled target, then dispatches signed Release from the tag with `tag_created=false`. Unexpected state must fail closed.
-- Keep the Draft private until signed artifacts, provenance, signatures, updater metadata and checksums all pass.
+- No public v1.0.0 Release. Draft ID `476258595` remains private (`draft=true`) with nine old assets.
+- Annotated tag `v1.0.0` currently peels to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`, not current main. The new resume workflow must only realign it from this known old target to the exact triggering source SHA while the Draft remains private.
+- Require exact-head CI + Test Builds for the replacement PR. After merge, verify the resume workflow, exact tag peel, signed Release workflow source SHA, Windows MSI, signed Universal/ARM64 APKs, apksigner, no mic permission, GPG signatures, pubkey.asc, updater.json and checksums. Keep the Draft private unless all gates pass.
 
-## Next actions
-1. Finish PR #15 exact-head CI Validation + Test Builds after the handoff correction. Verify the PR is one commit ahead / zero behind, review all seven file diffs and merge by protected Squash only when both runs pass.
-2. Refresh post-merge main SHA and CI.
-3. Rebase PR #12 onto that final main. Preserve its release workflow + one-shot marker; selectively merge its release findings into current compact memory rather than restoring stale pre-compaction files. Retain the PC-restart acceptance step.
-4. Run exact-head CI + Test Builds for #12, merge it last, then inspect the triggered resume and formal signed Release end-to-end. Do not publish on any failed or unverified gate.
+## Product / acceptance
+- Source capability groups: 15/15 implemented by checklist; physical Windows + Android acceptance remains **0/15**.
+- Only Windows PC + Android; wireless Wi-Fi/LAN/phone hotspot; no USB/ADB/RNDIS or recurring manual pairing. Unknown hosts require explicit trust.
+- Microphone #8–#17 and #21 deferred. Opus production frames remain 10 ms. HTTPS control RTT is not ear-to-ear latency. Android START_NOT_STICKY is not process-death restart.
+- CI, test artifacts and emulators are not real-device acceptance.
 
-## Memory upkeep
-After every meaningful change/experiment/test/merge, update the correct record while evidence is fresh and independently audit the actual diff, task state, blockers, dependencies, tests, risks, product requirements and memory consistency.
+## Next executable work
+1. Verify replacement PR diff, branch ancestry and no stale memory files; obtain exact latest HEAD.
+2. Run/inspect CI Validation + Test Builds on that exact HEAD, including every job and artifact SHA/expiry.
+3. Merge via protected Squash only if all required checks pass.
+4. Inspect the one-shot resume and formal signed Release runs end-to-end; never publish early.
+5. Keep physical acceptance blocked until the non-microphone release package is ready, then run the combined 15-group Windows + Android procedure.
+
+No local repository/worktree is mounted in this session; local uncommitted changes cannot be assessed. GitHub remote state only was verified.
