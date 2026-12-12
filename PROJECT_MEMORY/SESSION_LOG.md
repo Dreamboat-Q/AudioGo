@@ -817,3 +817,55 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Rebased the seven-file memory update onto main after PR #13/#14 merges. New checkpoint branch was ahead 1 / behind 0 and changed only PROJECT_MEMORY documents.
 - Independent review caught that the copied LATEST_HANDOFF still said PR #15 needed rebasing. Corrected the handoff to reflect the rebased state and require live exact-HEAD CI/Test Builds verification; this intentional documentation correction creates a new PR #15 head and invalidates the previous head's running checks.
 - PR #15 body and live PR status must be refreshed after the correction. Merge only when the new exact HEAD's CI Validation + Test Builds pass.
+
+## 2026-12-12 — compact recovery, independent GitHub audit and release-route correction
+
+- Read only START_HERE, LATEST_HANDOFF, WORKING_SET and BLOCKERS; confirmed PR #15 is merged, so compact memory is already live on main.
+- Reconciled main SHA/tree, active ruleset, main CI jobs, PRs, branch ancestry, annotated tag peel and private Draft asset metadata. Main CI run 48805655692 passed 9/9 on exact SHA 36a00ebe64522b1df2b1343bff1ede32a7472a61.
+- Found PR #12 stale/diverged (7 ahead, 3 behind; merge-base 4eefe547...). Its old exact-head runs 48747905548 / 48747905489 passed only the old SHA. Corrected an attribution hazard: runs 48803691055 / 48803691048 and artifacts 1653... belong to PR #15 branch docs/compact-project-memory, not PR #12.
+- Inspected PR #12's changed files. Its memory snapshots would overwrite the compact memory structure; only the marker, resume workflow and release-provenance/PC-restart acceptance changes are eligible to carry forward.
+- Current tag still peels to c410f27...; Draft 476258595 is private and contains nine old assets. No public release or physical acceptance.
+- No local repository/worktree was mounted, so local uncommitted changes remain unverified.
+- Replacement branch fix/resume-release-current-main is prepared from current main with the selective changes and updated compact blocker/handoff/test/session records. Exact-head CI + Test Builds and merge are still pending.
+
+
+## 2026-12-12 — release tag compare-and-swap hardening
+- Audited PR #16's guarded resume workflow after its first CI pass. Found a race: the workflow validated the peeled tag target, then used unconditional `git push --force`; a concurrent annotated-tag ref update between those operations could be overwritten.
+- Added capture of the annotated tag-object SHA, live ref recheck, and `git push --force-with-lease` against the expected old object SHA. Added a regression assertion requiring the lease and rejecting unconditional force push.
+- New branch HEAD: `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f`. The prior HEAD `94ca277...` CI passed 9/9; Test Builds was still running. Neither run validates the new HEAD. Await fresh exact-head CI + Test Builds.
+
+
+## 2026-12-12 — final exact-head validation queued
+- After tag-ref lease hardening and immediate blocker/test record updates, current PR #16 HEAD is `871e72ce12a85ba0949d2924ded334cb0b5cbb25`, base main `36a00ebe64522b1df2b1343b3ff1ede32a7472a61`.
+- CI Validation `48976828437` and Test Builds `48976828373` were queued on that exact SHA. The previous `94ca277...` Test Builds run was cancelled by the newer commit; its Windows outputs are retained only as historical artifacts, not final-head validation.
+
+
+## 2026-12-12 — handoff state reconciled to final PR head
+- Corrected memory after audit found it still named the intermediate `871e72ce...` head. That head's CI/Test Builds `48976828437` / `48976828373` were cancelled by the final memory commit.
+- Current exact PR #16 head is `c15546e7dd8813c9035906c58c0fbafef268e9e4`; current exact-head CI `48976900773` and Test Builds `48976900693` are in progress. This documentation commit is the final intended branch change before checks complete.
+
+
+## 2026-12-12 — remove stale live SHA/run IDs from compact handoff
+- Independent handoff audit found repeated documentation commits made the stored PR HEAD/run IDs stale immediately after each update. Changed LATEST_HANDOFF/BLOCKERS to treat live PR HEAD, mergeability and Actions runs as GitHub-authoritative dynamic state rather than asserting a self-invalidating SHA.
+- Recorded that runs on `871e72ce...` and `c15546e...` were cancelled after subsequent commits. Final validation must be run on the live branch HEAD after this documentation correction.
+
+
+## 2026-12-12 — PR #16 exact-head validation milestone
+
+- Independently reviewed the release-resume workflow, tag provenance allowlist, annotated-tag compare-and-swap lease, static regression contract, rollback behavior and physical acceptance procedure.
+- On source SHA `39676068e3a5e4aba606b5660c6e31f9a86c9cf4`, CI Validation `48977180964` passed 9/9 and Test Builds `48977180976` passed 4/4. Windows MSI install/launch/uninstall and Android API 31/API 36 emulator install/launch/uninstall passed. All artifacts were verified against that exact SHA; detailed IDs/digests and Opus benchmark data are in TEST_RESULTS.md.
+- Handoff audit found stale PR #12 wording in the release marker, an obsolete main SHA in START_HERE and superseded PR #16 SHA/run IDs in BLOCKERS. These are being corrected before final validation. The memory-only correction will create a new PR HEAD, so that new exact HEAD must pass its own CI and Test Builds before merge.
+- Physical Windows + Android acceptance remains 0/15. No public Release, tag movement or formal signing run has been initiated in this milestone.
+
+
+## 2026-12-12 — Release signing secret audit and pre-retag guard
+
+- Retrieved the actual failed Production signing-preflight job log `148887492679` from main SHA `5814b66f307ec61728071ce0be42ed5ea2af42b4` (2026-12-10). The Production Android keystore, alias, passwords, GPG private key and GPG passphrase were all empty; the first reported failure was missing `ANDROID_KEYSTORE_BASE64`. The log's fingerprint value belonged to an older workflow revision; current `release.yml` pins project-owned GPG fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`.
+- This means signing material may still block v1.0.0. The release-resume workflow now needs to validate the Production environment with the existing `preflight-release-signing.sh` before it mutates the unpublished tag. This is fail-closed: missing/invalid secrets must leave both the existing tag and private Draft unchanged.
+- Do not ask the user to paste signing secrets into chat. If the guarded preflight reports a missing value, stop and report the exact secret name so it can be configured directly in GitHub Production environment settings.
+
+
+## 2026-12-12 — Release-resume preflight regression test correction
+
+- Exact-head CI run `48980631204` exposed a test-script quoting bug in the new secret-presence assertions: double-quoted Bash strings interpreted GitHub's literal `${{ secrets.* }}` syntax as Bash parameter expansion and failed with `bad substitution`.
+- Corrected those assertions to single-quoted literal strings. The workflow itself had not run and no Production secret was accessed; no tag or Draft was changed. Re-run all checks against the corrected live PR HEAD.

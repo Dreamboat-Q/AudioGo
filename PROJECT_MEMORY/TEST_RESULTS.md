@@ -308,3 +308,58 @@ Artifact links:
 - Exact-head artifacts: Windows portable `16530990874` (SHA-256 `6535e195f492646d6cb17cb94b187cd9aa9f8acfbca0008dccb74eb8b8819677`); Android Universal `16530775618` (`76caf2820ccb6f85be4d282c38bc906e1c30a39281778853ec6f362cbe0a235f`); MSI install test `16529878349` (`6e03a94f84dc2c09fe6befbfd28e2b17f2ab9afd0f814fd5ca7f02cc038f1295`, expires 2026-12-14); Android ARM64 `16529393778` (`005d282b4f2f616fb0f100a8a3c1b7d0740ffaaf1c9bcd64702348c04324f669`); Opus benchmark `16529353566` (`179f94a4f319c767f80ce622353d04857a4c20205c1b9f421e963c569c61e6f2`).
 - Squash merge commit / main SHA: `9143cf26a727b3eb529a869827371f5a1e8b14e3`. Post-merge main CI run `48802588146` was still in progress at the time this note was drafted; refresh before recording final outcome.
 - No Windows/Android physical-device acceptance was performed. Volume/mute behavior and actual audio continuity remain unverified on the user's hardware.
+
+## 2026-12-12 — live audit after PR #15 compaction merge
+
+- Current main SHA `36a00ebe64522b1df2b1343bff1ede32a7472a61`, tree `c6ac864fc2d87e27fd13a1e43acffe698d5bcae2`. Main push CI run `48805655692` completed SUCCESS on this exact SHA; all 9 jobs passed, including Windows/Android backend, frontend, website, security, dependency audit, release rollback safety and aggregate CI.
+- PR #15 was merged at `36a00ebe...`. Its exact head `f577c8b04a55419e4a184c703cdcfae3d7fa09f6`: CI `48803691055` SUCCESS and Test Builds `48803691048` SUCCESS. These runs belong to branch `docs/compact-project-memory`, not PR #12.
+- PR #15 Test Builds artifacts: MSI install-test `16534520876` (expires 2026-12-14; SHA-256 `7cbc1812723308cd4c2fe34ab64c5c06d96a11f1efaf16306d84c1d091ef2f12`); Android Universal debug `16534416603` (expires 2027-03-11; digest `6ddae82bb36ff135d2c98363556347080b5ac9240ce618db530962cf4346813a`); Android ARM64 debug `16533811241` (expires 2027-03-11; digest `71b36ea47ef98d86a807db15207d637d82c2f7804507f1048b78bc7e47537f4a`); Windows x64 test `16532227040` (expires 2027-03-11; digest `8ee8ea16e89a9b0d6bb6ce5b7890a212c4b82815b4b056c05957144c48b1bfca`); Opus benchmark `16532247068` (expires 2027-03-11; digest `3a69fe65531b04b4bf59155aa1cb1d42c114be295139289238cf3acad3ff3765`). These are test/debug artifacts, not signed production assets or physical acceptance.
+- PR #12's own old head `71fcb96e3c10bf045f8702b11c47a3af18b2ad33` had CI `48747905548` SUCCESS and Test Builds `48747905489` SUCCESS. Current main compare reports 7 commits ahead / 3 behind, diverged, merge-base `4eefe5470b04114edc57901c15dd157f420b1a56`; old checks do not validate a rebased replacement.
+- Current annotated v1.0.0 tag peels to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`; Draft Release ID `476258595` remains private with nine old assets; no public Release.
+- Physical Windows + Android acceptance remains NOT TESTED (0/15). No local worktree was mounted; local dirty state was not inspected.
+
+
+## 2026-12-12 — PR #16 first validation head (NOT current PR HEAD)
+- Source SHA: `94ca277ab2f1f3ef59a2c90d13a7fc98fdafa27d`; CI Validation run `48975222581`: SUCCESS, all 9 jobs passed (Release Resume Safety, frontend, website, Rust audit, signing preflight, Android backend, Windows backend, rollback safety, aggregate CI).
+- Test Builds run `48975222520`: IN PROGRESS at last inspection; Windows desktop build and MSI install/launch/uninstall succeeded. Android Universal/ARM64 build was still in progress; no emulator matrix jobs had yet been created because the APK dependency had not completed.
+- Windows artifact `16617132542` (`Audio-Go-Windows-x64-test`), digest `sha256:5c108400fa3e07eeef7076fa986cbf87218ae6f1fd5967dfaa9c3ef68f9b317d`, expires 2027-03-12.
+- MSI install-test artifact `16616922819` (`Audio-Go-Windows-x64-MSI-Install-Test`), digest `sha256:a72fd81faf3f9c7f14ea3f86eed78a946a350647d484eb9b258b9347f95e3b5a`, expires 2026-12-15. Preserve promptly.
+- Opus benchmark artifact `16617092571`, digest `sha256:332c43607a457c6c606010230d42a4102007c43c6c687f44e85f1e92b0b615d3`, expires 2027-03-12. Benchmark is not grounds to change production 10 ms frame size.
+- These results are for `94ca277...` only. They do not validate the subsequent tag compare-and-swap hardening at `7d6bb0c...`; fresh exact-head CI/Test Builds are required.
+
+
+## 2026-12-12 — final PR #16 validation HEAD queued
+- Current branch/PR HEAD: `871e72ce12a85ba0949d2924ded334cb0b5cbb25`; base main `36a00ebe64522b1df2b1343bff1ede32a7472a61`.
+- Exact-head CI Validation run `48976828437`: queued at record time.
+- Exact-head Test Builds run `48976828373`: queued at record time; Windows job had entered progress while Android job remained queued.
+- Code hardening commit `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f` adds annotated-tag-ref compare-and-swap via `--force-with-lease`; subsequent commit is documentation-only. Revalidate the final SHA; no result from the prior `94ca277...` is transferable.
+
+
+## 2026-12-12 — final handoff commit validation
+- Current PR #16 HEAD: `c15546e7dd8813c9035906c58c0fbafef268e9e4`; base main `36a00ebe64522b1df2b1343bff1ede32a7472a61`.
+- Intermediate HEAD `871e72ce12a85ba0949d2924ded334cb0b5cbb25` runs CI `48976828437` and Test Builds `48976828373` were both cancelled after the handoff/test record correction created the final commit. Their status is cancelled, not failed.
+- Current exact-head CI Validation `48976900773` and Test Builds `48976900693` are running on `c15546e...`. Do not merge until both exact-head runs and all downstream emulator jobs complete successfully.
+
+
+## 2026-12-12 — superseded validation runs and dynamic-state rule
+- CI `48976900773` and Test Builds `48976900693` ran on `c15546e7dd8813c9035906c58c0fbafef268e9e4`; both were cancelled when the subsequent documentation commit created a newer PR head.
+- Intermediate `871e72ce...` runs `48976828437` / `48976828373` were also cancelled. The current PR head must be read live from GitHub; do not promote any of these cancelled runs as evidence.
+- Final validation must be performed against the live PR #16 head after this memory correction; preserve the exact run IDs, job outcomes and artifacts once they complete.
+
+
+## 2026-12-12 — PR #16 exact-head CI and Test Builds success (pre-memory-cleanup source SHA)
+
+- Tested source SHA: `39676068e3a5e4aba606b5660c6e31f9a86c9cf4`; PR #16 base main: `36a00ebe64522b1df2b1343b3ff1ede32a7472a61`.
+- CI Validation run `48977180964`: SUCCESS, 9/9 jobs. Frontend (format/lint/typecheck/unit tests), Windows backend (Rustfmt/Clippy/Cargo/volume reader), Android backend (Rustfmt/Clippy/JVM tests), website, dependency audit, release signing preflight contract, release resume safety, rollback safety and aggregate CI all passed.
+- Test Builds run `48977180976`: SUCCESS, 4/4 jobs. Windows desktop executable + MSI built; MSI install/launch/uninstall test passed. Android Universal and ARM64 debug APKs built. Android API 31 and API 36 x86_64 emulator install/launch/uninstall jobs both passed.
+- Exact-SHA artifacts: Windows x64 test `16618415426` (5,410,643 bytes; SHA-256 `34d849b1defae16bae172b87dcc0dba0e2fec3eb3d6e834876cf3ae7777bc5f5`); MSI install-test `16617763948` (4,700,107 bytes; SHA-256 `6567430991a356e5d3b48012af87700e3837519b1a63b0eaa78b870f9ff5b824`, expires 2026-12-15); Android Universal `16618436706` (269,723,700 bytes; SHA-256 `d1713a238e4137126e2c673e0d1bcd1d677ad41927fef5aecbd5561802d0f6d4`); Android ARM64 `16618367077` (72,297,107 bytes; SHA-256 `59de5d80d32a2ab00b1ce75282bac3eda471fc392d1582bf0ee065143a560032`); Opus benchmark `16617818834` (907 bytes; SHA-256 `6abdcbadb915699ebffa69cbf69afa11699ff47bc48a8576126c072ee01a2ddf`). All five artifacts report the same source SHA; test artifacts are not signed production assets.
+- Opus encoder-only benchmark at 48 kHz stereo / 128 kbps: 2.5 ms = 400 pps, p95 108.5 µs, estimated IPv4/UDP 249.60 kbps; 5 ms = 200 pps, p95 155.1 µs, 188.79 kbps; 10 ms = 100 pps, p95 275.4 µs, 158.41 kbps; 20 ms = 50 pps, p95 411.2 µs, 142.95 kbps. It excludes capture/pacing/decode/Wi-Fi overhead and end-to-end latency; retain the production 10 ms contract.
+- This record describes the exact tested SHA above. A subsequent memory-only commit creates a new PR HEAD and must receive its own exact-head CI/Test Builds before merge. Physical Windows + Android acceptance remains NOT TESTED (0/15); no signed Release or public publication is claimed.
+
+
+## 2026-12-12 — PR #16 validation after memory cleanup, before Production preflight guard
+
+- Tested source SHA `a742bf7b7caacca12996a15ac1146df1cebf3efa`; CI Validation run `48979404360` SUCCESS (9/9), Test Builds run `48979404388` SUCCESS (4/4).
+- Windows desktop build and MSI install/launch/uninstall passed. Android Universal and ARM64 debug APKs built. Android API 31 and API 36 x86_64 emulator install/launch/uninstall both passed.
+- Artifacts, all from this exact SHA: Windows x64 `16619346888` (5,410,644 bytes; SHA-256 `e9d683fb41b2f92e33c9dbd0bf610a64f6235d4314fa9d488f2edcaa37132b63`); MSI install-test `16619022852` (4,700,647 bytes; SHA-256 `a35500b86ff82ab4bce6d3b4710824f8bb7e88e6434f68be085c51d3e5f662c1`, expires 2026-12-15); Android Universal `16618993550` (269,723,705 bytes; SHA-256 `fbb0db301670d07387e39703d6353129371d75a71be5819ac12017102121ae06`); Android ARM64 `16618378680` (72,297,126 bytes; SHA-256 `e3f00f336df0ecb23039c3157a8e9d95757463f855741c4dd9abcd6b3a3a3917`); Opus benchmark `16619048016` (909 bytes; SHA-256 `7e62bb75bb276fa06a762930cf2b3919ffa0bc63ced0c79a14df6fcfa1c5d3bb`). These are test artifacts, not signed production assets.
+- Separate audit of historical Production signing job `148887492679` confirmed the required Android/GPG signing secrets were empty on 2026-12-10. A new Production preflight-before-retag guard is being added; this source SHA does not include that guard and must not be used as final release-resume validation.

@@ -165,6 +165,14 @@ jobs:
       - name: Test signing input validation with disposable credentials
         run: bash .github/scripts/test-release-signing-preflight.sh
 
+  release-resume-safety:
+    name: Release Resume Safety
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify one-shot Draft/tag provenance guards
+        run: bash .github/scripts/test-resume-v1.0.0-release.sh
+
   release-rollback-safety:
     name: Release Rollback Safety
     runs-on: ubuntu-22.04
@@ -181,6 +189,7 @@ jobs:
       - frontend
       - backend
       - release-rollback-safety
+      - release-resume-safety
       - release-signing-preflight
     runs-on: ubuntu-22.04
     steps:
@@ -191,6 +200,7 @@ jobs:
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
           ROLLBACK_RESULT: ${{ needs.release-rollback-safety.result }}
+          RESUME_RESULT: ${{ needs.release-resume-safety.result }}
           SIGNING_PREFLIGHT_RESULT: ${{ needs.release-signing-preflight.result }}
         run: |
           if [ "$RELEASE_BOT_PR" = true ]; then
@@ -201,6 +211,7 @@ jobs:
           test "$FRONTEND_RESULT" = success
           test "$BACKEND_RESULT" = success
           test "$ROLLBACK_RESULT" = success
+          test "$RESUME_RESULT" = success
           test "$SIGNING_PREFLIGHT_RESULT" = success
 
   website-checks:

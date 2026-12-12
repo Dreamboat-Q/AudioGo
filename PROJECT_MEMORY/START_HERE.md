@@ -1,8 +1,8 @@
 # Audio-Go — Start Here
 
-Updated: 2026-12-11
+Updated: 2026-12-12
 Repository: `Dreamboat-Q/AudioGo`
-Main checkpoint: `9143cf26a727b3eb529a869827371f5a1e8b14e3`
+Main checkpoint: always resolve the live `main` SHA from GitHub; never rely on a stored SHA here.
 
 ## Fast recovery
 1. Read `PROJECT_MEMORY/LATEST_HANDOFF.md` for live state and the next executable action.
