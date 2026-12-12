@@ -848,3 +848,11 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 ## 2026-12-12 — remove stale live SHA/run IDs from compact handoff
 - Independent handoff audit found repeated documentation commits made the stored PR HEAD/run IDs stale immediately after each update. Changed LATEST_HANDOFF/BLOCKERS to treat live PR HEAD, mergeability and Actions runs as GitHub-authoritative dynamic state rather than asserting a self-invalidating SHA.
 - Recorded that runs on `871e72ce...` and `c15546e...` were cancelled after subsequent commits. Final validation must be run on the live branch HEAD after this documentation correction.
+
+
+## 2026-12-12 — PR #16 exact-head validation milestone
+
+- Independently reviewed the release-resume workflow, tag provenance allowlist, annotated-tag compare-and-swap lease, static regression contract, rollback behavior and physical acceptance procedure.
+- On source SHA `39676068e3a5e4aba606b5660c6e31f9a86c9cf4`, CI Validation `48977180964` passed 9/9 and Test Builds `48977180976` passed 4/4. Windows MSI install/launch/uninstall and Android API 31/API 36 emulator install/launch/uninstall passed. All artifacts were verified against that exact SHA; detailed IDs/digests and Opus benchmark data are in TEST_RESULTS.md.
+- Handoff audit found stale PR #12 wording in the release marker, an obsolete main SHA in START_HERE and superseded PR #16 SHA/run IDs in BLOCKERS. These are being corrected before final validation. The memory-only correction will create a new PR HEAD, so that new exact HEAD must pass its own CI and Test Builds before merge.
+- Physical Windows + Android acceptance remains 0/15. No public Release, tag movement or formal signing run has been initiated in this milestone.
