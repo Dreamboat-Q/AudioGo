@@ -22,6 +22,7 @@ jobs:
   dispatch:
     name: Verify Draft, align release tag, and dispatch signed build
     runs-on: ubuntu-24.04
+    environment: Production
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,6 +30,25 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The Production environment's signing material must be validated before
+      # any unpublished tag is moved. A missing/invalid key leaves the tag and
+      # private Draft untouched.
+      - name: Validate production signing materials before any tag mutation
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          SIGNING_KEY_FINGERPRINT: 2F524D87BE62002ECC64F3B191328E45634037AA
+        run: bash .github/scripts/preflight-release-signing.sh
 
       - name: Verify release workflow and private Draft, then align the unpublished tag
         env:
