@@ -863,3 +863,9 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Retrieved the actual failed Production signing-preflight job log `148887492679` from main SHA `5814b66f307ec61728071ce0be42ed5ea2af42b4` (2026-12-10). The Production Android keystore, alias, passwords, GPG private key and GPG passphrase were all empty; the first reported failure was missing `ANDROID_KEYSTORE_BASE64`. The log's fingerprint value belonged to an older workflow revision; current `release.yml` pins project-owned GPG fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`.
 - This means signing material may still block v1.0.0. The release-resume workflow now needs to validate the Production environment with the existing `preflight-release-signing.sh` before it mutates the unpublished tag. This is fail-closed: missing/invalid secrets must leave both the existing tag and private Draft unchanged.
 - Do not ask the user to paste signing secrets into chat. If the guarded preflight reports a missing value, stop and report the exact secret name so it can be configured directly in GitHub Production environment settings.
+
+
+## 2026-12-12 — Release-resume preflight regression test correction
+
+- Exact-head CI run `48980631204` exposed a test-script quoting bug in the new secret-presence assertions: double-quoted Bash strings interpreted GitHub's literal `${{ secrets.* }}` syntax as Bash parameter expansion and failed with `bad substitution`.
+- Corrected those assertions to single-quoted literal strings. The workflow itself had not run and no Production secret was accessed; no tag or Draft was changed. Re-run all checks against the corrected live PR HEAD.
