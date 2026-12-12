@@ -856,3 +856,10 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - On source SHA `39676068e3a5e4aba606b5660c6e31f9a86c9cf4`, CI Validation `48977180964` passed 9/9 and Test Builds `48977180976` passed 4/4. Windows MSI install/launch/uninstall and Android API 31/API 36 emulator install/launch/uninstall passed. All artifacts were verified against that exact SHA; detailed IDs/digests and Opus benchmark data are in TEST_RESULTS.md.
 - Handoff audit found stale PR #12 wording in the release marker, an obsolete main SHA in START_HERE and superseded PR #16 SHA/run IDs in BLOCKERS. These are being corrected before final validation. The memory-only correction will create a new PR HEAD, so that new exact HEAD must pass its own CI and Test Builds before merge.
 - Physical Windows + Android acceptance remains 0/15. No public Release, tag movement or formal signing run has been initiated in this milestone.
+
+
+## 2026-12-12 — Release signing secret audit and pre-retag guard
+
+- Retrieved the actual failed Production signing-preflight job log `148887492679` from main SHA `5814b66f307ec61728071ce0be42ed5ea2af42b4` (2026-12-10). The Production Android keystore, alias, passwords, GPG private key and GPG passphrase were all empty; the first reported failure was missing `ANDROID_KEYSTORE_BASE64`. The log's fingerprint value belonged to an older workflow revision; current `release.yml` pins project-owned GPG fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA`.
+- This means signing material may still block v1.0.0. The release-resume workflow now needs to validate the Production environment with the existing `preflight-release-signing.sh` before it mutates the unpublished tag. This is fail-closed: missing/invalid secrets must leave both the existing tag and private Draft unchanged.
+- Do not ask the user to paste signing secrets into chat. If the guarded preflight reports a missing value, stop and report the exact secret name so it can be configured directly in GitHub Production environment settings.
