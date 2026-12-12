@@ -16,13 +16,13 @@ require "    environment: Production"
 require "uses: actions/setup-java@v4"
 require "Validate production signing materials before any tag mutation"
 require "bash .github/scripts/preflight-release-signing.sh"
-require "ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}"
-require "ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}"
-require "ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
-require "ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}"
-require "GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}"
-require "GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}"
-require "SIGNING_KEY_FINGERPRINT: 2F524D87BE62002ECC64F3B191328E45634037AA"
+require 'ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}'
+require 'ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}'
+require 'ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}'
+require 'ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}'
+require 'GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}'
+require 'GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}'
+require 'SIGNING_KEY_FINGERPRINT: 2F524D87BE62002ECC64F3B191328E45634037AA'
 require 'RELEASE_ID: "476258595"'
 require 'PREVIOUS_TAG_COMMIT: c410f27ffa49d7456b6f5d3c68e0513e398b35b2'
 require 'SOURCE_SHA: ${{ github.sha }}'
