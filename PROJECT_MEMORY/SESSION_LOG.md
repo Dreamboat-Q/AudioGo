@@ -843,3 +843,8 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 ## 2026-12-12 — handoff state reconciled to final PR head
 - Corrected memory after audit found it still named the intermediate `871e72ce...` head. That head's CI/Test Builds `48976828437` / `48976828373` were cancelled by the final memory commit.
 - Current exact PR #16 head is `c15546e7dd8813c9035906c58c0fbafef268e9e4`; current exact-head CI `48976900773` and Test Builds `48976900693` are in progress. This documentation commit is the final intended branch change before checks complete.
+
+
+## 2026-12-12 — remove stale live SHA/run IDs from compact handoff
+- Independent handoff audit found repeated documentation commits made the stored PR HEAD/run IDs stale immediately after each update. Changed LATEST_HANDOFF/BLOCKERS to treat live PR HEAD, mergeability and Actions runs as GitHub-authoritative dynamic state rather than asserting a self-invalidating SHA.
+- Recorded that runs on `871e72ce...` and `c15546e...` were cancelled after subsequent commits. Final validation must be run on the live branch HEAD after this documentation correction.

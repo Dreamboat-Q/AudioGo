@@ -339,3 +339,9 @@ Artifact links:
 - Current PR #16 HEAD: `c15546e7dd8813c9035906c58c0fbafef268e9e4`; base main `36a00ebe64522b1df2b1343bff1ede32a7472a61`.
 - Intermediate HEAD `871e72ce12a85ba0949d2924ded334cb0b5cbb25` runs CI `48976828437` and Test Builds `48976828373` were both cancelled after the handoff/test record correction created the final commit. Their status is cancelled, not failed.
 - Current exact-head CI Validation `48976900773` and Test Builds `48976900693` are running on `c15546e...`. Do not merge until both exact-head runs and all downstream emulator jobs complete successfully.
+
+
+## 2026-12-12 — superseded validation runs and dynamic-state rule
+- CI `48976900773` and Test Builds `48976900693` ran on `c15546e7dd8813c9035906c58c0fbafef268e9e4`; both were cancelled when the subsequent documentation commit created a newer PR head.
+- Intermediate `871e72ce...` runs `48976828437` / `48976828373` were also cancelled. The current PR head must be read live from GitHub; do not promote any of these cancelled runs as evidence.
+- Final validation must be performed against the live PR #16 head after this memory correction; preserve the exact run IDs, job outcomes and artifacts once they complete.

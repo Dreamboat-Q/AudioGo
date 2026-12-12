@@ -26,15 +26,16 @@ Main tree: `c6ac864fc2d87e27fd13a1e43acffe698d5bcae2`
 - CI, test artifacts and emulators are not real-device acceptance.
 
 ## Current PR #16 verification checkpoint
-- PR #16 current head is `c15546e7dd8813c9035906c58c0fbafef268e9e4` (code hardening commit `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f`), based on main `36a00ebe64522b1df2b1343bff1ede32a7472a61`; mergeable, not merged.
-- Previous PR #16 head `94ca277ab2f1f3ef59a2c90d13a7fc98fdafa27d`: CI Validation run `48975222581` passed 9/9. Test Builds run `48975222520` was still running at last check: Windows desktop/MSI/Opus jobs passed and produced artifacts `16617132542`, `16616922819`, `16617092571`; Android Universal/ARM64 build was still on Universal APK. These results do not validate the newer lease-hardening commit.
-- Independent review found unconditional remote tag force-push could race a concurrent tag-ref change. New HEAD uses annotated-ref SHA + `--force-with-lease` and regression test rejects unconditional force. Intermediate runs `48976828437` / `48976828373` on `871e72ce...` were cancelled by the final documentation update. Current exact-head CI `48976900773` and Test Builds `48976900693` are in progress on `c15546e...`; inspect every job and artifact against this SHA.
-- Release ID `476258595` remains private Draft; tag `v1.0.0` still peels to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`. Do not trigger resume or publish until the new PR is merged and the complete signed-release gates are inspected.
+- PR #16 remains open on branch `fix/resume-release-current-main`, based on protected main. Query the live PR #16 head SHA, mergeability, review threads, CI Validation and Test Builds before every merge decision; do not copy dynamic run IDs from this document.
+- Previous validation at `94ca277...`: CI Validation `48975222581` passed 9/9, but Test Builds `48975222520` was cancelled after later commits superseded it. Its Windows artifacts are historical only.
+- Intermediate heads `871e72ce...` and `c15546e...` also had their CI/Test Builds cancelled after subsequent documentation commits. Do not treat those runs as current-head evidence.
+- Independent review found unconditional tag force-push could overwrite a concurrent annotated-tag ref update. Code hardening commit `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f` captures the tag-object SHA, rechecks the remote ref and uses `--force-with-lease`; regression test rejects unconditional force push.
+- Release ID `476258595` remains private Draft; tag `v1.0.0` still peels to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`. Do not trigger resume or publish until PR #16 is merged and the complete signed-release gates are inspected.
 - Physical Windows + Android acceptance remains 0/15.
 
 ## Next executable work
-1. Verify exact-head CI Validation + Test Builds for `c15546e...` (runs `48976900773` / `48976900693`); inspect every job, including API 31/36 emulator matrix, and all artifact IDs/digests/expiry.
-2. If any job fails, inspect that exact job log and fix only the demonstrated cause. Do not use `94ca277...` CI as evidence for the new HEAD.
+1. Fetch live PR #16 HEAD and verify its exact-head CI Validation + Test Builds; inspect every job, including API 31/36 emulator matrix, and all artifact IDs/digests/expiry.
+2. If any job fails, inspect that exact job log and fix only the demonstrated cause. Never use checks from a superseded SHA as evidence for the live PR HEAD.
 3. Independently review final diff, test script, tag compare-and-swap behavior, memory consistency and PR review threads.
 4. Merge PR #16 only through protected Squash after all required checks pass.
 5. Inspect one-shot resume + formal signed Release source SHA, signatures, APK signing/permissions, updater metadata and checksums. Keep Draft private on any failure.
