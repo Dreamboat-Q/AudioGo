@@ -18,6 +18,8 @@ Record every materially different attempt with exact SHA, command/test, result a
 6. Runs 48803691055 / 48803691048 are PR #15's memory-compaction runs on head f577c8b04a55419e4a184c703cdcfae3d7fa09f6, not PR #12. Do not attribute them to #12.
 
 **Current repair route**
+- Independent code audit found a race in the initial guard: an unconditional `git push --force` could overwrite a concurrent annotated-tag ref update occurring after the peeled-target allowlist check. This was a preventative route finding, not a reproduced production incident.
+- New hardening commit `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f` captures the annotated tag-object SHA, rechecks the live ref, and uses `--force-with-lease=refs/tags/v1.0.0:<expected-object-sha>`. The static regression test now requires the lease and rejects unconditional force push. Exact-head CI/Test Builds for this new SHA are pending; do not treat the earlier `94ca277...` checks as validation of this change.
 - Replacement branch `fix/resume-release-current-main` is based directly on current main and selectively carries only the release marker, guarded resume workflow, and acceptance-procedure changes. Do not copy PR #12's stale memory files over the compact structure.
 - Workflow retains private-Draft checks, least-purpose permissions, exact triggering SHA checkout, fail-closed old-tag allowlist, peeled-tag verification, and dispatch from the exact tag.
 - The acceptance procedure now explicitly includes PC restart/session-reset reconnect verification and release-source provenance.

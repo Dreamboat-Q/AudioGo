@@ -317,3 +317,12 @@ Artifact links:
 - PR #12's own old head `71fcb96e3c10bf045f8702b11c47a3af18b2ad33` had CI `48747905548` SUCCESS and Test Builds `48747905489` SUCCESS. Current main compare reports 7 commits ahead / 3 behind, diverged, merge-base `4eefe5470b04114edc57901c15dd157f420b1a56`; old checks do not validate a rebased replacement.
 - Current annotated v1.0.0 tag peels to `c410f27ffa49d7456b6f5d3c68e0513e398b35b2`; Draft Release ID `476258595` remains private with nine old assets; no public Release.
 - Physical Windows + Android acceptance remains NOT TESTED (0/15). No local worktree was mounted; local dirty state was not inspected.
+
+
+## 2026-12-12 — PR #16 first validation head (NOT current PR HEAD)
+- Source SHA: `94ca277ab2f1f3ef59a2c90d13a7fc98fdafa27d`; CI Validation run `48975222581`: SUCCESS, all 9 jobs passed (Release Resume Safety, frontend, website, Rust audit, signing preflight, Android backend, Windows backend, rollback safety, aggregate CI).
+- Test Builds run `48975222520`: IN PROGRESS at last inspection; Windows desktop build and MSI install/launch/uninstall succeeded. Android Universal/ARM64 build was still in progress; no emulator matrix jobs had yet been created because the APK dependency had not completed.
+- Windows artifact `16617132542` (`Audio-Go-Windows-x64-test`), digest `sha256:5c108400fa3e07eeef7076fa986cbf87218ae6f1fd5967dfaa9c3ef68f9b317d`, expires 2027-03-12.
+- MSI install-test artifact `16616922819` (`Audio-Go-Windows-x64-MSI-Install-Test`), digest `sha256:a72fd81faf3f9c7f14ea3f86eed78a946a350647d484eb9b258b9347f95e3b5a`, expires 2026-12-15. Preserve promptly.
+- Opus benchmark artifact `16617092571`, digest `sha256:332c43607a457c6c606010230d42a4102007c43c6c687f44e85f1e92b0b615d3`, expires 2027-03-12. Benchmark is not grounds to change production 10 ms frame size.
+- These results are for `94ca277...` only. They do not validate the subsequent tag compare-and-swap hardening at `7d6bb0c...`; fresh exact-head CI/Test Builds are required.

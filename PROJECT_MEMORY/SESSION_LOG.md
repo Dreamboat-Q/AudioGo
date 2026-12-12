@@ -827,3 +827,9 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Current tag still peels to c410f27...; Draft 476258595 is private and contains nine old assets. No public release or physical acceptance.
 - No local repository/worktree was mounted, so local uncommitted changes remain unverified.
 - Replacement branch fix/resume-release-current-main is prepared from current main with the selective changes and updated compact blocker/handoff/test/session records. Exact-head CI + Test Builds and merge are still pending.
+
+
+## 2026-12-12 — release tag compare-and-swap hardening
+- Audited PR #16's guarded resume workflow after its first CI pass. Found a race: the workflow validated the peeled tag target, then used unconditional `git push --force`; a concurrent annotated-tag ref update between those operations could be overwritten.
+- Added capture of the annotated tag-object SHA, live ref recheck, and `git push --force-with-lease` against the expected old object SHA. Added a regression assertion requiring the lease and rejecting unconditional force push.
+- New branch HEAD: `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f`. The prior HEAD `94ca277...` CI passed 9/9; Test Builds was still running. Neither run validates the new HEAD. Await fresh exact-head CI + Test Builds.
