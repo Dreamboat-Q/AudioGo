@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Static workflow-contract regression checks. These assert the security-critical
-# release-resume guards remain wired into the one-shot workflow; they do not
+# release-resume guards remain wired into the bounded retry workflow; they do not
 # replace the hosted private-Draft / tag-provenance integration run.
 set -euo pipefail
 
