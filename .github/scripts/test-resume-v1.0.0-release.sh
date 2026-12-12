@@ -12,6 +12,9 @@ require() {
 
 require "  actions: write"
 require "  contents: write"
+require "  workflow_dispatch:"
+require "github.event_name != 'workflow_dispatch'"
+require "github.ref == 'refs/heads/main'"
 require "    environment: Production"
 require "uses: actions/setup-java@v4"
 require "Validate production signing materials before any tag mutation"
@@ -25,6 +28,7 @@ require 'GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}'
 require 'SIGNING_KEY_FINGERPRINT: 2F524D87BE62002ECC64F3B191328E45634037AA'
 require 'RELEASE_ID: "476258595"'
 require 'PREVIOUS_TAG_COMMIT: c410f27ffa49d7456b6f5d3c68e0513e398b35b2'
+require 'FAILED_UNPUBLISHED_TAG_COMMIT: 77f367cf029b742cbfbdc96bf612ebb4c36dea81'
 require 'SOURCE_SHA: ${{ github.sha }}'
 require 'release_tag'
 require 'is_draft'
@@ -34,7 +38,7 @@ require 'old_tag_ref="$(git ls-remote origin "refs/tags/${TAG}"'
 require 'current_tag_ref="$(git ls-remote origin "refs/tags/${TAG}"'
 require 'git push --force-with-lease="refs/tags/${TAG}:${old_tag_ref}" origin "refs/tags/${TAG}"'
 require '[[ "${old_target}" == "${SOURCE_SHA}" ]]'
-require '[[ "${old_target}" == "${PREVIOUS_TAG_COMMIT}" ]]'
+require '[[ "${old_target}" == "${PREVIOUS_TAG_COMMIT}" || "${old_target}" == "${FAILED_UNPUBLISHED_TAG_COMMIT}" ]]'
 require '[[ "${new_target}" != "${SOURCE_SHA}" ]]'
 require 'gh workflow run release.yml --repo "${REPOSITORY}" --ref "${TAG}" --field tag="${TAG}" --field tag_created=false'
 

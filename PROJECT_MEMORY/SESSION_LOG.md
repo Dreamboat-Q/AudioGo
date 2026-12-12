@@ -869,3 +869,12 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 
 - Exact-head CI run `48980631204` exposed a test-script quoting bug in the new secret-presence assertions: double-quoted Bash strings interpreted GitHub's literal `${{ secrets.* }}` syntax as Bash parameter expansion and failed with `bad substitution`.
 - Corrected those assertions to single-quoted literal strings. The workflow itself had not run and no Production secret was accessed; no tag or Draft was changed. Re-run all checks against the corrected live PR HEAD.
+
+
+## 2026-12-12 — v1.0.0 production release attempt and Android verifier failure
+
+- PR #16 merged protected Squash as `77f367cf029b742cbfbdc96bf612ebb4c36dea81`; main CI `48981696456` passed 9/9.
+- Resume run `48981696333` passed the Production preflight, confirmed all Android/GPG signing inputs and pinned GPG fingerprint, verified Draft ID `476258595`, moved the annotated `v1.0.0` tag to the exact merge SHA and dispatched Release run `48981722687`.
+- Release plan, Production signing preflight, Windows cargo-dist build, host-to-private-Draft, MSI build and MSI install/launch/uninstall passed. Android Universal + ARM64 APKs built and were Android-keystore signed/uploaded.
+- Android APK verifier failed before emulator launch because `find /usr` selected the non-executable bash-completion stub `/usr/share/bash-completion/completions/apksigner`; execution returned exit 126. Package ID/version/versionCode passed first. No GPG asset signing, pubkey, updater or publication occurred; Draft remains private and tag stays on the failed unpublished source.
+- PR #17 fixes resolver discovery, adds a regression test, and provides a guarded re-run route from main. The resume workflow accepts only the original source or this exact known failed unpublished source, still uses compare-and-swap tag update, and still preflights Production secrets before touching the tag.

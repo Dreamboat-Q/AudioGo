@@ -7,7 +7,7 @@ Authority: live GitHub is authoritative for refs, PRs, checks and artifacts. Thi
 Record every materially different attempt with exact SHA, command/test, result and reason. Do not repeat a failed route without new evidence. Maximum three materially different attempts per blocker, then pause it and switch workstreams. Remove resolved blockers from this queue while preserving proof in TEST_RESULTS and durable conclusions in WORKING_SET.
 
 ## Active — signed v1.0.0 release-resume workflow
-**Symptom:** The one-shot resume workflow did not dispatch the signed Release from the existing private Draft.
+**Symptom:** Resume now dispatches the formal Release successfully, but the first production Release run failed at Android APK verification before the emulator test; the Draft remains private.
 
 **Confirmed causes and prior attempts**
 1. Run 48702688356: `gh release view v1.0.0` could not find the Draft because its HTML path is `untagged-...`; tag-based CLI lookup was wrong.
@@ -49,3 +49,13 @@ Record every materially different attempt with exact SHA, command/test, result a
 - Current annotated tag v1.0.0 peels to c410f27ffa49d7456b6f5d3c68e0513e398b35b2, not current main. The replacement resume workflow must align it only under the guarded unpublished-Draft conditions.
 - Prior formal Release 48485796156 passed signing preflight and Windows MSI install/launch/uninstall, then failed Android versionCode guard (expected 10000 vs actual 1000000) before apksigner/emulator. PR #10 corrected the guard; a fresh full signed Release is required.
 - Project-owned GPG fingerprint: 2F524D87BE62002ECC64F3B191328E45634037AA. Never use inherited upstream signing identity or expose secrets. Android JKS is a long-lived identity.
+
+
+## 2026-12-12 — Formal Release run blocked by apksigner path resolution
+
+- Resume run `48981696333` passed Production signing preflight and moved `v1.0.0` to exact source `77f367cf029b742cbfbdc96bf612ebb4c36dea81`. Release run `48981722687` checked out that exact commit.
+- Production signing inputs are valid: job `150656056753` reported the Android keystore/alias/store+key passwords and pinned GPG fingerprint/passphrase all valid. Do not ask the user to paste secrets into chat.
+- Windows cargo-dist build, Draft host, MSI build and MSI install/launch/uninstall passed. Android Universal and ARM64 APKs built, were signed with the configured Android keystore and uploaded to the private Draft.
+- Android job `150664923353` failed in “Verify APK metadata, signatures, and first-release permissions”. Package metadata passed (`com.apir.gemacast`, versionName `1.0.0`, versionCode `1000000`), then shell attempted to execute `/usr/share/bash-completion/completions/apksigner` and failed with permission denied / exit 126. Root cause: broad `find /usr` selected a non-executable bash-completion file rather than the SDK executable. The emulator steps were skipped.
+- Installer gate `150665449760` failed as expected; GPG signing, `pubkey.asc`, updater generation and announce were skipped. Release ID `476258595` remains `draft=true`, unpublished; annotated tag `v1.0.0` peels to `77f367cf029b742cbfbdc96bf612ebb4c36dea81` (tag object `13de23e0fbeaa9808eac9db2abb5a920544b9fb0`).
+- PR #17 corrects tool discovery (PATH first, executable-only Android SDK build-tools fallback), adds a CI regression test, adds safe manual workflow_dispatch from main, and allowlists only this exact failed unpublished tag source for the next guarded retry. Do not manually move the tag or publish the current Draft.

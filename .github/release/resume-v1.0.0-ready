@@ -1,14 +1,14 @@
 Audio-Go v1.0.0 release-resume marker.
 
-This revision requests the single bounded retry after the release-resume
-workflow permission correction reaches protected main. The workflow must verify that:
-- the corrected Android versionCode guard exists;
-- the annotated v1.0.0 tag exists; and
-- Release ID 476258595 still has tag_name=v1.0.0 and draft=true.
+This revision requests one bounded retry after the Android release APK verifier
+is corrected. The resume workflow must revalidate the Production signing
+materials, verify Release ID 476258595 is still draft=true, and accept only
+the known failed unpublished source commit 77f367cf029b742cbfbdc96bf612ebb4c36dea81
+(or the original source) before moving the annotated tag to the exact new main SHA.
 
-It then dispatches release.yml from the exact v1.0.0 tag commit. The workflow_dispatch
-uses tag_created=false so rollback preserves the pre-existing tag.
-Do not create repeated marker changes or retry loops: this is one deliberate
-retry after the documented 403 permission failure.
+It then dispatches release.yml from that exact tag with tag_created=false.
+The previous failed attempt did not publish; its Draft remains private.
+If any guard or release test fails, preserve the Draft and do not publish.
 
-Resume marker revision 4: bounded retry after contents:write correction on the replacement PR #16 route.
+Resume marker revision 5: Android apksigner executable-path correction and
+bounded retry from the known failed unpublished tag target.
