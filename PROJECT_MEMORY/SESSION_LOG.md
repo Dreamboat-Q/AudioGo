@@ -833,3 +833,8 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Audited PR #16's guarded resume workflow after its first CI pass. Found a race: the workflow validated the peeled tag target, then used unconditional `git push --force`; a concurrent annotated-tag ref update between those operations could be overwritten.
 - Added capture of the annotated tag-object SHA, live ref recheck, and `git push --force-with-lease` against the expected old object SHA. Added a regression assertion requiring the lease and rejecting unconditional force push.
 - New branch HEAD: `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f`. The prior HEAD `94ca277...` CI passed 9/9; Test Builds was still running. Neither run validates the new HEAD. Await fresh exact-head CI + Test Builds.
+
+
+## 2026-12-12 — final exact-head validation queued
+- After tag-ref lease hardening and immediate blocker/test record updates, current PR #16 HEAD is `871e72ce12a85ba0949d2924ded334cb0b5cbb25`, base main `36a00ebe64522b1df2b1343b3ff1ede32a7472a61`.
+- CI Validation `48976828437` and Test Builds `48976828373` were queued on that exact SHA. The previous `94ca277...` Test Builds run was cancelled by the newer commit; its Windows outputs are retained only as historical artifacts, not final-head validation.

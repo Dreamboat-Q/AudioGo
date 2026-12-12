@@ -326,3 +326,10 @@ Artifact links:
 - MSI install-test artifact `16616922819` (`Audio-Go-Windows-x64-MSI-Install-Test`), digest `sha256:a72fd81faf3f9c7f14ea3f86eed78a946a350647d484eb9b258b9347f95e3b5a`, expires 2026-12-15. Preserve promptly.
 - Opus benchmark artifact `16617092571`, digest `sha256:332c43607a457c6c606010230d42a4102007c43c6c687f44e85f1e92b0b615d3`, expires 2027-03-12. Benchmark is not grounds to change production 10 ms frame size.
 - These results are for `94ca277...` only. They do not validate the subsequent tag compare-and-swap hardening at `7d6bb0c...`; fresh exact-head CI/Test Builds are required.
+
+
+## 2026-12-12 — final PR #16 validation HEAD queued
+- Current branch/PR HEAD: `871e72ce12a85ba0949d2924ded334cb0b5cbb25`; base main `36a00ebe64522b1df2b1343bff1ede32a7472a61`.
+- Exact-head CI Validation run `48976828437`: queued at record time.
+- Exact-head Test Builds run `48976828373`: queued at record time; Windows job had entered progress while Android job remained queued.
+- Code hardening commit `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f` adds annotated-tag-ref compare-and-swap via `--force-with-lease`; subsequent commit is documentation-only. Revalidate the final SHA; no result from the prior `94ca277...` is transferable.
