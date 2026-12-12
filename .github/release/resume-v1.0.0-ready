@@ -1,8 +1,7 @@
 Audio-Go v1.0.0 release-resume marker.
 
 This revision requests the single bounded retry after the release-resume
-workflow permission correction reaches protected main. It must verify that
-resume-v1.0.0-release.yml must verify that:
+workflow permission correction reaches protected main. The workflow must verify that:
 - the corrected Android versionCode guard exists;
 - the annotated v1.0.0 tag exists; and
 - Release ID 476258595 still has tag_name=v1.0.0 and draft=true.
