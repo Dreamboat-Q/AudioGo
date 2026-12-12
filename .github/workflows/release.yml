@@ -681,12 +681,27 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y android-sdk-build-tools
 
-          AAPT2=$(find /usr -name "aapt2" 2>/dev/null | sort -V | tail -1 || true)
-          APKSIGNER=$(find /usr "$ANDROID_HOME" -name "apksigner" -type f 2>/dev/null | sort -V | tail -1 || true)
-          if [ -z "$AAPT2" ] || [ -z "$APKSIGNER" ]; then
-            echo "::error::aapt2 and apksigner are required for release APK verification"
+          # Prefer executable tools already on PATH. Fall back only to the
+          # Android SDK build-tools directory; searching all of /usr also finds
+          # non-executable bash-completion stubs named "apksigner".
+          AAPT2="$(command -v aapt2 2>/dev/null || true)"
+          if [[ -z "$AAPT2" || ! -x "$AAPT2" ]]; then
+            if [[ -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/build-tools" ]]; then
+              AAPT2="$(find "${ANDROID_HOME}/build-tools" -type f -name "aapt2" -perm /111 2>/dev/null | sort -V | tail -1 || true)"
+            fi
+          fi
+          APKSIGNER="$(command -v apksigner 2>/dev/null || true)"
+          if [[ -z "$APKSIGNER" || ! -x "$APKSIGNER" ]]; then
+            if [[ -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/build-tools" ]]; then
+              APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -type f -name "apksigner" -perm /111 2>/dev/null | sort -V | tail -1 || true)"
+            fi
+          fi
+          if [[ -z "$AAPT2" || ! -x "$AAPT2" || -z "$APKSIGNER" || ! -x "$APKSIGNER" ]]; then
+            echo "::error::Executable aapt2 and apksigner are required for release APK verification"
             exit 1
           fi
+          echo "Using AAPT2: $AAPT2"
+          echo "Using apksigner: $APKSIGNER"
 
           CONFIG="gemacast-mobile/src-tauri/tauri.conf.json"
           APP_VERSION=$(jq -r '.version // empty' "$CONFIG")

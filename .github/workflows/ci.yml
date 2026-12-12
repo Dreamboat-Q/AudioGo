@@ -164,6 +164,8 @@ jobs:
           java-version: "17"
       - name: Test signing input validation with disposable credentials
         run: bash .github/scripts/test-release-signing-preflight.sh
+      - name: Test Android release APK tool resolution
+        run: bash .github/scripts/test-android-apksigner-resolution.sh
 
   release-resume-safety:
     name: Release Resume Safety
