@@ -1,7 +1,7 @@
 Audio-Go v1.0.0 release-resume marker.
 
-This revision requests the single bounded retry after PR #12 repairs the
-GitHub Actions token permissions. When it reaches protected main,
+This revision requests the single bounded retry after the release-resume
+workflow permission correction reaches protected main. It must verify that
 resume-v1.0.0-release.yml must verify that:
 - the corrected Android versionCode guard exists;
 - the annotated v1.0.0 tag exists; and
@@ -12,4 +12,4 @@ uses tag_created=false so rollback preserves the pre-existing tag.
 Do not create repeated marker changes or retry loops: this is one deliberate
 retry after the documented 403 permission failure.
 
-Resume marker revision 3: bounded retry after contents:write correction.
+Resume marker revision 4: bounded retry after contents:write correction on the replacement PR #16 route.
