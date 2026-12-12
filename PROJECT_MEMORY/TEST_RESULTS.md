@@ -333,3 +333,9 @@ Artifact links:
 - Exact-head CI Validation run `48976828437`: queued at record time.
 - Exact-head Test Builds run `48976828373`: queued at record time; Windows job had entered progress while Android job remained queued.
 - Code hardening commit `7d6bb0cf3e887db5c46f9ef67e8542beb80c108f` adds annotated-tag-ref compare-and-swap via `--force-with-lease`; subsequent commit is documentation-only. Revalidate the final SHA; no result from the prior `94ca277...` is transferable.
+
+
+## 2026-12-12 — final handoff commit validation
+- Current PR #16 HEAD: `c15546e7dd8813c9035906c58c0fbafef268e9e4`; base main `36a00ebe64522b1df2b1343bff1ede32a7472a61`.
+- Intermediate HEAD `871e72ce12a85ba0949d2924ded334cb0b5cbb25` runs CI `48976828437` and Test Builds `48976828373` were both cancelled after the handoff/test record correction created the final commit. Their status is cancelled, not failed.
+- Current exact-head CI Validation `48976900773` and Test Builds `48976900693` are running on `c15546e...`. Do not merge until both exact-head runs and all downstream emulator jobs complete successfully.

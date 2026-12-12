@@ -838,3 +838,8 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 ## 2026-12-12 — final exact-head validation queued
 - After tag-ref lease hardening and immediate blocker/test record updates, current PR #16 HEAD is `871e72ce12a85ba0949d2924ded334cb0b5cbb25`, base main `36a00ebe64522b1df2b1343b3ff1ede32a7472a61`.
 - CI Validation `48976828437` and Test Builds `48976828373` were queued on that exact SHA. The previous `94ca277...` Test Builds run was cancelled by the newer commit; its Windows outputs are retained only as historical artifacts, not final-head validation.
+
+
+## 2026-12-12 — handoff state reconciled to final PR head
+- Corrected memory after audit found it still named the intermediate `871e72ce...` head. That head's CI/Test Builds `48976828437` / `48976828373` were cancelled by the final memory commit.
+- Current exact PR #16 head is `c15546e7dd8813c9035906c58c0fbafef268e9e4`; current exact-head CI `48976900773` and Test Builds `48976900693` are in progress. This documentation commit is the final intended branch change before checks complete.
