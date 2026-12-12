@@ -52,8 +52,11 @@ jobs:
             exit 1
           fi
 
+          # Capture both the annotated tag object and its peeled commit. The
+          # object SHA is the compare-and-swap lease for the remote ref update.
+          old_tag_ref="$(git ls-remote origin "refs/tags/${TAG}" | awk 'NR == 1 {print $1}')"
           old_target="$(git ls-remote origin "refs/tags/${TAG}^{}" | awk 'NR == 1 {print $1}')"
-          if [[ -z "${old_target}" ]]; then
+          if [[ -z "${old_tag_ref}" || -z "${old_target}" ]]; then
             echo "::error::Could not resolve the existing annotated tag ${TAG}; refusing to guess."
             exit 1
           fi
@@ -66,7 +69,14 @@ jobs:
             git config user.email "audio-go-release-bot@users.noreply.github.com"
             git tag --force --annotate "${TAG}" "${SOURCE_SHA}" -m "Audio-Go 1.0.0 release source ${SOURCE_SHA}"
             git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git"
-            git push --force origin "refs/tags/${TAG}"
+            current_tag_ref="$(git ls-remote origin "refs/tags/${TAG}" | awk 'NR == 1 {print $1}')"
+            if [[ "${current_tag_ref}" != "${old_tag_ref}" ]]; then
+              echo "::error::The annotated tag ref changed during validation; refusing to overwrite a concurrent update."
+              exit 1
+            fi
+            # Compare-and-swap: never overwrite a tag ref changed after our
+            # initial allowlist check, even if its peeled commit looks familiar.
+            git push --force-with-lease="refs/tags/${TAG}:${old_tag_ref}" origin "refs/tags/${TAG}"
             echo "Updated the unpublished ${TAG} from its known original source commit to ${SOURCE_SHA}."
           else
             echo "::error::Refusing to move ${TAG}: it points to unexpected commit ${old_target}, not the known original ${PREVIOUS_TAG_COMMIT} or current ${SOURCE_SHA}."

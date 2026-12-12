@@ -19,11 +19,17 @@ require 'release_tag'
 require 'is_draft'
 require '[[ "${release_tag}" != "${TAG}" || "${is_draft}" != "true" ]]'
 require 'refs/tags/${TAG}^{}'
+require 'old_tag_ref="$(git ls-remote origin "refs/tags/${TAG}"'
+require 'current_tag_ref="$(git ls-remote origin "refs/tags/${TAG}"'
+require 'git push --force-with-lease="refs/tags/${TAG}:${old_tag_ref}" origin "refs/tags/${TAG}"'
 require '[[ "${old_target}" == "${SOURCE_SHA}" ]]'
 require '[[ "${old_target}" == "${PREVIOUS_TAG_COMMIT}" ]]'
 require '[[ "${new_target}" != "${SOURCE_SHA}" ]]'
 require 'gh workflow run release.yml --repo "${REPOSITORY}" --ref "${TAG}" --field tag="${TAG}" --field tag_created=false'
 
+if grep -Eq 'git push --force([[:space:]]|$)' "$workflow"; then
+  fail "tag update must use an expected-old-ref lease, not an unconditional force push"
+fi
 if grep -Fq 'gh release view' "$workflow"; then
   fail "tag-based gh release view lookup must not return"
 fi
