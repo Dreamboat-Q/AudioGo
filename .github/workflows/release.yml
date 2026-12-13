@@ -904,10 +904,12 @@ jobs:
             echo "::error::Refusing to publish $TAG because it is not still a Draft."
             exit 1
           fi
-          # The cargo-dist ZIP is only an internal staging input for the EXE
-          # installer. Remove it before publishing so users see the branded
-          # installer and APK, not the legacy crate archive.
-          gh release delete-asset "$TAG" "gemacast-pc-x86_64-pc-windows-msvc.zip" --yes
+          # cargo-dist's crate-named archives are internal staging inputs.
+          # Remove every one before publishing; users should see Audio-Go installers.
+          while IFS= read -r asset; do
+            [[ -z "$asset" ]] && continue
+            gh release delete-asset "$TAG" "$asset" --yes
+          done < <(gh release view "$TAG" --json assets --jq '.assets[].name' | grep '^gemacast-pc-' || true)
           bash .github/scripts/generate-release-notes.sh
           is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
           if [[ "$is_draft" != "false" ]]; then
