@@ -57,13 +57,13 @@ if [ -e assets/notes.txt.sig ]; then
 fi
 
 printf 'tampered content\n' >> assets/Audio-Go-Setup.exe
-if gpg --batch --verify assets/Audio-Go-Setup.exe.sig assets/audio-go.msi >/dev/null 2>&1; then
+if gpg --batch --verify assets/Audio-Go-Setup.exe.sig assets/Audio-Go-Setup.exe >/dev/null 2>&1; then
   echo "FAIL: modified release asset unexpectedly passed detached-signature verification"
   exit 1
 fi
 echo "PASS: modified release asset fails detached-signature verification"
 
-printf 'Windows installer fixture\n' > assets/audio-go.msi
+printf 'Windows installer fixture\n' > assets/Audio-Go-Setup.exe
 if SIGNING_KEY_FINGERPRINT='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' \
   bash "$ROOT/sign-release-assets.sh" >/dev/null 2>&1; then
   echo "FAIL: signing accepted a fingerprint that is not in the keyring"
