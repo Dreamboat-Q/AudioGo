@@ -245,7 +245,7 @@ mod windows {
 
         #[test]
         fn wide_strings_are_null_terminated() {
-            assert_eq!(to_wide("Gemacast"), [71, 101, 109, 97, 99, 97, 115, 116, 0]);
+            assert_eq!(to_wide("Audio-Go"), [65, 117, 100, 105, 111, 45, 71, 111, 0]);
         }
 
         #[test]
