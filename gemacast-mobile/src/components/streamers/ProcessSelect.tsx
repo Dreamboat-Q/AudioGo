@@ -176,11 +176,7 @@ export function ProcessSelect({
                   key={proc.pid}
                   type="button"
                   disabled={isProcessDisabled}
-                  title={
-                    isProcessDisabled
-                      ? '此电脑不支持按进程采集音频'
-                      : undefined
-                  }
+                  title={isProcessDisabled ? '此电脑不支持按进程采集音频' : undefined}
                   className={`
                     flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors
                     ${isProcessDisabled ? 'cursor-not-allowed opacity-40' : ''}
