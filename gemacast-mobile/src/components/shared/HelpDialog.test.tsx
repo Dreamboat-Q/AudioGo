@@ -19,7 +19,7 @@ describe('HelpDialog Component', () => {
     const dialogRef = { current: null };
     render(<HelpDialog activeKey="connection-metrics" onClose={mock()} dialogRef={dialogRef} />);
     expect(screen.getByText('连接指标')).toBeTruthy();
-    expect(screen.getByText(/The main value is a path estimate/)).toBeTruthy();
+    expect(screen.getByText(/主数值是路径延迟估算/)).toBeTruthy();
   });
 
   it('calls onClose when close button is clicked', () => {
