@@ -60,12 +60,6 @@ jobs:
           bun run icons:generate
           cd ..
           python .github/scripts/verify-png-assets.py
-      - name: Show latency metrics formatting diff
-        working-directory: ./gemacast-mobile
-        run: |
-          cp src/components/latency/ConnectionMetrics.tsx /tmp/ConnectionMetrics.tsx
-          bunx prettier src/components/latency/ConnectionMetrics.tsx --write
-          diff -u /tmp/ConnectionMetrics.tsx src/components/latency/ConnectionMetrics.tsx || true
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
