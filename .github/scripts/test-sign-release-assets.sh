@@ -35,12 +35,12 @@ export GPG_PASSPHRASE="$gpg_pass"
 mkdir -p "$work_dir/assets"
 cd "$work_dir"
 printf 'Windows installer fixture\n' > assets/Audio-Go-Setup.exe
-printf 'Android APK fixture\n' > assets/audio-go.apk
+printf 'Android APK fixture\n' > assets/Audio-Go-Android.apk
 printf 'Not a distributable\n' > assets/notes.txt
 
 bash "$ROOT/sign-release-assets.sh"
 
-for file in Audio-Go-Setup.exe audio-go.apk; do
+for file in Audio-Go-Setup.exe Audio-Go-Android.apk; do
   test -s "assets/$file.sig"
   status_output="$(gpg --batch --status-fd 1 --verify "assets/$file.sig" "assets/$file" 2>/dev/null)"
   awk -v expected="$pinned_fingerprint" \
