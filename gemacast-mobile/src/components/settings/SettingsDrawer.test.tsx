@@ -3,7 +3,7 @@ import { render, screen, cleanup, act, fireEvent } from '@testing-library/react'
 import { useAppStore } from '../../stores/app-store';
 import { SettingsDrawer } from './SettingsDrawer';
 
-const panel = () => document.querySelector('[role="dialog"][aria-label="Settings"]')!;
+const panel = () => document.querySelector('[role="dialog"][aria-label="设置"]')!;
 const scroller = () => panel().querySelector(':scope > .overflow-y-auto')!;
 
 beforeEach(() => {
