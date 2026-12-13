@@ -12,6 +12,9 @@ $app = Start-Process -FilePath $exe -PassThru
 Start-Sleep -Seconds 5
 $app.Refresh()
 if ($app.HasExited) { throw "Audio-Go exited during the Windows startup smoke test (exit code $($app.ExitCode))" }
+if ($app.MainWindowTitle -match "Audio-Go 错误|Error") {
+  throw "Audio-Go displayed a startup error dialog: $($app.MainWindowTitle)"
+}
 Write-Host "PASS: Audio-Go stayed running for the 5-second startup smoke test"
 Stop-Process -Id $app.Id -Force
 Start-Sleep -Seconds 2
