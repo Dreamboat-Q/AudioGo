@@ -13,8 +13,10 @@ describe('GemaCastError factory methods', () => {
   });
 
   it('failedToStartDiscovery preserves "already in use" message', () => {
-    const err = GemaCastError.failedToStartDiscovery('网络端口已被占用，无法启动设备发现。请关闭占用端口的程序后重试。');
-    expect(err.userMessage).toBe('Port already in use on 0.0.0.0:9000');
+    const err = GemaCastError.failedToStartDiscovery(
+      'Port already in use on 0.0.0.0:9000',
+    );
+    expect(err.userMessage).toBe('网络端口已被占用，无法启动设备发现。请关闭占用端口的程序后重试。');
   });
 
   it('failedToStartDiscovery uses default for generic errors', () => {
