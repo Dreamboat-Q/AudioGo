@@ -50,30 +50,27 @@ if echo "$EXISTING_BODY" | grep -q "checksum"; then
   CHECKSUM_TABLE=$(echo "$EXISTING_BODY" | sed -n '/^|.*checksum/I,$ p')
 fi
 
-# Create the download matrix
+# Keep the public release page focused on the two user-facing installers.
 {
-  echo "## Audio-Go ${VERSION} Downloads"
+  echo "## Audio-Go ${VERSION}"
   echo ""
-  echo "### Desktop Installers"
-  echo "* **Windows**: [MSI Installer (x64)](${BASE_URL}/gemacast-pc-x86_64-pc-windows-msvc.msi)"
+  echo "### 下载"
   echo ""
-  echo "### Mobile"
-  echo "* **Android (ARM64)**: [APK Installer](${BASE_URL}/gemacast-mobile.apk)"
-  echo "* **Android (Universal)**: [APK Installer](${BASE_URL}/gemacast-mobile-universal.apk)"
+  echo "* **Windows（64 位）**：[Audio-Go 安装程序（EXE）](${BASE_URL}/Audio-Go-Setup.exe)"
+  echo "* **Android**：[Audio-Go 安装包（通用 APK）](${BASE_URL}/gemacast-mobile-universal.apk)"
   echo ""
-  echo "### Security"
-  echo "All binaries are signed with the Audio-Go release key, fingerprint \`${FPR}\`."
+  echo "### 安全与校验"
   echo ""
-  echo '```sh'
+  echo "Windows 安装程序和 Android APK 均附带 Audio-Go 发布密钥生成的 GPG 分离式签名。密钥指纹：`\${FPR}`。Android APK 同时使用 Android 应用签名证书签名。GPG 资产签名不等同于 Windows Authenticode 代码签名。"
+  echo ""
+  echo "校验命令："
+  echo "```sh"
   echo "gpg --import pubkey.asc"
-  echo "gpg --verify gemacast-mobile.apk.sig gemacast-mobile.apk"
-  echo '```'
+  echo "gpg --verify Audio-Go-Setup.exe.sig Audio-Go-Setup.exe"
+  echo "gpg --verify gemacast-mobile-universal.apk.sig gemacast-mobile-universal.apk"
+  echo "```"
   echo ""
-  echo "\`pubkey.asc\` below is the same key, for offline import."
-  echo ""
-  echo "---"
-  echo ""
-  echo "### Changelog"
+  echo "### 更新内容"
 } > custom_header.md
 
 # Combine: download matrix + changelog + cargo-dist checksums
