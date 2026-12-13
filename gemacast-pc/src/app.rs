@@ -15,7 +15,7 @@ use tray_icon::menu::MenuEvent;
 fn display_error_dialog(message: String) {
     tracing::error!("FATAL ERROR: {}", message);
     rfd::MessageDialog::new()
-        .set_title("Gemacast Error!")
+        .set_title("Audio-Go 错误")
         .set_description(message)
         .set_level(rfd::MessageLevel::Error)
         .show();
@@ -185,17 +185,17 @@ fn handle_tray_event(
             response_tx,
         } => {
             let title = if replaces_existing_identity {
-                "Gemacast Device Identity Changed"
+                "Audio-Go 设备身份已更改"
             } else {
-                "Gemacast Connection Request"
+                "Audio-Go 连接请求"
             };
             let identity_warning = if replaces_existing_identity {
-                "\n\nThe saved key for this device changed, usually after reinstalling or resetting the phone. Approving will replace the old key."
+                "\n\n此设备保存的密钥已更改，通常是重新安装或重置手机导致的。批准后将替换旧密钥。"
             } else {
                 ""
             };
             let description = format!(
-                "Allow {name} ({}) to receive and control this PC's audio?{identity_warning}\n\nConfirm that the phone shows this same code:\n\n{pairing_code}\n\nDevice key: {}\nRequest: {request_id}",
+                "允许 {name}（{}）接收并控制此电脑的音频吗？{identity_warning}\n\n请确认手机上显示的是同一配对码：\n\n{pairing_code}\n\n设备密钥：{}\n请求编号：{request_id}",
                 addr.ip(),
                 &key_fingerprint[..key_fingerprint.len().min(16)]
             );
