@@ -44,7 +44,7 @@ describe('StatusChip', () => {
       reconnectAttempts: 3,
     });
     render(<StatusChip />);
-    expect(screen.getByText('Reconnecting (3/5)…')).toBeTruthy();
+    expect(screen.getByText('正在重连（3/5）…')).toBeTruthy();
   });
 
   it('renders Paused label', () => {
