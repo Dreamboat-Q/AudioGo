@@ -27,7 +27,7 @@ if [ -z "$unrelated_fingerprint" ] || [ "$unrelated_fingerprint" = "$pinned_fing
 fi
 # Force GPG's implicit default to the unrelated key. The production script
 # must still sign with the pinned fingerprint passed through --local-user.
-printf 'default-key %s\\n' "$unrelated_fingerprint" > "$GNUPGHOME/gpg.conf"
+printf 'default-key %s\n' "$unrelated_fingerprint" > "$GNUPGHOME/gpg.conf"
 
 export SIGNING_KEY_FINGERPRINT="$pinned_fingerprint"
 export GPG_PASSPHRASE="$gpg_pass"
