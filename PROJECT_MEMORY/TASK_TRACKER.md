@@ -1,3 +1,11 @@
+## 2026-12-13 — PR #18 merged; release-signing hardening complete
+
+- Protected main now points to `d843feed6837fac6fc758d3f33bf5460c60b11d6`; tree `7b94b5e36589c1e5f844fe0c1f91caa8910866ce`.
+- PR #18 exact HEAD `2b1273fabf4cf5ec5652c056dcb3f52201157570` passed CI Validation 9/9 and Test Builds 4/4; post-merge main CI `49062660770` passed 9 jobs.
+- GPG signing now explicitly pins the project fingerprint and verifies every detached signature before upload. Disposable-key tests force an unrelated default key, verify signatures, reject tampering and reject an unavailable fingerprint.
+- No user-facing feature was added. Source capability checklist remains 15/15; physical acceptance remains 0/15.
+- v1.0.0 remains public and unchanged. PR #4 remains Draft and unsafe to merge wholesale due to mic/USB/ADB/pilot-tone changes; CPU sampler and UDP sender already match main.
+
 ## 2026-12-12 — v1.0.0 published; source and physical acceptance separated
 
 - Current protected main: `4b6531fde33e76338eb3de66212a35e9bcf21728`; tree `fcaecf06a5886b48c94ca70a2ee5594434250439`.

@@ -423,3 +423,20 @@ Artifact links:
   - Android ARM64 debug APK artifact `16653244625`, 72,297,113 bytes, SHA-256 `2794d0efbe5155230b17600a395f452f268dbf86d9c80252e4739b995cb4355f`, expires 2027-03-13.
   - Opus frame benchmark artifact `16653222544`, 1,381 bytes, SHA-256 `0c66f816ab49c515d11a7c83eb96f552ccf03d2de6483ba9a0ed31abe19315bc`, expires 2027-03-13.
 - This validates the signing script and regression tests with disposable credentials; it does not re-sign or change the published v1.0.0 assets. Physical acceptance remains 0/15.
+
+
+## 2026-12-13 — PR #18 GPG hardening, protected merge and main validation
+
+- Final PR #18 HEAD `2b1273fabf4cf5ec5652c056dcb3f52201157570`; base main `4b6531fde33e76338eb3de66212a35e9bcf21728`; 6 commits ahead / 0 behind at merge; no review threads.
+- CI Validation run `49061805560`: SUCCESS, 9 jobs. Test Builds run `49061805564`: SUCCESS, 4 jobs. Both `head_sha` values exactly equal the final PR HEAD.
+- Release Signing Preflight job `150915020992` on the final exact PR head logged the full disposable-key regression pass: pinned signatures verified for MSI/ZIP/APK; tampered content rejected; unavailable fingerprint rejected. The test configures a second unrelated secret key as GPG's default, so the production `--local-user` pin is exercised.
+- Windows MSI install/launch/uninstall and firewall cleanup passed. Android Universal/ARM64 APK builds passed; API31 and API36 x86_64 emulator install/launch/uninstall checks passed.
+- Exact-head artifacts:
+  - Windows x64 test package `16654480766`, SHA-256 `4613714d74716a1d5fa455a6faedf497aaa42eb7aaa2c8e38318102260e12124`, expires 2027-03-13.
+  - Windows MSI install-test `16653773463`, SHA-256 `05c9e96abd4dc6a4b0a4f61af2732b32b27db2d03da27e6f42e4245052517888`, expires 2026-12-16.
+  - Android Universal debug APK `16654084038`, SHA-256 `d8f5f659bf27684dd3c2384e173e3bf7d501e79705b1f84eec739118252ce7cc`, expires 2027-03-13.
+  - Android ARM64 debug APK `16654745767`, SHA-256 `d359bc80be78faf0b9af5b100a80ec23e0807ed11e090b14a633257bd7125aff`, expires 2027-03-13.
+  - Opus benchmark `16654356281`, SHA-256 `fed4bc600cbd6a802324fb0c6644f80d227979bcb711cdaa1b5467c9590398d1`, expires 2027-03-13.
+- PR #18 merged through protected Squash as main commit `d843feed6837fac6fc758d3f33bf5460c60b11d6`; main tree `7b94b5e36589c1e5f844fe0c1f91caa8910866ce`.
+- Post-merge main CI run `49062660770`: SUCCESS, all 9 jobs, exact `head_sha` equals the merge commit. The release workflows did not run on this ordinary main push; v1.0.0 remains public and unchanged.
+- The change hardens future release signing only. It did not mutate or re-sign published v1.0.0 assets. Physical acceptance remains 0/15.
