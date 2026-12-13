@@ -49,12 +49,12 @@ describe('StreamerCard', () => {
 
   it('shows Connect when not connected', () => {
     render(<StreamerCard {...defaultProps()} />);
-    expect(screen.getByText('Connect')).toBeTruthy();
+    expect(screen.getByText('连接')).toBeTruthy();
   });
 
   it('shows Disconnect when connected', () => {
     render(<StreamerCard {...defaultProps()} isConnected />);
-    expect(screen.getByText('Disconnect')).toBeTruthy();
+    expect(screen.getByText('断开')).toBeTruthy();
   });
 
   it('shows spinner when loading and connected', () => {
@@ -79,7 +79,7 @@ describe('StreamerCard', () => {
         audioSources={[{ type: 'desktop' }]}
       />,
     );
-    expect(screen.getByText('Desktop Audio')).toBeTruthy();
+    expect(screen.getByText('电脑全部音频')).toBeTruthy();
   });
 
   it('does not show play/pause button when not connected', () => {
