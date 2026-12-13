@@ -39,6 +39,11 @@ Section "Audio-Go" SEC_MAIN
   CreateShortcut "$SMPROGRAMS\Audio-Go\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
   CreateShortcut "$DESKTOP\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
   WriteRegStr HKLM "Software\Audio-Go" "InstallDir" "$INSTDIR"
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
+  ${If} $0 != ""
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Audio-Go" '"$INSTDIR\Audio-Go.exe"'
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
+  ${EndIf}
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayName" "Audio-Go"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.1.0"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "Publisher" "Audio-Go Project"
