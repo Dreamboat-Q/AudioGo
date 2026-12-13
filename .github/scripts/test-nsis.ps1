@@ -20,6 +20,10 @@ Stop-Process -Id $app.Id -Force
 Start-Sleep -Seconds 2
 $rules = @(Get-NetFirewallRule -DisplayName "Audio-Go (TCP)","Audio-Go (UDP)" -ErrorAction SilentlyContinue)
 if ($rules.Count -lt 2) { throw "Expected TCP and UDP firewall rules were not installed" }
+$tcpRanges = netsh int ipv4 show excludedportrange protocol=tcp
+$udpRanges = netsh int ipv4 show excludedportrange protocol=udp
+if (($tcpRanges -join "`n") -notmatch '23555\s+23559') { throw "TCP port range 23555-23559 was not reserved" }
+if (($udpRanges -join "`n") -notmatch '23555\s+23559') { throw "UDP port range 23555-23559 was not reserved" }
 $proc = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
 if ($proc.ExitCode -ne 0) { throw "Silent uninstall failed: $($proc.ExitCode)" }
 $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
