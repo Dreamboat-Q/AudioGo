@@ -54,6 +54,12 @@ jobs:
       - name: Install Dependencies
         working-directory: ./gemacast-mobile
         run: bun install --frozen-lockfile
+      - name: Regenerate and validate square launcher icons
+        working-directory: ./gemacast-mobile
+        run: |
+          bun run icons:generate
+          cd ..
+          python .github/scripts/verify-png-assets.py
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
