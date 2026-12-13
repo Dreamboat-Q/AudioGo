@@ -38,7 +38,7 @@ on:
 # Initialize the placeholder here so IDE knows it exists
 # Value will filled later
 env:
-  MSI_PATH: ""
+  INSTALLER_PATH: ""
   # Project-owned Audio-Go OpenPGP signing identity. Its fingerprint is pinned
   # here and in publish-release-tag.yml; pubkey.asc is shipped with each release.
   SIGNING_KEY_FINGERPRINT: 2F524D87BE62002ECC64F3B191328E45634037AA
@@ -384,9 +384,9 @@ jobs:
   # Phase 3: Build platform-specific installers
   # ═══════════════════════════════════════════════════════════════════════════
 
-  # ── Windows MSI ──────────────────────────────────────────────────────────
+  # ── Windows EXE installer ───────────────────────────────────────────────
   build-msi:
-    name: Build Windows MSI Installer
+    name: Build Windows EXE Installer
     needs:
       - plan
       - host
@@ -399,64 +399,40 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
-      - name: Parse version from tag
-        id: version
-        shell: pwsh
-        run: |
-          $tag = "${{ needs.plan.outputs.tag }}"
-          $version = $tag -replace '^v', ''
-          echo "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          echo "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "Parsed version: $version from tag: $tag"
-
       - name: Download cargo-dist Windows archive
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          Write-Host "Downloading Windows archive from release $env:TAG..."
-          gh release download $env:TAG `
-            -p "gemacast-pc-x86_64-pc-windows-msvc.zip" `
-            --dir dist_download
-
+          gh release download $env:TAG -p "gemacast-pc-x86_64-pc-windows-msvc.zip" --dir dist_download
           $zipFile = Get-ChildItem -Path dist_download -Filter "*.zip" | Select-Object -First 1
-          if (-not $zipFile) {
-            Write-Error "No Windows .zip found in release $env:TAG"
-            exit 1
-          }
-
-          Write-Host "Extracting $($zipFile.Name)..."
+          if (-not $zipFile) { throw "Windows application archive was not found" }
           Expand-Archive -Path $zipFile.FullName -DestinationPath dist_extracted
 
-      - name: Stage binaries for WiX
+      - name: Install NSIS
+        run: choco install nsis --yes --no-progress
+
+      - name: Build Chinese Audio-Go EXE installer
         shell: pwsh
-        env:
-          DIST_EXTRACTED: dist_extracted
-        run: pwsh .github\scripts\stage-wix-binaries.ps1
+        run: pwsh .github\scripts\build-nsis.ps1
 
-      - name: Install WiX v6 toolset
-        run: dotnet tool install --global wix --version 6.0.2
-
-      - name: Build MSI
-        shell: pwsh
-        run: pwsh .github\scripts\build-msi.ps1
-
-      - name: Upload MSI as workflow artifact
+      - name: Upload installer as workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: installer-msi
-          path: ${{ env.MSI_PATH }} 
+          name: installer-windows-exe
+          path: ${{ env.INSTALLER_PATH }}
           retention-days: 1
 
       - name: Upload installer to GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          Write-Host "Uploading gemacast-pc-x86_64-pc-windows-msvc.msi to release $env:TAG..."
-          gh release upload $env:TAG $env:MSI_PATH --clobber
-          Write-Host "Upload complete!"
-
+          gh release upload $env:TAG "Audio-Go-Setup.exe" --clobber
+          Write-Host "Uploaded Audio-Go-Setup.exe"
+  
   # ── Android APK ──────────────────────────────────────────────────────────
   build-android:
     name: Build Android APK
@@ -621,9 +597,9 @@ jobs:
   # Phase 4: Test installers
   # ═══════════════════════════════════════════════════════════════════════════
 
-  # ── Test MSI ─────────────────────────────────────────────────────────────
+  # ── Test Windows EXE installer ───────────────────────────────────────────
   test-msi:
-    name: Test MSI Installer
+    name: Test Windows EXE Installer
     needs:
       - plan
       - build-msi
@@ -637,20 +613,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download MSI from release
+      - name: Download Audio-Go EXE installer
         shell: pwsh
         run: |
-          $tag = $env:TAG
-          $version = $tag -replace '^v', ''
-          gh release download $tag -p "gemacast-pc-x86_64-pc-windows-msvc.msi" --dir msi_download
-          $msi = Get-ChildItem -Path msi_download -Filter "*.msi" | Select-Object -First 1
-          if (-not $msi) { Write-Error "MSI not found in release"; exit 1 }
-          echo "MSI_PATH=$($msi.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "Downloaded: $($msi.FullName)"
+          gh release download $env:TAG -p "Audio-Go-Setup.exe" --dir installer_download
+          $installer = Get-ChildItem -Path installer_download -Filter "Audio-Go-Setup.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Audio-Go-Setup.exe not found in release" }
+          "INSTALLER_PATH=$($installer.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Test MSI (install, verify, uninstall, verify cleanup)
+      - name: Test EXE installer (install, verify, uninstall, verify cleanup)
         shell: pwsh
-        run: pwsh .github\scripts\test-msi.ps1
+        run: pwsh .github\scripts\test-nsis.ps1
 
   # ── Test Android APK ────────────────────────────────────────────────────
   test-android-apk:
