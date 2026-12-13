@@ -75,7 +75,7 @@ export function BitrateSelect() {
               Number(customKbps) > 512
             }
           >
-            Apply
+            应用
           </button>
         </div>
       )}
