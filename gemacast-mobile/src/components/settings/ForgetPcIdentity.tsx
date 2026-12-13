@@ -22,12 +22,12 @@ export function PairedPcListView({
   return (
     <div className="space-y-2">
       {pairedPcs.length === 0 ? (
-        <p className="text-xs text-muted-foreground/70">No paired PCs</p>
+        <p className="text-xs text-muted-foreground/70">暂无已配对的电脑</p>
       ) : (
         <div
           className="max-h-40 space-y-1 overflow-y-auto overscroll-contain pr-1"
           role="list"
-          aria-label="Paired PCs"
+          aria-label="已配对的电脑"
         >
           {pairedPcs.map((pc) => (
             <div
@@ -39,8 +39,8 @@ export function PairedPcListView({
               <button
                 type="button"
                 className="shrink-0 rounded-default p-2 text-muted-foreground hover:bg-muted hover:text-status-lost"
-                title={`Forget ${pc.deviceName}`}
-                aria-label={`Forget ${pc.deviceName}`}
+                title={`删除配对：${pc.deviceName}`}
+                aria-label={`删除配对：${pc.deviceName}`}
                 onClick={() => onSelect(pc)}
               >
                 <Trash2 className="h-4 w-4" />
@@ -54,11 +54,11 @@ export function PairedPcListView({
         message={
           selectedPc
             ? selectedPc.deviceId === connectedPcId
-              ? `Disconnect from and forget ${selectedPc.deviceName}?`
-              : `Forget the saved identity for ${selectedPc.deviceName}?`
+              ? `断开与 ${selectedPc.deviceName} 的连接并删除配对信息？`
+              : `删除 ${selectedPc.deviceName} 的已保存身份信息？`
             : ''
         }
-        confirmLabel="Forget"
+        confirmLabel="删除配对"
         onConfirm={onForget}
         onCancel={onCancel}
       />
