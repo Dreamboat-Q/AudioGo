@@ -68,9 +68,9 @@ export function usePairedPcController() {
         useAppStore.getState().patch({ lastConnectedStreamer: null });
       }
       setPairedPcIds((ids) => ids.filter((id) => id !== pc.deviceId));
-      useToastStore.getState().show('success', `Forgot ${pc.deviceName}`);
+      useToastStore.getState().show('success', `已删除配对：${pc.deviceName}`);
     } catch (error) {
-      useToastStore.getState().show('error', `Could not forget ${pc.deviceName}`, String(error));
+      useToastStore.getState().show('error', `无法删除配对：${pc.deviceName}`, String(error));
     }
   };
 
