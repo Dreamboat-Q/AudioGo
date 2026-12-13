@@ -36,7 +36,7 @@ describe('ConnectionMetrics', () => {
     );
 
     expect(screen.getAllByText('--').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('n/a')).toBeTruthy();
+    expect(screen.getByText('无数据')).toBeTruthy();
     expect(screen.getByText('5 ms')).toBeTruthy();
     expect(screen.getByText('30–35 ms')).toBeTruthy();
     expect(screen.queryByText(/NaN|Infinity/)).toBeNull();
@@ -81,7 +81,7 @@ describe('ConnectionMetrics', () => {
 
     // 42 ms phone buffer + 9 ms estimated one-way network + 8 ms output queue.
     expect(screen.getByText('~59')).toBeTruthy();
-    expect(screen.getByText('Path estimate')).toBeTruthy();
+    expect(screen.getByText('路径估算')).toBeTruthy();
     expect(screen.getAllByText('ms')).toHaveLength(1);
     expect(screen.queryByText('Buffer')).toBeNull();
     expect(screen.queryByText('RTT')).toBeNull();
@@ -98,7 +98,7 @@ describe('ConnectionMetrics', () => {
     render(<ConnectionMetrics />);
 
     expect(screen.getByText('≥12')).toBeTruthy();
-    expect(screen.getByText('Known minimum')).toBeTruthy();
+    expect(screen.getByText('已知最低值')).toBeTruthy();
   });
 
   it('expands the detailed component breakdown', () => {
@@ -111,12 +111,12 @@ describe('ConnectionMetrics', () => {
     });
     render(<ConnectionMetrics />);
 
-    fireEvent.click(screen.getByText('Latency breakdown'));
-    expect(screen.getByText('Phone buffer')).toBeTruthy();
-    expect(screen.getByText('Network one-way')).toBeTruthy();
-    expect(screen.getByText('Android output queue')).toBeTruthy();
-    expect(screen.getByText('Network RTT')).toBeTruthy();
-    expect(screen.getByText('Jitter')).toBeTruthy();
+    fireEvent.click(screen.getByText('延迟构成'));
+    expect(screen.getByText('手机缓冲')).toBeTruthy();
+    expect(screen.getByText('网络单向延迟')).toBeTruthy();
+    expect(screen.getByText('Android 输出队列')).toBeTruthy();
+    expect(screen.getByText('网络往返时间')).toBeTruthy();
+    expect(screen.getByText('抖动')).toBeTruthy();
     expect(screen.getByText(/not a calibrated ear-to-ear measurement/)).toBeTruthy();
   });
 
@@ -130,7 +130,7 @@ describe('ConnectionMetrics', () => {
     render(<ConnectionMetrics />);
 
     expect(screen.getByText('≥12')).toBeTruthy();
-    expect(screen.getByText('Known minimum')).toBeTruthy();
+    expect(screen.getByText('已知最低值')).toBeTruthy();
   });
 
   it('tints the primary estimate by its health band', () => {
