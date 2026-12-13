@@ -69,7 +69,9 @@ export class GemaCastError extends Error {
 
     this.name = 'GemaCastError';
     this.code = options.code;
-    this.userMessage = options.message ? localizeErrorMessage(options.message, this.code) : ERROR_MESSAGES[this.code];
+    this.userMessage = options.message
+      ? localizeErrorMessage(options.message, this.code)
+      : ERROR_MESSAGES[this.code];
   }
 
   public static failedToStartDiscovery(error: unknown) {
