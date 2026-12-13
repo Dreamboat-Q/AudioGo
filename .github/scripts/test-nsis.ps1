@@ -36,5 +36,9 @@ if ($runValues.PSObject.Properties.Name -contains "Audio-Go" -or $runValues.PSOb
   throw "Audio-Go or legacy startup registry value remains after uninstall"
 }
 if (Get-NetFirewallRule -DisplayName "Audio-Go (TCP)","Audio-Go (UDP)" -ErrorAction SilentlyContinue) { throw "Audio-Go firewall rules remain after uninstall" }
+$tcpRangesAfter = netsh int ipv4 show excludedportrange protocol=tcp
+$udpRangesAfter = netsh int ipv4 show excludedportrange protocol=udp
+if (($tcpRangesAfter -join "`n") -match '23555\s+23559') { throw "TCP port reservation remains after uninstall" }
+if (($udpRangesAfter -join "`n") -match '23555\s+23559') { throw "UDP port reservation remains after uninstall" }
 if (Test-Path "$env:USERPROFILE\Desktop\Audio-Go.lnk") { Remove-Item "$env:USERPROFILE\Desktop\Audio-Go.lnk" -Force }
 Write-Host "PASS: NSIS install, executable, uninstaller, firewall setup and cleanup"
