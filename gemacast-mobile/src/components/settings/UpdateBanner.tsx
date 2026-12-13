@@ -17,7 +17,7 @@ export function UpdateBannerView({
           className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-[0.8rem] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent/80"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Check
+          检查更新
         </button>
       </div>
     );
