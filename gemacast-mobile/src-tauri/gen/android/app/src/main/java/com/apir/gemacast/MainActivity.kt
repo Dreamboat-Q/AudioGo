@@ -299,7 +299,7 @@ class MainActivity : TauriActivity() {
                         val shortFingerprint = key.fingerprint.take(16).chunked(4).joinToString(" ")
                         val dialog =
                                 AlertDialog.Builder(this)
-                                        .setTitle("Verify Gemacast PC")
+                                        .setTitle("验证 Audio-Go 电脑")
                                         .setMessage(
                                                 "Connect to $pcName?\n\n" +
                                                         "Pairing code:  ${key.pairingCode}\n\n" +
@@ -569,11 +569,11 @@ class MainActivity : TauriActivity() {
             appState.edit().putBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, true).apply()
 
             AlertDialog.Builder(this)
-                    .setTitle("Background playback")
+                    .setTitle("后台播放设置")
                     .setMessage(
-                            "Android battery restrictions may limit background playback. You can optionally open system settings to exempt Gemacast. Choosing Not Now will not block playback or show this prompt again."
+                            "Android 的电池管理可能限制应用在后台播放。你可以前往系统设置，将 Audio-Go 设为不受电池优化限制。选择“暂不设置”不会影响当前播放，也不会再次显示此提示。"
                     )
-                    .setPositiveButton("Open settings") { _, _ ->
+                    .setPositiveButton("打开设置") { _, _ ->
                         try {
                             val intent =
                                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
@@ -583,7 +583,7 @@ class MainActivity : TauriActivity() {
                             e.printStackTrace()
                         }
                     }
-                    .setNegativeButton("Not Now", null)
+                    .setNegativeButton("暂不设置", null)
                     .show()
         } catch (e: Exception) {
             e.printStackTrace()
