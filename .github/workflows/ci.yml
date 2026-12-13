@@ -60,14 +60,6 @@ jobs:
           bun run icons:generate
           cd ..
           python .github/scripts/verify-png-assets.py
-      - name: Show localized error formatting diff
-        working-directory: ./gemacast-mobile
-        run: |
-          for file in src/controllers/app-events-controller.ts src/core/error.ts src/core/error.test.ts; do
-            cp "$file" "/tmp/$(basename "$file")"
-            bunx prettier "$file" --write
-            diff -u "/tmp/$(basename "$file")" "$file" || true
-          done
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
