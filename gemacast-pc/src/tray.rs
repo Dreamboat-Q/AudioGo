@@ -99,7 +99,7 @@ impl TrayManager {
             .with_tooltip("Audio-Go");
 
         let icon = load_icon().map_err(|e| {
-            tray_icon::Error::OsError(std::io::Error::other(format!("Icon load failed: {e}")))
+            tray_icon::Error::OsError(std::io::Error::other(format!("托盘图标加载失败：{e}")))
         })?;
 
         builder = builder.with_icon(icon);
