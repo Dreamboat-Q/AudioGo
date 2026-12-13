@@ -20,6 +20,14 @@ pinned_fingerprint="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1
 # default selection may choose this unrelated key and must fail the test.
 gpg --batch --pinentry-mode loopback --passphrase "$gpg_pass" \
   --quick-generate-key 'Unrelated CI Signing Test <other@example.invalid>' ed25519 sign 1d >/dev/null 2>&1
+unrelated_fingerprint="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "sec" { key++ } $1 == "fpr" && key == 2 { print $10; exit }')"
+if [ -z "$unrelated_fingerprint" ] || [ "$unrelated_fingerprint" = "$pinned_fingerprint" ]; then
+  echo "FAIL: could not create a distinct unrelated signing key"
+  exit 1
+fi
+# Force GPG's implicit default to the unrelated key. The production script
+# must still sign with the pinned fingerprint passed through --local-user.
+printf 'default-key %s\\n' "$unrelated_fingerprint" > "$GNUPGHOME/gpg.conf"
 
 export SIGNING_KEY_FINGERPRINT="$pinned_fingerprint"
 export GPG_PASSPHRASE="$gpg_pass"
