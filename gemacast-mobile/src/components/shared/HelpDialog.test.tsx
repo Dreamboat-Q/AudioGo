@@ -18,7 +18,7 @@ describe('HelpDialog Component', () => {
   it('renders content when activeKey is valid', () => {
     const dialogRef = { current: null };
     render(<HelpDialog activeKey="connection-metrics" onClose={mock()} dialogRef={dialogRef} />);
-    expect(screen.getByText('Connection Metrics')).toBeTruthy();
+    expect(screen.getByText('连接指标')).toBeTruthy();
     expect(screen.getByText(/The main value is a path estimate/)).toBeTruthy();
   });
 
