@@ -37,7 +37,7 @@ grep -Fq "## Audio-Go 1.1.0" "$TMP/captured-notes.md"
 grep -Fq "Audio-Go-Setup.exe" "$TMP/captured-notes.md"
 grep -Fq "Audio-Go-Android.apk" "$TMP/captured-notes.md"
 grep -Fq "2F524D87BE62002ECC64F3B191328E45634037AA" "$TMP/captured-notes.md"
-[[ "$(grep -c '^\`\`\`sh$' "$TMP/captured-notes.md")" -eq 1 ]]
-[[ "$(grep -c '^\`\`\`$' "$TMP/captured-notes.md")" -eq 1 ]]
+[[ "$(grep -Fxc '```sh' "$TMP/captured-notes.md")" -eq 1 ]]
+[[ "$(grep -Fxc '```' "$TMP/captured-notes.md")" -eq 1 ]]
 ! grep -Eq 'gemacast|Gemacast|MSI Installer|portable ZIP' "$TMP/captured-notes.md"
 echo "PASS: Chinese-first release notes contain exactly the two primary download references and literal signature instructions."
