@@ -21,7 +21,7 @@ android {
         applicationId = "com.apir.gemacast"
         minSdk = 26
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "11000").toInt()
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1001000").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.1.0")
     }
     buildTypes {
