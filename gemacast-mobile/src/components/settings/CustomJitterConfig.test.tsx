@@ -96,7 +96,7 @@ describe('CustomJitterConfig', () => {
     useAppStore.getState().updateSettings({
       bufferPreset: 'saved-0',
       customJitterConfig: config,
-      savedPresets: [{ name: 'My Preset', config }],
+      savedPresets: [{ name: '我的预设', config }],
     });
     render(<CustomJitterConfig renderHelpButton={mockRenderHelpButton} />);
     expect(screen.getByText('删除预设')).toBeTruthy();
