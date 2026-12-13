@@ -374,3 +374,30 @@ Artifact links:
 - Exact failure: workflow resolved `APKSIGNER` with `find /usr "$ANDROID_HOME" -name "apksigner" -type f`; the last sorted result was `/usr/share/bash-completion/completions/apksigner`, a non-executable completion stub. Executing it failed with permission denied, exit code 126. Emulator steps were skipped.
 - Installer gate `150665449760` failed; GPG signing, `pubkey.asc`, updater generation and announce were skipped. Release ID `476258595` remains private Draft (`draft=true`, unpublished). No public release.
 - Fix route in PR #17: resolve with `command -v` first, then fallback only to executable files in `${ANDROID_HOME}/build-tools`; static CI regression test rejects searching all of `/usr`. The same PR re-arms a bounded, guarded resume from the known failed unpublished source SHA. Do not count this release run as Android install/launch acceptance.
+
+
+## 2026-12-12 — PR #17 exact-head validation and public v1.0.0 Release
+
+### PR #17 exact source validation
+- Tested PR source SHA `206d651cb6ef538520df947671dbf24950124b8b`; PR #17 was merged by protected Squash as main commit `4b6531fde33e76338eb3de66212a35e9bcf21728`.
+- CI Validation run `48985223750`: SUCCESS, 9/9. Test Builds run `48985223754`: SUCCESS, 4/4.
+- Release Signing Preflight Tests executed the Android tool-resolution regression: `PASS: release APK verifier resolves executable AAPT2/apksigner from PATH or Android SDK build-tools only.`
+- Windows MSI install/launch/uninstall passed. Android Universal and ARM64 debug APKs built. API 31 and API 36 x86_64 emulator install/launch/uninstall both passed.
+- Exact-source test artifacts: Windows x64 `16622000731` (SHA-256 `f77713a18177f6b57dbb192f4a1985f7ccf260e4ab9848586e2c810f5ca3795a`); MSI install-test `16621412495` (SHA-256 `674ae306c1dab0886711bf46164ed9207ff98160300cfa129f98c45724325937`, expires 2026-12-15); Android Universal `16621783778` (SHA-256 `31611963bf45180cab56ee99de8c71fc0cdaed210767c483edb87ef1904295c1`); Android ARM64 `16622271412` (SHA-256 `045aa99773dba6a2108f3bf785b678eb97f589d842b147e4e2d0f32548047108`); Opus benchmark `16622050389` (SHA-256 `131bc83ac8e001061e1311dd853ca8080b306173b5447e5e525a97299b9c9c53`). These temporary test artifacts are not signed production downloads.
+- Main CI run `48987345531` on merge SHA `4b6531fde33e76338eb3de66212a35e9bcf21728`: SUCCESS, 10/10 jobs. Resume run `48987345534` on the same SHA: SUCCESS. The annotated tag `v1.0.0` peels to the same commit.
+
+### Formal Release run
+- Release run `48987366888`: SUCCESS, `head_sha=4b6531fde33e76338eb3de66212a35e9bcf21728`. Plan, Production signing preflight, Windows/Android builds, Draft hosting, MSI build/test, APK build/test, installer gate, GPG signing, updater generation and announce all succeeded. Rollback was skipped after successful publication.
+- Windows MSI job `150678902939`: custom install folder, executable launch, uninstall, install-directory cleanup, Audio-Go TCP/UDP firewall-rule cleanup and preservation of a user-owned firewall rule all passed.
+- Android APK job `150682658243`: Universal and ARM64 APK metadata and Android keystore signatures passed; package `com.apir.gemacast`, versionName `1.0.0`, versionCode `1000000`; APK Signature Scheme v2/v3 verified; no microphone permission checks passed. API 31 x86_64 emulator install/launch/uninstall passed. This is emulator evidence, not a physical handset test.
+- GPG signing job `150683381138` logged `Signed 4 file(s)`; `pubkey.asc` exported and uploaded. Updater job `150683446650` succeeded. Announce job `150683517950` verified the release was public only after installer tests, GPG signing and updater generation.
+- Release ID `476258595`: `draft=false`, `prerelease=false`, published 2026-12-12 15:17:16 UTC. Annotated tag object `819ace75b8920fc30aa8a97d1a9e53daa2b855c9` peels to `4b6531fde33e76338eb3de66212a35e9bcf21728`.
+- Published assets (GitHub asset API SHA-256 digests):
+  - Windows MSI `870550823`, 5,353,472 bytes, `b59ea6edbc680a83ddef4ba7010da8bdda59cc07e09ad42d6ac26c8a936962de`.
+  - Windows ZIP `870547400`, 5,680,103 bytes, `bda9ca8f8b7115359916914fcaadeb1b16dcc42883355025972d99150843e247`; ZIP checksum sidecar `870547398`, `9919c05bf58bf8ded05a9568d6ded55ab19a7c9e0cbed74474ab4ba540764140`.
+  - Android Universal APK `870591457`, 79,493,967 bytes, `08345f304a7dd22d61a2d27224d44c354253e961d80fc67b53f0ad368fe1ef71`.
+  - Android ARM64 APK `870591456`, 23,738,746 bytes, `2a84421d24a1f96b53731e705aac7a09b206d2774a3ae047b29a6f03c1873759`.
+  - MSI signature `870599598`, Universal APK signature `870599603`, ARM64 APK signature `870599597`, Windows ZIP signature `870599601`.
+  - Public GPG key `870599602`, checksum manifest `870547403`, source archive `870547417` + sidecar `870547461`, dist manifest `870547406`, updater metadata `870600321`.
+- Project GPG fingerprint: `2F524D87BE62002ECC64F3B191328E45634037AA`. The GPG signing job created four detached signatures, but code audit found the script did not explicitly select the pinned local user or run an immediate `gpg --verify` / `VALIDSIG` check. This is a verification-process gap, not evidence that any published signature is invalid; follow-up hardening is tracked in BLOCKERS.md. Do not modify the already published v1.0.0 assets.
+- Physical Windows + Android acceptance remains NOT TESTED (0/15). No emulator or release job establishes audible physical playback, network recovery or calibrated ear-to-ear latency.

@@ -18,7 +18,9 @@ Audio-Go streams Windows desktop audio to an Android phone over a shared Wi-Fi o
 
 ### Project status
 
-This repository is an active development fork. It currently produces Windows x64, Android Universal and ARM64 test builds through GitHub Actions. **There is no public stable release published from this repository yet.** CI packages are development artifacts, not a claim of completed real-device acceptance.
+**Audio-Go 1.0.0 is now publicly released.** The official [GitHub Release](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.0.0) provides a Windows x64 MSI installer and portable ZIP, plus Android Universal and ARM64 APKs. The release is built from the protected `main` source tagged `v1.0.0` and includes Android APK signatures, detached OpenPGP signatures, public signing key, checksums and updater metadata.
+
+The release pipeline passed Windows MSI install/launch/uninstall checks and Android APK metadata/signature/permission checks plus API 31 emulator install/launch/uninstall. **Physical Windows + Android handset acceptance is still pending (0/15 checks); automated builds and emulator tests do not prove real audio playback, Wi-Fi recovery, OEM background behavior or calibrated ear-to-ear latency.**
 
 ### Supported platforms
 

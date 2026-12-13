@@ -100,3 +100,9 @@ Last reconciled: 2026-12-05
 - New installs default `matchPcVolume` to enabled so changes to Windows system/Audio-Go session volume and mute are reflected in the phone's Audio-Go playback gain, as required for the core PC-volume-control experience.
 - Users can turn Match Volume With PC off at any time to restore independent phone playback volume. Existing saved boolean preferences are preserved; this changes only first-run / missing-setting default behavior.
 - The PC watcher continues to report endpoint + Audio-Go process-session gain; no new UI notification or status indicator is added.
+
+
+## 2026-12-12 — Explicitly pin and verify release asset signatures
+- Every future GPG release asset signature must select `SIGNING_KEY_FINGERPRINT` explicitly as `gpg --local-user`; relying on GPG's default secret key is not sufficient when more than one key may be imported.
+- Immediately verify each detached signature and require the GPG `VALIDSIG` signer or primary-key fingerprint to equal the pinned Audio-Go fingerprint before uploading signatures.
+- Rationale: a successful signing command alone does not prove which imported key signed the file or that the resulting signature verifies against the intended asset. The v1.0.0 signatures were created and published successfully; this is hardening for future releases, not a claim of invalid historical signatures.

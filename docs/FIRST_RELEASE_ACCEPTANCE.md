@@ -1,4 +1,4 @@
-> **Release provenance gate:** Before any public Release, verify that annotated tag `v1.0.0` resolves to the exact source commit used for the signed build. The one-shot resume workflow may realign the unpublished Draft tag only from the explicitly known original target to its exact triggering commit. Unexpected tag targets, a missing Draft, or a public Draft state must stop the pipeline. Never retag after publication.
+> **v1.0.0 release provenance — passed:** The published `v1.0.0` annotated tag peels to source commit `4b6531fde33e76338eb3de66212a35e9bcf21728`, which is the protected-main merge commit used by Release workflow run `48987366888` (`head_sha` matches exactly). The Production signing preflight, Windows MSI checks, Android APK signing/metadata/permission checks, API 31 emulator install/launch/uninstall, GPG asset signing, updater generation and final announce all succeeded before publication. The one-time recovery path is closed for this published tag. Never retag or mutate a published release. For future versions, require the same exact-source provenance and fail-closed gates before publication.
 
 # Audio-Go first-release physical acceptance
 
