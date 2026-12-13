@@ -189,6 +189,8 @@ jobs:
         run: bash .github/scripts/test-android-apksigner-resolution.sh
       - name: Test pinned GPG release-asset signing and verification
         run: bash .github/scripts/test-sign-release-assets.sh
+      - name: Test Chinese-first release notes and literal Markdown
+        run: bash .github/scripts/test-release-notes.sh
 
   release-resume-safety:
     name: Release Resume Safety
