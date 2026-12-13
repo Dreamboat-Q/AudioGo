@@ -7,12 +7,8 @@ export function EmptyState() {
         <div className="absolute inset-0 rounded-full bg-primary/15 animate-[scan-pulse_2s_ease-in-out_infinite]" />
         <Radio className="relative h-6 w-6 text-primary" />
       </div>
-      <p className="m-0 text-[0.9rem] font-semibold text-foreground">
-        正在扫描局域网中的电脑…
-      </p>
-      <p className="m-0 text-[0.8rem] text-muted-foreground">
-        请确认电脑端 Audio-Go 已启动
-      </p>
+      <p className="m-0 text-[0.9rem] font-semibold text-foreground">正在扫描局域网中的电脑…</p>
+      <p className="m-0 text-[0.8rem] text-muted-foreground">请确认电脑端 Audio-Go 已启动</p>
     </div>
   );
 }
