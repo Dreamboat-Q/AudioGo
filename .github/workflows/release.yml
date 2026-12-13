@@ -400,7 +400,7 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
 
   # ── Windows EXE installer ───────────────────────────────────────────────
-  build-msi:
+  build-windows-installer:
     name: Build Windows EXE Installer
     needs:
       - plan
@@ -610,13 +610,13 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
 
   # ── Test Windows EXE installer ───────────────────────────────────────────
-  test-msi:
+  test-windows-installer:
     name: Test Windows EXE Installer
     needs:
       - plan
-      - build-msi
+      - build-windows-installer
     runs-on: windows-latest
-    if: ${{ needs.build-msi.result == 'success' }}
+    if: ${{ needs.build-windows-installer.result == 'success' }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.plan.outputs.tag }}
@@ -763,16 +763,16 @@ jobs:
     name: Windows and Android Installer Tests Passed
     needs:
       - plan
-      - test-msi
+      - test-windows-installer
       - test-android-apk
     if: ${{ always() && needs.plan.outputs.publishing == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check results
         run: |
-          echo "MSI:         ${{ needs.test-msi.result }}"
+          echo "Windows installer: ${{ needs.test-windows-installer.result }}"
           echo "Android APK: ${{ needs.test-android-apk.result }}"
-          test "${{ needs.test-msi.result }}" = success
+          test "${{ needs.test-windows-installer.result }}" = success
           test "${{ needs.test-android-apk.result }}" = success
 
   # ═══════════════════════════════════════════════════════════════════════════
@@ -942,9 +942,9 @@ jobs:
       - build-local-artifacts
       - build-global-artifacts
       - host
-      - build-msi
+      - build-windows-installer
       - build-android
-      - test-msi
+      - test-windows-installer
       - test-android-apk
       - installer-tests-gate
       - sign-release
@@ -959,9 +959,9 @@ jobs:
         needs.host.result == 'failure' || needs.host.result == 'cancelled' ||
         needs.build-local-artifacts.result == 'failure' || needs.build-local-artifacts.result == 'cancelled' ||
         needs.build-global-artifacts.result == 'failure' || needs.build-global-artifacts.result == 'cancelled' ||
-        needs.build-msi.result == 'failure' || needs.build-msi.result == 'cancelled' ||
+        needs.build-windows-installer.result == 'failure' || needs.build-windows-installer.result == 'cancelled' ||
         needs.build-android.result == 'failure' || needs.build-android.result == 'cancelled' ||
-        needs.test-msi.result == 'failure' || needs.test-msi.result == 'cancelled' ||
+        needs.test-windows-installer.result == 'failure' || needs.test-windows-installer.result == 'cancelled' ||
         needs.test-android-apk.result == 'failure' || needs.test-android-apk.result == 'cancelled' ||
         needs.installer-tests-gate.result == 'failure' || needs.installer-tests-gate.result == 'cancelled' ||
         needs.sign-release.result == 'failure' || needs.sign-release.result == 'cancelled' ||
