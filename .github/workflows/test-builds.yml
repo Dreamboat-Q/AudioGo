@@ -56,8 +56,10 @@ jobs:
       - name: Build Audio-Go EXE installer
         shell: pwsh
         run: pwsh -File .github/scripts/build-nsis.ps1
-      - name: Test Windows EXE install, launch, and uninstall
+      - name: Test Windows EXE install, legacy MSI migration, launch, and uninstall
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pwsh -File .github/scripts/test-nsis.ps1
       - name: Upload tested Windows EXE installer artifact
         uses: actions/upload-artifact@v7

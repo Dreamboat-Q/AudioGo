@@ -6,7 +6,7 @@ use super::retry::RetryPolicy;
 use crate::domain::error::UpdaterError;
 
 pub const UPDATER_URL: &str =
-    "https://github.com/apirJS/gemacast/releases/latest/download/updater.json";
+    "https://github.com/Dreamboat-Q/AudioGo/releases/latest/download/updater.json";
 
 pub struct UpdateChecker {
     manifest_url: String,
@@ -75,5 +75,19 @@ impl UpdateChecker {
             .text()
             .await
             .map_err(UpdaterError::ManifestBodyReadFailed)
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::UPDATER_URL;
+
+    #[test]
+    fn updater_url_targets_audio_go_release_manifest() {
+        assert_eq!(
+            UPDATER_URL,
+            "https://github.com/Dreamboat-Q/AudioGo/releases/latest/download/updater.json"
+        );
     }
 }

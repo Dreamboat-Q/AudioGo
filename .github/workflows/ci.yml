@@ -191,6 +191,8 @@ jobs:
         run: bash .github/scripts/test-sign-release-assets.sh
       - name: Test Chinese-first release notes and literal Markdown
         run: bash .github/scripts/test-release-notes.sh
+      - name: Test final release asset allowlist and cleanup
+        run: bash .github/scripts/test-verify-release-assets.sh
 
   release-resume-safety:
     name: Release Resume Safety

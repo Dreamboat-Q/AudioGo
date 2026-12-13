@@ -27,6 +27,10 @@ gpg --verify Audio-Go-Android.apk.sig Audio-Go-Android.apk
 
 The GPG signature verifies release-asset integrity and project provenance. It is **not** a Windows Authenticode signature and does not make Windows display a verified publisher. The fingerprint must match the value above before trusting the key.
 
+### In-app updater integrity
+
+The in-app updater fetches `updater.json` over HTTPS and checks the downloaded asset against the manifest's SHA-256 digest. It does not currently verify the detached GPG `.sig` URL. GPG signatures remain available for independent manual verification as described above; do not describe the in-app updater as performing GPG verification.
+
 ## Android app-signing identity
 
 - Keystore format: JKS

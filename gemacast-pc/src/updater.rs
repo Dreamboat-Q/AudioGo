@@ -16,7 +16,7 @@ pub fn platform_key() -> Option<&'static str> {
     None
 }
 
-/// Launch the downloaded Windows MSI installer.
+/// Launch the downloaded Windows installer.
 ///
 /// Returns `Ok(false)` when the installer was launched asynchronously and
 /// the caller should exit after a short delay.

@@ -36,6 +36,8 @@ chmod +x "$TMP/bin/gh"
 grep -Fq "## Audio-Go 1.1.0" "$TMP/captured-notes.md"
 grep -Fq "Audio-Go-Setup.exe" "$TMP/captured-notes.md"
 grep -Fq "Audio-Go-Android.apk" "$TMP/captured-notes.md"
+grep -Fq "请手动下载安装本版本一次" "$TMP/captured-notes.md"
+grep -Fq "后续更新将使用 Audio-Go 自己的发布源" "$TMP/captured-notes.md"
 grep -Fq "2F524D87BE62002ECC64F3B191328E45634037AA" "$TMP/captured-notes.md"
 [[ "$(grep -Fxc '```sh' "$TMP/captured-notes.md")" -eq 1 ]]
 [[ "$(grep -Fxc '```' "$TMP/captured-notes.md")" -eq 1 ]]
