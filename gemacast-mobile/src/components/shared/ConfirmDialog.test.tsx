@@ -30,8 +30,8 @@ describe('ConfirmDialog', () => {
       <ConfirmDialog open={true} message="Are you sure?" onConfirm={mock()} onCancel={mock()} />,
     );
     expect(screen.getByText('Are you sure?')).toBeTruthy();
-    expect(screen.getByText('Delete')).toBeTruthy();
-    expect(screen.getByText('Cancel')).toBeTruthy();
+    expect(screen.getByText('删除')).toBeTruthy();
+    expect(screen.getByText('取消')).toBeTruthy();
   });
 
   it('bounds long messages and uses a stronger confirm-button foreground', () => {
@@ -42,7 +42,7 @@ describe('ConfirmDialog', () => {
     expect(messageElement.className).toContain('overflow-y-auto');
     expect(messageElement.className).toContain('wrap-anywhere');
 
-    const confirmButton = screen.getByRole('button', { name: 'Delete', hidden: true });
+    const confirmButton = screen.getByRole('button', { name: '删除', hidden: true });
     expect(confirmButton.className).toContain('font-semibold');
     expect(confirmButton.className).toContain('text-primary-foreground!');
   });
@@ -50,14 +50,14 @@ describe('ConfirmDialog', () => {
   it('calls onConfirm when confirm button clicked', () => {
     const onConfirm = mock();
     render(<ConfirmDialog open={true} message="Test" onConfirm={onConfirm} onCancel={mock()} />);
-    fireEvent.click(screen.getByText('Delete'));
+    fireEvent.click(screen.getByText('删除'));
     expect(onConfirm).toHaveBeenCalled();
   });
 
   it('calls onCancel when cancel button clicked', () => {
     const onCancel = mock();
     render(<ConfirmDialog open={true} message="Test" onConfirm={mock()} onCancel={onCancel} />);
-    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByText('取消'));
     expect(onCancel).toHaveBeenCalled();
   });
 
