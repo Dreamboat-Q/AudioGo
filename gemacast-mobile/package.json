@@ -13,7 +13,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
-    "icons:generate": "tauri icon ../assets/logo.svg"
+    "icons:generate": "tauri icon ../assets/app-icon.svg"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",
