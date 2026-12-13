@@ -41,9 +41,7 @@ describe('ManualConnect', () => {
     expandAndRender();
     const input = screen.getByPlaceholderText('192.xx.xx.xx');
     fireEvent.change(input, { target: { value: '10.0.0.1' } });
-    const buttons = screen
-      .getAllByRole('button')
-      .filter((b) => b.textContent?.trim() === '连接');
+    const buttons = screen.getAllByRole('button').filter((b) => b.textContent?.trim() === '连接');
     expect(buttons[0].hasAttribute('disabled')).toBe(false);
   });
 
