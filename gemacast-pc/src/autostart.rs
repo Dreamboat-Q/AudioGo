@@ -15,7 +15,9 @@ mod platform {
     use std::io;
 
     const RUN_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-    const VALUE_NAME: &str = "Gemacast";
+    const VALUE_NAME: &str = "Audio-Go";
+    // Read and clean the previous startup value so existing installs migrate in place.
+    const LEGACY_VALUE_NAME: &str = "Gemacast";
 
     pub fn set_autostart(enabled: bool) -> io::Result<()> {
         use winreg::RegKey;
@@ -29,8 +31,10 @@ mod platform {
             let value = format!("\"{}\"", exe.display());
             key.set_value(VALUE_NAME, &value)
                 .map_err(io::Error::other)?;
+            let _ = key.delete_value(LEGACY_VALUE_NAME);
         } else {
             let _ = key.delete_value(VALUE_NAME);
+            let _ = key.delete_value(LEGACY_VALUE_NAME);
         }
         Ok(())
     }
@@ -44,6 +48,7 @@ mod platform {
             return false;
         };
         key.get_value::<String, _>(VALUE_NAME).is_ok()
+            || key.get_value::<String, _>(LEGACY_VALUE_NAME).is_ok()
     }
 }
 
