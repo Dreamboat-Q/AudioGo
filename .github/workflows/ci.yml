@@ -60,6 +60,12 @@ jobs:
           bun run icons:generate
           cd ..
           python .github/scripts/verify-png-assets.py
+      - name: Show manual connect test formatting diff
+        working-directory: ./gemacast-mobile
+        run: |
+          cp src/components/streamers/ManualConnect.test.tsx /tmp/ManualConnect.test.tsx
+          bunx prettier src/components/streamers/ManualConnect.test.tsx --write
+          diff -u /tmp/ManualConnect.test.tsx src/components/streamers/ManualConnect.test.tsx || true
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
