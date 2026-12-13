@@ -603,10 +603,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "$RELEASE_TAG" \
-            "gemacast-mobile.apk" \
-            "gemacast-mobile-universal.apk" \
-            --clobber
+          gh release upload "$RELEASE_TAG" "Audio-Go-Android.apk" --clobber
 
   # ═══════════════════════════════════════════════════════════════════════════
   # Phase 4: Test installers
@@ -658,12 +655,8 @@ jobs:
 
       - name: Download Audio-Go Android APK from release
         run: |
-          gh release download "$TAG" \
-            -p "gemacast-mobile-universal.apk" \
-            -p "gemacast-mobile.apk" \
-            --dir .
-          echo "APK_PATH=$(pwd)/gemacast-mobile-universal.apk" >> $GITHUB_ENV
-          echo "ARM64_APK_PATH=$(pwd)/gemacast-mobile.apk" >> $GITHUB_ENV
+          gh release download "$TAG" -p "Audio-Go-Android.apk" --dir .
+          echo "APK_PATH=$(pwd)/Audio-Go-Android.apk" >> $GITHUB_ENV
 
       - name: Verify APK metadata, signatures, and first-release permissions
         run: |
