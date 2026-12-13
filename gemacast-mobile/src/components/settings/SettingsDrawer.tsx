@@ -181,7 +181,7 @@ export function SettingsDrawer() {
             </p>
             <a
               className="mt-3 flex flex-row justify-center items-center text-[0.9rem] text-primary hover:underline gap-x-2"
-              href="https://github.com/apirJS/gemacast"
+              href="https://github.com/Dreamboat-Q/AudioGo"
               target="_blank"
               rel="noopener noreferrer"
             >
