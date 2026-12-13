@@ -17,25 +17,25 @@ describe('StatusChip', () => {
   it('renders Idle label', () => {
     useAppStore.getState().setStatus(Status.Idle);
     render(<StatusChip />);
-    expect(screen.getByText('Idle')).toBeTruthy();
+    expect(screen.getByText('待机')).toBeTruthy();
   });
 
   it('renders Scanning label when Listening', () => {
     useAppStore.getState().setStatus(Status.Listening);
     render(<StatusChip />);
-    expect(screen.getByText('Scanning…')).toBeTruthy();
+    expect(screen.getByText('正在扫描…')).toBeTruthy();
   });
 
   it('renders Connected label', () => {
     useAppStore.getState().setStatus(Status.Connected);
     render(<StatusChip />);
-    expect(screen.getByText('Connected')).toBeTruthy();
+    expect(screen.getByText('已连接')).toBeTruthy();
   });
 
   it('renders Playing label', () => {
     useAppStore.getState().setStatus(Status.Playing);
     render(<StatusChip />);
-    expect(screen.getByText('Playing')).toBeTruthy();
+    expect(screen.getByText('正在播放')).toBeTruthy();
   });
 
   it('renders Reconnecting with attempt count', () => {
@@ -50,7 +50,7 @@ describe('StatusChip', () => {
   it('renders Paused label', () => {
     useAppStore.getState().setStatus(Status.Paused);
     render(<StatusChip />);
-    expect(screen.getByText('Paused')).toBeTruthy();
+    expect(screen.getByText('已暂停')).toBeTruthy();
   });
 
   it('has role="status" for accessibility', () => {
