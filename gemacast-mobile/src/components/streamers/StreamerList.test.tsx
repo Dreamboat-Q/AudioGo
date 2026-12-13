@@ -93,7 +93,7 @@ describe('StreamerList', () => {
   it('scrolls without a visible scrollbar', () => {
     useAppStore.getState().setStatus(Status.Listening);
     render(<StreamerList />);
-    const scroller = screen.getByLabelText('Discovered streamers').closest('.overflow-y-auto');
+    const scroller = screen.getByLabelText('发现的电脑').closest('.overflow-y-auto');
     // Scrolling must survive hiding the bar — `hide-scrollbar` only suppresses
     // the chrome, so the container has to keep `overflow-y-auto`.
     expect(scroller).toBeTruthy();
