@@ -37,15 +37,23 @@ Set-ItemProperty -Path $runKey -Name "Gemacast" -Value '"C:\Program Files\Gemaca
 
 $installerLog = Join-Path $env:TEMP "Audio-Go-Installer-Test.log"
 $msiMigrationLog = Join-Path $env:TEMP "Audio-Go-MSI-Migration.log"
-Remove-Item -Force -ErrorAction SilentlyContinue $installerLog, $msiMigrationLog
+$installerDiagnosticLog = Join-Path $env:TEMP "Audio-Go-Setup-Diagnostic.log"
+Remove-Item -Force -ErrorAction SilentlyContinue $installerLog, $msiMigrationLog, $installerDiagnosticLog
+$exe = Join-Path $installDir "Audio-Go.exe"
 $proc = Start-Process -FilePath $installer -ArgumentList "/S", "/LOG=$installerLog", "/D=$installDir" -Wait -PassThru
 if ($proc.ExitCode -ne 0) {
   if (Test-Path $installerLog) { Write-Host "NSIS installer log:"; Get-Content -Path $installerLog -Tail 100 }
+  if (Test-Path $installerDiagnosticLog) { Write-Host "NSIS diagnostic log:"; Get-Content -Path $installerDiagnosticLog -Tail 100 }
   if (Test-Path $msiMigrationLog) { Write-Host "Legacy MSI migration log:"; Get-Content -Path $msiMigrationLog -Tail 100 }
+  Write-Host "Partial installation state: installDir=$(Test-Path $installDir); exe=$(Test-Path $exe)"
+  $legacyAfterFailure = @($windowsInstaller.RelatedProducts($legacyUpgradeCode))
+  Write-Host "Legacy MSI products after failed install: $($legacyAfterFailure.Count)"
+  $tcpAfterFailure = @(Get-NetFirewallRule -DisplayName "Audio-Go (TCP)" -ErrorAction SilentlyContinue)
+  $udpAfterFailure = @(Get-NetFirewallRule -DisplayName "Audio-Go (UDP)" -ErrorAction SilentlyContinue)
+  Write-Host "Firewall rules after failed install: TCP=$($tcpAfterFailure.Count), UDP=$($udpAfterFailure.Count)"
   throw "Silent install failed: $($proc.ExitCode)"
 }
 
-$exe = Join-Path $installDir "Audio-Go.exe"
 if (-not (Test-Path $exe)) { throw "Audio-Go.exe missing after installation" }
 $uninstaller = Join-Path $installDir "Uninstall.exe"
 if (-not (Test-Path $uninstaller)) { throw "Uninstaller missing" }

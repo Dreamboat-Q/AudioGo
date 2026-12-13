@@ -25,9 +25,15 @@ InstallDirRegKey HKLM "Software\Audio-Go" "InstallDir"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 Section "Audio-Go" SEC_MAIN
   SectionIn RO
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" w
+  FileWrite $9 "NSIS started. WINDIR=$WINDIR SYSDIR=$SYSDIR INSTDIR=$INSTDIR$\r$\n"
+  FileClose $9
   SetOutPath "$PLUGINSDIR"
   File ".github\scripts\remove-legacy-msi.ps1"
   ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\remove-legacy-msi.ps1"' $0
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "Legacy MSI cleanup exit code: $0$\r$\n"
+  FileClose $9
   ${If} $0 != 0
     DetailPrint "Legacy MSI cleanup failed (PowerShell exit code: $0)"
     MessageBox MB_ICONSTOP "无法自动卸载旧版安装程序。请先在 Windows“已安装的应用”中卸载旧版本，再重新运行此安装程序。"
@@ -52,18 +58,30 @@ Section "Audio-Go" SEC_MAIN
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoRepair" 1
   ExecWait '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall add rule name="Audio-Go (TCP)" dir=in action=allow program="$INSTDIR\Audio-Go.exe" protocol=TCP remoteip=localsubnet profile=any' $0
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "TCP firewall add exit code: $0$\r$\n"
+  FileClose $9
   ${If} $0 != 0
     DetailPrint "Failed to add Audio-Go TCP firewall rule (netsh exit code: $0)"
     Abort
   ${EndIf}
   ExecWait '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall add rule name="Audio-Go (UDP)" dir=in action=allow program="$INSTDIR\Audio-Go.exe" protocol=UDP remoteip=localsubnet profile=any' $0
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "UDP firewall add exit code: $0$\r$\n"
+  FileClose $9
   ${If} $0 != 0
     DetailPrint "Failed to add Audio-Go UDP firewall rule (netsh exit code: $0)"
     ExecWait '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall delete rule name="Audio-Go (TCP)" program="$INSTDIR\Audio-Go.exe"' $1
     Abort
   ${EndIf}
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 add excludedportrange protocol=tcp startport=23555 numberofports=5 store=persistent' $0
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "TCP port reservation exit code: $0$\r$\n"
+  FileClose $9
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 add excludedportrange protocol=udp startport=23555 numberofports=5 store=persistent' $0
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "UDP port reservation exit code: $0$\r$\n"
+  FileClose $9
 SectionEnd
 Section "Uninstall"
   ExecWait '"$WINDIR\Sysnative\taskkill.exe" /IM Audio-Go.exe /T /F' $0

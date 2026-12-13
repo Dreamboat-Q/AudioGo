@@ -13,7 +13,7 @@ try {
         Add-Content -Path $logPath -Value "Removing previous MSI product $productCode"
         $productIdForLog = $productCode.Replace('{', '').Replace('}', '')
         $verboseLog = Join-Path $msiLogDir "uninstall-$productIdForLog.log"
-        $arguments = @('/x', $productCode, '/qn', '/norestart', '/l*v', $verboseLog)
+        $arguments = @('/x', $productCode, '/qn', '/norestart', '/l*v', ('"' + $verboseLog + '"'))
         $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $arguments -Wait -PassThru
         Add-Content -Path $logPath -Value ("msiexec exit code for " + $productCode + ": " + $process.ExitCode + "; log: " + $verboseLog)
         if ($process.ExitCode -notin @(0, 1605, 1614, 3010)) {
