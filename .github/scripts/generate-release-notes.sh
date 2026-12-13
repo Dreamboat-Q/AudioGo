@@ -21,7 +21,7 @@ Windows 安装程序和 Android APK 均附带 Audio-Go 发布密钥生成的 GPG
 ```sh
 gpg --import pubkey.asc
 gpg --verify Audio-Go-Setup.exe.sig Audio-Go-Setup.exe
-gpg --verify gemacast-mobile-universal.apk.sig gemacast-mobile-universal.apk
+gpg --verify Audio-Go-Android.apk.sig Audio-Go-Android.apk
 ```
 EOF
 gh release edit "$TAG" --notes-file release-notes.md --draft=false
