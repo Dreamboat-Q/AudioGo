@@ -9,15 +9,11 @@ describe('GemaCastError factory methods', () => {
 
   it('streamerTimeout uses default message from ERROR_MESSAGES', () => {
     const err = GemaCastError.streamerTimeout();
-    expect(err.userMessage).toBe(
-      ERROR_MESSAGES[ErrorCode.NETWORK_STREAMER_TIMEOUT],
-    );
+    expect(err.userMessage).toBe(ERROR_MESSAGES[ErrorCode.NETWORK_STREAMER_TIMEOUT]);
   });
 
   it('failedToStartDiscovery preserves "already in use" message', () => {
-    const err = GemaCastError.failedToStartDiscovery(
-      'Port already in use on 0.0.0.0:9000',
-    );
+    const err = GemaCastError.failedToStartDiscovery('Port already in use on 0.0.0.0:9000');
     expect(err.userMessage).toBe(
       '网络端口已被占用，无法启动设备发现。请关闭占用端口的程序后重试。',
     );
