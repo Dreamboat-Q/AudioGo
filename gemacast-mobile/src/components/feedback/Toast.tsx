@@ -81,7 +81,7 @@ export function ToastView({ toast, onDismiss }: ToastViewProps) {
             className="btn btn-secondary w-full"
             onClick={() => dialogRef.current?.close()}
           >
-            Close
+            关闭
           </button>
         </dialog>
       )}
