@@ -904,12 +904,26 @@ jobs:
             echo "::error::Refusing to publish $TAG because it is not still a Draft."
             exit 1
           fi
-          # cargo-dist's crate-named archives are internal staging inputs.
-          # Remove every one before publishing; users should see Audio-Go installers.
+          # Keep only the two user-facing installers and their verification/update support.
+          # cargo-dist staging archives, source bundles and internal manifests are not user downloads.
           while IFS= read -r asset; do
             [[ -z "$asset" ]] && continue
-            gh release delete-asset "$TAG" "$asset" --yes
-          done < <(gh release view "$TAG" --json assets --jq '.assets[].name' | grep '^gemacast-pc-' || true)
+            case "$asset" in
+              Audio-Go-Setup.exe|Audio-Go-Setup.exe.sig|Audio-Go-Android.apk|Audio-Go-Android.apk.sig|pubkey.asc|updater.json)
+                ;;
+              *)
+                echo "Removing non-primary release asset: $asset"
+                gh release delete-asset "$TAG" "$asset" --yes
+                ;;
+            esac
+          done < <(gh release view "$TAG" --json assets --jq '.assets[].name')
+          actual_assets="$(gh release view "$TAG" --json assets --jq '.assets[].name' | sort)"
+          expected_assets="$(printf '%s\\n' Audio-Go-Android.apk Audio-Go-Android.apk.sig Audio-Go-Setup.exe Audio-Go-Setup.exe.sig pubkey.asc updater.json | sort)"
+          if [[ "$actual_assets" != "$expected_assets" ]]; then
+            echo "::error::Unexpected final release asset set:"
+            printf '%s\\n' "$actual_assets"
+            exit 1
+          fi
           bash .github/scripts/generate-release-notes.sh
           is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
           if [[ "$is_draft" != "false" ]]; then
