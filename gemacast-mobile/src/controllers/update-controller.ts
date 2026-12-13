@@ -25,7 +25,7 @@ export class UpdateController {
         useUpdateStore.getState().setUpToDate();
       }
     } catch (error) {
-      this.reportError('Update check failed', error);
+      this.reportError('检查更新失败', error);
     }
   }
 
@@ -44,7 +44,7 @@ export class UpdateController {
       const apkPath = await tauriBridge.downloadUpdate({ url: downloadUrl, sha256 });
       useUpdateStore.getState().setReady(version, apkPath);
     } catch (error) {
-      this.reportError('Download failed', error);
+      this.reportError('下载更新失败', error);
     } finally {
       unlisten();
     }
@@ -58,7 +58,7 @@ export class UpdateController {
     try {
       await tauriBridge.installApk({ path: apkPath });
     } catch (error) {
-      this.reportError('Install failed', error);
+      this.reportError('安装更新失败', error);
     }
   }
 

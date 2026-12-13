@@ -36,11 +36,11 @@ describe('ConnectionMetrics', () => {
     );
 
     expect(screen.getAllByText('--').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('n/a')).toBeTruthy();
+    expect(screen.getByText('无数据')).toBeTruthy();
     expect(screen.getByText('5 ms')).toBeTruthy();
     expect(screen.getByText('30–35 ms')).toBeTruthy();
     expect(screen.queryByText(/NaN|Infinity/)).toBeNull();
-    expect(screen.getByRole('img', { name: 'Recent latency readings' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '近期延迟读数' })).toBeTruthy();
   });
 
   it('renders recent latency history separately from the primary reading', () => {
@@ -52,7 +52,7 @@ describe('ConnectionMetrics', () => {
       />,
     );
 
-    expect(screen.getByRole('img', { name: 'Recent latency readings' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '近期延迟读数' })).toBeTruthy();
     expect(screen.getByText('30–35 ms')).toBeTruthy();
     expect(screen.getByText('~30')).toBeTruthy();
   });
@@ -81,7 +81,7 @@ describe('ConnectionMetrics', () => {
 
     // 42 ms phone buffer + 9 ms estimated one-way network + 8 ms output queue.
     expect(screen.getByText('~59')).toBeTruthy();
-    expect(screen.getByText('Path estimate')).toBeTruthy();
+    expect(screen.getByText('路径估算')).toBeTruthy();
     expect(screen.getAllByText('ms')).toHaveLength(1);
     expect(screen.queryByText('Buffer')).toBeNull();
     expect(screen.queryByText('RTT')).toBeNull();
@@ -98,7 +98,7 @@ describe('ConnectionMetrics', () => {
     render(<ConnectionMetrics />);
 
     expect(screen.getByText('≥12')).toBeTruthy();
-    expect(screen.getByText('Known minimum')).toBeTruthy();
+    expect(screen.getByText('已知最低值')).toBeTruthy();
   });
 
   it('expands the detailed component breakdown', () => {
@@ -111,13 +111,13 @@ describe('ConnectionMetrics', () => {
     });
     render(<ConnectionMetrics />);
 
-    fireEvent.click(screen.getByText('Latency breakdown'));
-    expect(screen.getByText('Phone buffer')).toBeTruthy();
-    expect(screen.getByText('Network one-way')).toBeTruthy();
-    expect(screen.getByText('Android output queue')).toBeTruthy();
-    expect(screen.getByText('Network RTT')).toBeTruthy();
-    expect(screen.getByText('Jitter')).toBeTruthy();
-    expect(screen.getByText(/not a calibrated ear-to-ear measurement/)).toBeTruthy();
+    fireEvent.click(screen.getByText('延迟构成'));
+    expect(screen.getByText('手机缓冲')).toBeTruthy();
+    expect(screen.getByText('网络单向延迟')).toBeTruthy();
+    expect(screen.getByText('Android 输出队列')).toBeTruthy();
+    expect(screen.getByText('网络往返时间')).toBeTruthy();
+    expect(screen.getByText('抖动')).toBeTruthy();
+    expect(screen.getByText(/不是经过校准的实际听感延迟/)).toBeTruthy();
   });
 
   it('shows a lower bound from the available phone buffer when the output queue is unavailable', () => {
@@ -130,7 +130,7 @@ describe('ConnectionMetrics', () => {
     render(<ConnectionMetrics />);
 
     expect(screen.getByText('≥12')).toBeTruthy();
-    expect(screen.getByText('Known minimum')).toBeTruthy();
+    expect(screen.getByText('已知最低值')).toBeTruthy();
   });
 
   it('tints the primary estimate by its health band', () => {
@@ -150,14 +150,14 @@ describe('ConnectionMetrics', () => {
   it('renders no help affordance unless the caller supplies one', () => {
     useAppStore.getState().setStatus(Status.Connected);
     render(<ConnectionMetrics />);
-    expect(screen.queryByLabelText('Help')).toBeNull();
+    expect(screen.queryByLabelText('帮助')).toBeNull();
   });
 
   it('asks for help on the metrics key', () => {
     useAppStore.getState().setStatus(Status.Connected);
     render(
-      <ConnectionMetrics renderHelpButton={(key) => <button aria-label="Help">{key}</button>} />,
+      <ConnectionMetrics renderHelpButton={(key) => <button aria-label="帮助">{key}</button>} />,
     );
-    expect(screen.getByLabelText('Help').textContent).toBe('connection-metrics');
+    expect(screen.getByLabelText('帮助').textContent).toBe('connection-metrics');
   });
 });

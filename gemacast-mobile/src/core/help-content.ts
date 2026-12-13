@@ -1,44 +1,42 @@
 export const HELP_CONTENT: Record<string, { title: string; body: string }> = {
   'buffer-preset': {
-    title: 'Buffer Preset',
-    body: 'The app holds a little audio back before playing it, so anything arriving late still makes it in time. A bigger buffer means fewer drop-outs but more delay.\n\n• Auto — picks the size for you. Recommended.\n• Wired — the smallest. For USB or ADB only.\n• Fast to Resilient — fixed sizes, small to large. Pick a bigger one if the audio breaks up.\n• Custom — your own size, saved by name.\n• No Buffer — plays instantly. Only works on a perfect connection.\n\nEach preset shows its size next to the name.',
+    title: '缓冲预设',
+    body: '应用会在播放前暂存少量音频，让稍晚到达的数据仍能按时播放。缓冲越大，断音越少，但延迟越高。\n\n• 自动 — 自动选择缓冲大小，推荐使用。\n• 有线 — 缓冲最小，仅适用于接近完美的连接。\n• 快速至强韧 — 固定缓冲大小，从小到大排列。若声音断续，请选择更大的缓冲。\n• 自定义 — 自行设置并按名称保存。\n• 无缓冲 — 立即播放，仅适用于极其稳定的连接。\n\n每个预设名称旁都会显示对应的缓冲大小。',
   },
-
   'static-depth': {
-    title: 'Buffer Depth',
-    body: 'The exact buffer size to use. Automatic sizing is turned off.\n\nA bigger number means fewer drop-outs but more delay.\n\nAnything from 0 to 5000 milliseconds.',
+    title: '缓冲深度',
+    body: '指定使用的缓冲大小，并关闭自动调整。\n\n数值越大，断音越少，但延迟越高。\n\n可设置范围为 0 至 5000 毫秒。',
   },
-
   'exclusive-mode': {
-    title: 'Exclusive Mode',
-    body: "Sends audio straight to your phone's audio hardware instead of through Android, which saves a little delay.\n\nOther apps may lose their sound while Gemacast is playing. Some phones do not allow this at all — the toggle is greyed out if yours does not.\n\nLeave it off unless you want the lowest delay possible.",
+    title: '独占模式',
+    body: '让音频直接输出到手机音频硬件，绕过 Android 的部分音频处理流程，以降低少量延迟。\n\n播放时，其他应用可能无法发声。部分手机不支持此模式；不支持时开关会被禁用。\n\n除非你确实需要尽可能低的延迟，否则建议关闭。',
   },
   'keep-screen-on': {
-    title: 'Keep Screen On',
-    body: 'Keeps the screen awake while the app is open.\n\nAudio keeps playing with the screen off, but some phones slow the app down (throttle the wifi chip & performance) once it is off, which can cause stuttering and buffer bloat. Turn this on if that happens. Otherwise leave it off and save battery.',
+    title: '保持屏幕常亮',
+    body: '应用打开时保持屏幕常亮。\n\n息屏后音频仍会继续播放，但部分手机会降低 Wi-Fi 芯片和应用性能，可能造成卡顿或缓冲增加。如果息屏后出现这些问题，可以开启此选项；否则建议关闭以节省电量。',
   },
   'auto-reconnect': {
-    title: 'Auto Reconnect',
-    body: 'When you open the app again, it connects to the last PC you used, on the same connection mode. If you are on a different mode, it switches for you.\n\nIf the connection drops while you are in the app, it reconnects by itself.\n\nIt will not reconnect if:\n• You disconnected it yourself\n• The PC disconnected you from its system tray\n• That connection mode is not available — cable unplugged, or Wi-Fi off',
+    title: '自动重连',
+    body: '重新打开应用时，会按上次使用的连接方式连接到最近使用的电脑。如果当前网络环境不同，应用会自动切换可用连接方式。\n\n应用运行期间连接中断时，也会自动尝试重连。\n\n以下情况不会自动重连：\n• 你主动断开了连接\n• 你从电脑系统托盘主动断开\n• 上次使用的连接方式当前不可用，例如网络已断开。',
   },
   'connection-mode': {
-    title: 'Connection Mode',
-    body: 'How the phone reaches the PC, listed from lowest delay to highest.\n\n• USB — cable, with USB tethering turned on in Android settings. Lowest delay and the steadiest.\n• ADB — cable, using Android developer mode. About as good as USB. Use it if your phone cannot tether.\n• Wi-Fi — no cable, but more delay. 5 GHz is usually fine; 2.4 GHz stutters the most.\n\nThe app works out which one you are on and sets the buffer to match. The badge on the main screen shows what it found.',
+    title: '连接方式',
+    body: '手机连接电脑的方式。当前 Audio-Go 首发版本使用 Wi-Fi / 局域网无线连接，不使用 USB 或 ADB 作为日常传输方式。\n\n5 GHz Wi-Fi 通常延迟更低；2.4 GHz 网络更容易受到干扰。应用会识别当前网络，并据此调整缓冲策略。主界面的连接标记会显示识别结果。',
   },
   'audio-bitrate': {
-    title: 'Audio Bitrate Quality',
-    body: 'How much the audio is compressed before being sent.\n\nHigher is not always better. 128 Kbps is recommended and is hard to tell apart from the original. Go lower if the audio keeps breaking up. Uncompressed sends the audio with no compression at all and needs a fast, steady connection.',
+    title: '音频码率与音质',
+    body: '控制音频发送前的压缩程度。码率越高通常音质越好，但会占用更多网络带宽。\n\n128 Kbps 是推荐起点。如果网络不稳定、声音断续，可以适当降低码率。未压缩 PCM 不进行有损压缩，但需要更高且更稳定的网络带宽。',
   },
   'audio-gain': {
-    title: 'Audio Gain',
-    body: "Volume for the stream, on top of your phone's volume buttons.\n\n• 0 dB — no change. Leave it here unless the volume is wrong.\n• Above 0 — louder, for quiet PC audio. Too much makes it distort.\n• Below 0 — quieter, for loud PC audio.\n\nYour setting is remembered for next time.",
+    title: '音频增益',
+    body: '在手机音量按键控制的基础上，额外调整音频流的音量。\n\n• 0 dB — 不作调整，通常保持此值即可。\n• 大于 0 — 提高音量，适用于电脑音量较低的情况；过高可能产生失真。\n• 小于 0 — 降低音量，适用于电脑音量较大的情况。\n\n此设置会自动保存。',
   },
   'match-pc-volume': {
-    title: 'Match Volume With PC',
-    body: "Follows your PC's own volume slider, so turning the PC down turns the phone down too.\n\nIt stacks on top of Audio Gain and your phone's volume buttons, so a PC at half volume plays at half of whatever you already set. Muting the PC silences the stream.\n\nThe PC tells the phone whenever its volume moves. The toggle is greyed out if the PC cannot report it.",
+    title: '与电脑音量同步',
+    body: '跟随电脑系统音量。降低电脑音量时，手机播放音量也会相应降低。\n\n它会与音频增益和手机自身音量叠加计算。电脑静音时，手机端也会静音。电脑会在音量变化时通知手机；如果电脑不支持音量同步，此开关会被禁用。',
   },
   'connection-metrics': {
-    title: 'Connection Metrics',
-    body: 'The main value is a path estimate, not a calibrated measurement at your ear. It combines phone buffer residence, half the measured network round-trip time (assuming a roughly symmetric path), and the granted Android output queue. A ≥ value is only the sum of known components when network one-way delay is unavailable.\n\nOpen Latency breakdown for the phone buffer, estimated one-way network delay, Android output queue, RTT, and jitter. This estimate excludes PC capture/encoding and final DAC or Bluetooth codec latency.\n\nJitter describes how unevenly audio arrives; sustained high jitter can force the phone buffer to grow and cause stuttering. If jitter or buffer stays high, move closer to the router, switch to 5 GHz, or use a wired link.',
+    title: '连接指标',
+    body: '主数值是路径延迟估算，不是经过校准的实际听感延迟。它由手机缓冲驻留时间、实测网络往返时间的一半（假设上下行路径大致对称）以及 Android 输出队列组成。显示 ≥ 时，代表网络单向延迟不可用，仅显示已知部分之和。\n\n展开“延迟构成”可查看手机缓冲、估算网络单向延迟、Android 输出队列、网络往返时间和抖动。此估算不包含电脑端采集/编码延迟，也不包含最终 DAC 或蓝牙编解码延迟。\n\n抖动表示音频数据到达时间的不均匀程度。持续高抖动可能迫使手机增加缓冲并造成卡顿。若抖动或缓冲长期偏高，可尝试靠近路由器或切换到 5 GHz Wi-Fi。',
   },
 };

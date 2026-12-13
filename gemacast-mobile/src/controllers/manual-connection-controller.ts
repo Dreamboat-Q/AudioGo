@@ -30,7 +30,7 @@ export class ManualConnectionController {
 
   async connect(address: string): Promise<boolean> {
     if (!this.isValidAddress(address)) {
-      useToastStore.getState().show('warning', 'Invalid IP address');
+      useToastStore.getState().show('warning', 'IP 地址无效');
       return false;
     }
 
@@ -65,12 +65,12 @@ export class ManualConnectionController {
       if (previousStreamer) {
         const restored = await connectionController.connect(previousStreamer);
         if (!restored.ok) {
-          useToastStore.getState().show('warning', 'Could not restore the previous stream');
+          useToastStore.getState().show('warning', '无法恢复上一次的音频传输');
         }
       }
       return false;
     } catch {
-      useToastStore.getState().show('warning', 'This IP is unreachable');
+      useToastStore.getState().show('warning', '无法连接到此 IP 地址');
       useAppStore.getState().patch({ isLoading: false });
       return false;
     }

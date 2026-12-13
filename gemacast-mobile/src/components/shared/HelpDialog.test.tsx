@@ -18,15 +18,15 @@ describe('HelpDialog Component', () => {
   it('renders content when activeKey is valid', () => {
     const dialogRef = { current: null };
     render(<HelpDialog activeKey="connection-metrics" onClose={mock()} dialogRef={dialogRef} />);
-    expect(screen.getByText('Connection Metrics')).toBeTruthy();
-    expect(screen.getByText(/The main value is a path estimate/)).toBeTruthy();
+    expect(screen.getByText('连接指标')).toBeTruthy();
+    expect(screen.getByText(/主数值是路径延迟估算/)).toBeTruthy();
   });
 
   it('calls onClose when close button is clicked', () => {
     const onClose = mock();
     const dialogRef = { current: null };
     render(<HelpDialog activeKey="connection-metrics" onClose={onClose} dialogRef={dialogRef} />);
-    fireEvent.click(screen.getByLabelText('Close help'));
+    fireEvent.click(screen.getByLabelText('关闭帮助'));
     expect(onClose).toHaveBeenCalled();
   });
 });
@@ -41,7 +41,7 @@ describe('useHelpDialog Hook', () => {
     const { result } = renderHook(() => useHelpDialog());
 
     render(<>{result.current.renderHelpButton('connection-metrics')}</>);
-    const btn = screen.getByLabelText('Help');
+    const btn = screen.getByLabelText('帮助');
 
     // Assign a mock dialog element to the ref to test showModal
     const mockDialog = document.createElement('dialog');

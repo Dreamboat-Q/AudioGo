@@ -10,7 +10,7 @@ SIGNING_KEY_FINGERPRINT="${SIGNING_KEY_FINGERPRINT:?SIGNING_KEY_FINGERPRINT is r
 
 cd assets
 SIGNED=0
-for file in *.msi *.zip *.apk; do
+for file in *.exe *.apk; do
   if [ -f "$file" ]; then
     signature="${file}.sig"
     printf '%s\n' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \

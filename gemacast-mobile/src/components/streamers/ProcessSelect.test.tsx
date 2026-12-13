@@ -27,7 +27,7 @@ describe('ProcessSelect', () => {
 
   it('renders current source label', () => {
     render(<ProcessSelect {...defaultProps} />);
-    expect(screen.getByText('Desktop Audio')).toBeTruthy();
+    expect(screen.getByText('电脑全部音频')).toBeTruthy();
   });
 
   it('renders process label when current source is process', () => {
@@ -50,7 +50,7 @@ describe('ProcessSelect', () => {
     fireEvent.click(trigger);
 
     // Dropdown should be open
-    expect(screen.getByPlaceholderText('Search process...')).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索进程…')).toBeTruthy();
     expect(screen.getByText('Spotify.exe')).toBeTruthy();
   });
 
@@ -58,7 +58,7 @@ describe('ProcessSelect', () => {
     render(<ProcessSelect {...defaultProps} />);
     fireEvent.click(screen.getByRole('button'));
 
-    const input = screen.getByPlaceholderText('Search process...');
+    const input = screen.getByPlaceholderText('搜索进程…');
     fireEvent.change(input, { target: { value: 'note' } });
 
     expect(screen.getByText('Notepad.exe')).toBeTruthy();
@@ -84,7 +84,7 @@ describe('ProcessSelect', () => {
     render(<ProcessSelect {...defaultProps} />);
     fireEvent.click(screen.getByRole('button'));
 
-    const refreshBtn = screen.getByLabelText('Refresh process list');
+    const refreshBtn = screen.getByLabelText('刷新进程列表');
     fireEvent.click(refreshBtn);
 
     expect(mockFetchProcessList).toHaveBeenCalledTimes(1);

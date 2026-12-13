@@ -15,11 +15,11 @@ function getLinkMeta(link: NetworkLink): LinkMeta {
     case 'wifi2_4Ghz':
       return { icon: Wifi, label: '2.4 GHz', color: 'text-accent-yellow' };
     case 'ethernet':
-      return { icon: Globe, label: 'Ethernet', color: 'text-accent-aqua' };
+      return { icon: Globe, label: '以太网', color: 'text-accent-aqua' };
     case 'wifiUnknown':
-      return { icon: Wifi, label: 'WiFi', color: 'text-muted-foreground' };
+      return { icon: Wifi, label: 'Wi-Fi', color: 'text-muted-foreground' };
     default:
-      return { icon: HelpCircle, label: 'Unknown', color: 'text-muted-foreground/60' };
+      return { icon: HelpCircle, label: '未知', color: 'text-muted-foreground/60' };
   }
 }
 
@@ -39,8 +39,8 @@ export function NetworkLinkBadgeView({
   const EffectiveIcon = effective.icon;
   const title =
     linkPair.phone === linkPair.pc
-      ? `Link: ${effective.label}`
-      : `Phone ${phone.label}, PC ${pc.label} — buffer tuned for ${effective.label}`;
+      ? `连接方式：${effective.label}`
+      : `手机：${phone.label}，电脑：${pc.label} — 缓冲按 ${effective.label} 调整`;
 
   return (
     <div
