@@ -182,7 +182,7 @@ class GemaCastService : Service() {
         // to encourage the lockscreen to treat it as a live radio broadcast
         session.setMetadata(
             MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Streaming audio from PC…")
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "来自电脑的实时音频")
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Audio-Go 实时音频")
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L)
                 .build()
