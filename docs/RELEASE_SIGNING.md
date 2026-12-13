@@ -57,11 +57,11 @@ Do not rotate the Android keystore after public distribution unless an Android s
 
 ## Validation
 
-The generated Android keystore was locally checked with keytool -list and a temporary PKCS#12 key-import test. The generated OpenPGP private key was imported into an isolated GPG home, used to create a detached signature, and successfully verified. The user confirmed that all six values were saved under GitHub Environment Production on 2026-12-10. GitHub does not reveal saved secret values, so the hosted preflight remains the authoritative verification.
+The generated Android keystore was locally checked with keytool -list and a temporary PKCS#12 key-import test. The generated OpenPGP private key was imported into an isolated GPG home, used to create a detached signature, and successfully verified. The GitHub Production preflight on the v1.0.0 release source confirmed all six configured values were usable; GitHub does not reveal saved secret values. Hosted preflight evidence is the authoritative verification.
 
-## First production release activation
+## First production release — completed
 
-- The next Production tag-workflow execution validates all six secrets before creating the v1.0.0 tag: Android keystore data, alias, store password, key password, GPG private-key import, pinned fingerprint, passphrase unlock, and a detached-signature self-test.
-- If any value is missing or invalid, the workflow stops before creating a tag or starting the Release workflow. Secret values are never printed.
-- A one-time marker at .github/release/first-production-release.ready triggers the tag workflow when PR #9 is merged into main. The workflow does not watch its own file, so future maintenance does not accidentally trigger another first-release attempt.
-- After preflight passes, the workflow creates the annotated v1.0.0 tag and dispatches the signed Windows/Android Release pipeline. Public announcement remains gated on installer tests, GPG signatures, updater metadata, and final announce.
+- Production signing preflight passed on source SHA `4b6531fde33e76338eb3de66212a35e9bcf21728` (resume run `48987345534`; formal Release run `48987366888`). Android keystore and project-pinned GPG credentials were accepted without exposing secret values.
+- The annotated `v1.0.0` tag peels to that exact source SHA. Release run `48987366888` built and Android-keystore-signed the Universal and ARM64 APKs, built the Windows x64 MSI/ZIP, passed Windows MSI install/launch/uninstall and Android API 31 emulator install/launch/uninstall, generated detached GPG signatures and `pubkey.asc`, generated `updater.json`, and published only after all gates succeeded.
+- Published GPG fingerprint: `2F524D87BE62002ECC64F3B191328E45634037AA`. The release is public at https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.0.0.
+- **Follow-up hardening:** release asset signing must explicitly select this pinned fingerprint and verify each generated detached signature before upload. The current published run created the signatures successfully, but the signing job did not independently run `gpg --verify` on every output; do not describe that missing verification step as a failed signature.

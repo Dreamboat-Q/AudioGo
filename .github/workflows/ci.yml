@@ -166,6 +166,8 @@ jobs:
         run: bash .github/scripts/test-release-signing-preflight.sh
       - name: Test Android release APK tool resolution
         run: bash .github/scripts/test-android-apksigner-resolution.sh
+      - name: Test pinned GPG release-asset signing and verification
+        run: bash .github/scripts/test-sign-release-assets.sh
 
   release-resume-safety:
     name: Release Resume Safety

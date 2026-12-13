@@ -878,3 +878,22 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Release plan, Production signing preflight, Windows cargo-dist build, host-to-private-Draft, MSI build and MSI install/launch/uninstall passed. Android Universal + ARM64 APKs built and were Android-keystore signed/uploaded.
 - Android APK verifier failed before emulator launch because `find /usr` selected the non-executable bash-completion stub `/usr/share/bash-completion/completions/apksigner`; execution returned exit 126. Package ID/version/versionCode passed first. No GPG asset signing, pubkey, updater or publication occurred; Draft remains private and tag stays on the failed unpublished source.
 - PR #17 fixes resolver discovery, adds a regression test, and provides a guarded re-run route from main. The resume workflow accepts only the original source or this exact known failed unpublished source, still uses compare-and-swap tag update, and still preflights Production secrets before touching the tag.
+
+
+## 2026-12-12 — v1.0.0 public release and independent route/security audit
+
+- Recovered the previous formal progress baseline: PR #17 had already merged as `4b6531fde33e76338eb3de66212a35e9bcf21728`; the formal Release workflow had only just started. Therefore the delta to the release checkpoint is publication/verification, not new source features or commits on main.
+- Rechecked main tree, active ruleset, all recent PRs, branches, exact-head workflow runs, release jobs and assets. Main tree is `fcaecf06a5886b48c94ca70a2ee5594434250439`; main ruleset `28804009` remains active.
+- Main CI `48987345531` passed 10 jobs; release resume `48987345534` passed; formal Release `48987366888` passed with matching `head_sha`. v1.0.0 published from exact main SHA with signed Windows/Android assets, GPG detached signatures, public key, checksums and updater metadata.
+- Inspected actual Windows MSI, Android APK and GPG signing logs rather than relying only on run summaries. Windows custom install/launch/uninstall/firewall cleanup passed. Android metadata, v2/v3 signature and no-microphone-permission checks passed; API31 emulator install/launch/uninstall passed. GPG signing reported four assets signed; independent verification was not present in the script.
+- Route audit of PR #4: 220 commits ahead / 12 behind current main, 57 changed files, draft and not mergeable. It includes microphone permissions/code, USB/ADB TCP transport and a pilot-tone keepalive regression. CPU sampler and UDP sender blobs are already identical to main, so wholesale merge or duplicate port is wrong.
+- Independent code audit identified GPG signer selection/verification gap; follow-up changes pin the project fingerprint as local user and verify every detached signature before upload. Add a disposable-key CI test with an unrelated second key and tamper/wrong-fingerprint negative cases.
+- Updated release, acceptance, tracker and blocker memory. Physical acceptance remains 0/15; no local repository/worktree was mounted.
+
+
+## 2026-12-13 — PR #18 signing hardening exact-source verification
+
+- Reviewed the v1.0.0 release job and found a signing assurance gap: the script used GPG's implicit default key and did not verify each detached signature before upload. This is not evidence that published v1.0.0 signatures are invalid.
+- PR #18 pins `--local-user` to the project fingerprint, verifies each signature immediately and requires the GPG `VALIDSIG` signer or primary fingerprint to match. Added disposable-key tests with a forced unrelated GPG default, asset tampering and an unavailable fingerprint.
+- Code SHA `f5d8365acc507c98c6f9d932629700bd528ffc71` passed CI Validation 9/9 and Test Builds 4/4. Windows MSI install/launch/uninstall/firewall checks and Android API31/API36 emulator install/launch/uninstall passed. Artifact IDs and digests are in TEST_RESULTS.md.
+- PR #18 remains open pending final exact-live-HEAD checks and protected merge. Physical acceptance remains 0/15.

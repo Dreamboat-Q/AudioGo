@@ -1,3 +1,14 @@
+## 2026-12-12 — v1.0.0 published; source and physical acceptance separated
+
+- Current protected main: `4b6531fde33e76338eb3de66212a35e9bcf21728`; tree `fcaecf06a5886b48c94ca70a2ee5594434250439`.
+- Delta from the prior formal progress report (which already had PR #17 merged and the final Release run started): **no additional main-source commits and no new user-facing product feature**. The release run completed successfully and converted the private Draft into public v1.0.0. This is a release/verification milestone, not new feature implementation.
+- PR #17 exact source head `206d651cb6ef538520df947671dbf24950124b8b`: CI Validation `48985223750` PASS 9/9; Test Builds `48985223754` PASS 4/4. Windows MSI test and Android API31/API36 emulator lifecycle checks passed.
+- Post-merge main CI `48987345531`: PASS 10 jobs. Release resume `48987345534`: PASS. Formal Release `48987366888`: PASS; all release jobs succeeded except rollback, intentionally skipped after success.
+- Published release ID `476258595`, tag `v1.0.0`, exact source `4b6531fde33e76338eb3de66212a35e9bcf21728`. Windows MSI/ZIP, Android Universal/ARM64 APKs, APK/asset signatures, pubkey, checksums, source archive, dist manifest and updater metadata are uploaded.
+- Source capability checklist remains 15/15; physical Windows + Android acceptance remains 0/15. Do not calculate a weighted overall percentage.
+- PR #4 remains Draft and must not merge wholesale: 220 ahead / 12 behind current main, 57 files changed, contains microphone and USB/ADB paths and restores a pilot tone; CPU sampler and UDP sender are already identical to main.
+- Independent release-script review found the GPG signer was not explicitly pinned and generated signatures were not immediately verified. PR #18 implements pinned signer selection, immediate VALIDSIG verification and disposable-key/tamper/wrong-fingerprint regression tests. Code SHA `f5d8365acc507c98c6f9d932629700bd528ffc71` passed CI 9/9 and Test Builds 4/4; query final live PR HEAD before merge. Do not re-sign or mutate already published v1.0.0 assets.
+
 ## 2026-12-11 — current merged-source checkpoint
 
 - Protected main: `9143cf26a727b3eb529a869827371f5a1e8b14e3`. PR #13 reconnect fix and PR #14 default PC-volume matching are merged by Squash.

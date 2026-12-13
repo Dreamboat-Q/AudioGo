@@ -1,6 +1,6 @@
 # Audio-Go — Compact Working Set
 
-Updated: 2026-12-11
+Updated: 2026-12-12
 Repo: `Dreamboat-Q/AudioGo`
 
 This is the durable capability and constraint map. Live SHA, PR state, run IDs and release state belong in `LATEST_HANDOFF.md` / GitHub, not duplicated here.
@@ -60,3 +60,9 @@ First-release scope is #1–#7, #18–#20 and #22–#26 (15 groups). The microph
 - `DECISIONS.md`: lasting decisions and rationale.
 
 After every meaningful code change, experiment, decision, test milestone or merge, update the relevant record immediately. Before handoff, inspect actual diffs/commits and audit: omitted work/failures, duplicate or superseded routes, branch dependencies, exact-SHA test evidence, weakened/skipped tests, scope drift, permissions/signing/licensing, user constraints, stale/contradictory memory and unproven physical acceptance. Compact wording incrementally; preserve unique root-cause/security/acceptance evidence. Never let a resolved issue remain in the active blocker queue.
+
+
+## Release signing hardening
+- Production v1.0.0 release was published after successful Android APK signing/verification, Windows MSI install/launch/uninstall, API31 emulator install/launch/uninstall, GPG signature generation, public-key export and updater generation.
+- For future releases, the GPG asset-signing script must explicitly select the pinned `SIGNING_KEY_FINGERPRINT` with `--local-user`, then verify each detached signature and require GPG `VALIDSIG` to identify that pinned primary/signing key before upload. Do not assume importing the pinned key makes it GPG's implicit default when other secret keys are present.
+- v1.0.0 is immutable published history; do not retag, overwrite or re-sign its assets as part of future workflow hardening.
