@@ -124,7 +124,7 @@ export class AppEventsController {
 
     unlisteners.push(
       this.listenEvent<string>('ws-error', (event) => {
-        useToastStore.getState().show('warning', event.payload);
+        useToastStore.getState().show('warning', GemaCastError.from(event.payload).userMessage, event.payload);
       }),
     );
 
