@@ -25,7 +25,7 @@ describe('Toast', () => {
     useToastStore.setState({ dismiss: dismissSpy, toasts: [toast] });
 
     render(<Toast toast={toast} />);
-    const closeBtn = screen.getByLabelText('Close toast');
+    const closeBtn = screen.getByLabelText('关闭提示');
     fireEvent.click(closeBtn);
 
     expect(dismissSpy).toHaveBeenCalledWith('1');
