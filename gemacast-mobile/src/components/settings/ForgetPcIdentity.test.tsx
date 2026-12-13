@@ -28,9 +28,9 @@ describe('ForgetPcIdentity', () => {
       ]);
     render(<ForgetPcIdentity />);
 
-    expect(await screen.findByLabelText('Forget Laptop')).toBeTruthy();
-    expect(screen.getByLabelText('Forget missing-name')).toBeTruthy();
-    expect(screen.queryByLabelText('Forget Desktop PC')).toBeNull();
+    expect(await screen.findByLabelText('删除配对：Laptop')).toBeTruthy();
+    expect(screen.getByLabelText('删除配对：missing-name')).toBeTruthy();
+    expect(screen.queryByLabelText('删除配对：Desktop PC')).toBeNull();
   });
 
   it('wraps long PC names inside a vertically bounded list', async () => {
@@ -47,7 +47,7 @@ describe('ForgetPcIdentity', () => {
     expect(name.className).toContain('wrap-anywhere');
     expect(name.className).not.toContain('truncate');
 
-    const list = screen.getByRole('list', { name: 'Paired PCs' });
+    const list = screen.getByRole('list', { name: '已配对的电脑' });
     expect(list.className).toContain('max-h-40');
     expect(list.className).toContain('overflow-y-auto');
   });
@@ -63,7 +63,7 @@ describe('ForgetPcIdentity', () => {
     pairedPcIds = ['pc-2'];
     useAppStore.getState().setConnectedStreamer(streamer);
 
-    expect(await screen.findByLabelText('Forget Laptop')).toBeTruthy();
+    expect(await screen.findByLabelText('删除配对：Laptop')).toBeTruthy();
   });
 
   it('removes only the selected PC after native removal succeeds', async () => {
@@ -76,15 +76,15 @@ describe('ForgetPcIdentity', () => {
       ]);
     render(<ForgetPcIdentity />);
 
-    await screen.findByLabelText('Forget Laptop');
-    fireEvent.click(screen.getByLabelText('Forget Laptop'));
+    await screen.findByLabelText('删除配对：Laptop');
+    fireEvent.click(screen.getByLabelText('删除配对：Laptop'));
     fireEvent.click(screen.getByRole('button', { name: '删除配对', hidden: true }));
 
     await waitFor(() =>
       expect(invokeCalls).toContainEqual({ cmd: 'forget_pc_identity', args: { pcId: 'pc-2' } }),
     );
-    await waitFor(() => expect(screen.queryByLabelText('Forget Laptop')).toBeNull());
-    expect(screen.getByLabelText('Forget Desktop PC')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByLabelText('删除配对：Laptop')).toBeNull());
+    expect(screen.getByLabelText('删除配对：Desktop PC')).toBeTruthy();
     expect(invokeCalls).toContainEqual({ cmd: 'forget_pc_identity', args: { pcId: 'pc-2' } });
     expect(invokeCalls.some((call) => call.cmd === 'disconnect_from_streamer')).toBe(false);
   });
@@ -100,9 +100,9 @@ describe('ForgetPcIdentity', () => {
     });
     render(<ForgetPcIdentity />);
 
-    await screen.findByLabelText('Forget Laptop');
-    fireEvent.click(screen.getByLabelText('Forget Laptop'));
-    expect(screen.getByText('Disconnect from and forget Laptop?')).toBeTruthy();
+    await screen.findByLabelText('删除配对：Laptop');
+    fireEvent.click(screen.getByLabelText('删除配对：Laptop'));
+    expect(screen.getByText('断开与 Laptop 的连接并删除配对信息？')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '删除配对', hidden: true }));
 
     await waitFor(() =>
@@ -117,7 +117,7 @@ describe('ForgetPcIdentity', () => {
     expect(useAppStore.getState().connectedStreamer).toBeNull();
     expect(useAppStore.getState().lastConnectedStreamer).toBeNull();
     expect(useAppStore.getState().status).toBe(Status.Listening);
-    await waitFor(() => expect(screen.queryByLabelText('Forget Laptop')).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText('删除配对：Laptop')).toBeNull());
   });
 
   it('keeps the PC when native removal fails', async () => {
@@ -132,8 +132,8 @@ describe('ForgetPcIdentity', () => {
       .setDiscoveredStreamers([makeDiscoveredStreamer({ deviceId: 'pc-2', deviceName: 'Laptop' })]);
     render(<ForgetPcIdentity />);
 
-    await screen.findByLabelText('Forget Laptop');
-    fireEvent.click(screen.getByLabelText('Forget Laptop'));
+    await screen.findByLabelText('删除配对：Laptop');
+    fireEvent.click(screen.getByLabelText('删除配对：Laptop'));
     fireEvent.click(screen.getByRole('button', { name: '删除配对', hidden: true }));
 
     await waitFor(() =>
@@ -142,7 +142,7 @@ describe('ForgetPcIdentity', () => {
         args: { pcId: 'pc-2' },
       }),
     );
-    expect(screen.getByLabelText('Forget Laptop')).toBeTruthy();
+    expect(screen.getByLabelText('删除配对：Laptop')).toBeTruthy();
   });
 
   describe('name resolution when the PC is not live', () => {
