@@ -81,7 +81,7 @@ export function ProcessSelect({
   return (
     <div className="relative flex w-full items-center gap-2 pt-2">
       <span className="shrink-0 whitespace-nowrap text-[0.7rem] font-medium text-muted-foreground">
-        Source:
+        音频来源：
       </span>
       <button
         type="button"
