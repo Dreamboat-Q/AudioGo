@@ -8,6 +8,13 @@ $exe = Join-Path $installDir "Audio-Go.exe"
 if (-not (Test-Path $exe)) { throw "Audio-Go.exe missing after installation" }
 $uninstaller = Join-Path $installDir "Uninstall.exe"
 if (-not (Test-Path $uninstaller)) { throw "Uninstaller missing" }
+$app = Start-Process -FilePath $exe -PassThru
+Start-Sleep -Seconds 5
+$app.Refresh()
+if ($app.HasExited) { throw "Audio-Go exited during the Windows startup smoke test (exit code $($app.ExitCode))" }
+Write-Host "PASS: Audio-Go stayed running for the 5-second startup smoke test"
+Stop-Process -Id $app.Id -Force
+Start-Sleep -Seconds 2
 $rules = @(Get-NetFirewallRule -DisplayName "Audio-Go (TCP)","Audio-Go (UDP)" -ErrorAction SilentlyContinue)
 if ($rules.Count -lt 2) { throw "Expected TCP and UDP firewall rules were not installed" }
 $proc = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
