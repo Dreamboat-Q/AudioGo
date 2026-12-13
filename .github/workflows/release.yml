@@ -193,6 +193,21 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
+      - uses: oven-sh/setup-bun@v2
+        if: ${{ matrix.runner == 'windows-latest' }}
+        with:
+          bun-version: 1.3.14
+      - name: Install icon-generation dependencies
+        if: ${{ matrix.runner == 'windows-latest' }}
+        working-directory: ./gemacast-mobile
+        run: bun install --frozen-lockfile
+      - name: Regenerate and validate square launcher icons
+        if: ${{ matrix.runner == 'windows-latest' }}
+        working-directory: ./gemacast-mobile
+        run: |
+          bun run icons:generate
+          cd ..
+          python .github/scripts/verify-png-assets.py
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       - name: Fetch local artifacts/
