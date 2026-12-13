@@ -19,17 +19,17 @@ beforeEach(() => {
 describe('SettingsDrawer', () => {
   it('renders settings button', () => {
     render(<SettingsDrawer />);
-    expect(screen.getByLabelText('Open settings')).toBeTruthy();
+    expect(screen.getByLabelText('打开设置')).toBeTruthy();
   });
 
   it('renders Buffer Preset label', () => {
     render(<SettingsDrawer />);
-    expect(screen.getAllByText('Buffer Preset').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('缓冲预设').length).toBeGreaterThanOrEqual(1);
   });
 
   it('renders Audio Bitrate label', () => {
     render(<SettingsDrawer />);
-    expect(screen.getAllByText('Audio Bitrate Quality').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('音频码率与音质').length).toBeGreaterThanOrEqual(1);
   });
 
   it('does not expose a phone-to-PC transport mode selector', () => {
@@ -39,12 +39,12 @@ describe('SettingsDrawer', () => {
 
   it('renders Match Volume With PC label', () => {
     render(<SettingsDrawer />);
-    expect(screen.getAllByText('Match Volume With PC').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('与电脑音量同步').length).toBeGreaterThanOrEqual(1);
   });
 
   it('explains an unreported volume level while the PC cannot sync it', () => {
     render(<SettingsDrawer />);
-    expect(screen.getAllByText('Not reported by this PC').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('电脑未提供此功能').length).toBeGreaterThanOrEqual(1);
   });
 
   it('drops the hint once the PC reports volume sync support', () => {
@@ -53,7 +53,7 @@ describe('SettingsDrawer', () => {
       supportsVolumeSync: true,
     });
     render(<SettingsDrawer />);
-    expect(screen.queryByText('Not reported by this PC')).toBeNull();
+    expect(screen.queryByText('电脑未提供此功能')).toBeNull();
   });
 
   it('anchors to every viewport edge and keeps all settings in one bounded scroller', () => {
@@ -75,7 +75,7 @@ describe('SettingsDrawer', () => {
 
     it('slides in and becomes interactive when opened', () => {
       render(<SettingsDrawer />);
-      fireEvent.click(screen.getByLabelText('Open settings'));
+      fireEvent.click(screen.getByLabelText('打开设置'));
       expect(panel().className).toContain('translate-x-0');
       expect(panel().className).not.toContain('-translate-x-full');
       expect(panel().hasAttribute('inert')).toBe(false);
@@ -83,7 +83,7 @@ describe('SettingsDrawer', () => {
 
     it('closes when a back navigation leaves the settings hash', () => {
       render(<SettingsDrawer />);
-      fireEvent.click(screen.getByLabelText('Open settings'));
+      fireEvent.click(screen.getByLabelText('打开设置'));
       expect(panel().hasAttribute('inert')).toBe(false);
 
       act(() => {
