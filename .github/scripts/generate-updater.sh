@@ -13,12 +13,12 @@ BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 # Download all release artifacts to compute SHA-256 checksums.
 mkdir -p dl
 declare -A FILES=(
-  ["windows-x86_64"]="gemacast-pc-x86_64-pc-windows-msvc.msi"
+  ["windows-x86_64"]="Audio-Go-Setup.exe"
   ["android"]="gemacast-mobile-universal.apk"
 )
 
 declare -A SIGS=(
-  ["windows-x86_64"]="gemacast-pc-x86_64-pc-windows-msvc.msi.sig"
+  ["windows-x86_64"]="Audio-Go-Setup.exe.sig"
   ["android"]="gemacast-mobile-universal.apk.sig"
 )
 
