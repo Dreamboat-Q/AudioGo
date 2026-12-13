@@ -121,7 +121,7 @@ pub fn run() {
     let mut tray_manager = match TrayManager::new() {
         Ok(t) => t,
         Err(e) => {
-            display_error_dialog(format!("Failed to initialize tray icon: {e}"));
+            display_error_dialog(format!("托盘图标初始化失败：{e}"));
             std::process::exit(1);
         }
     };
@@ -294,10 +294,10 @@ fn handle_menu_event(
     {
         if let Some(installer_path) = pending_installer.as_ref() {
             let confirmed = rfd::MessageDialog::new()
-                .set_title("Gemacast Update")
+                .set_title("Audio-Go 更新")
                 .set_description(
-                    "A new version of Gemacast has been downloaded.\n\n\
-                     Click OK to install the update now.",
+                    "Audio-Go 新版本已下载完成。\n\n\
+                     点击“确定”立即安装更新。",
                 )
                 .set_level(rfd::MessageLevel::Info)
                 .set_buttons(rfd::MessageButtons::OkCancel)
@@ -319,8 +319,8 @@ fn handle_menu_event(
                     }
                     Err(e) => {
                         rfd::MessageDialog::new()
-                            .set_title("Update Failed")
-                            .set_description(format!("Failed to launch installer: {e}"))
+                            .set_title("更新失败")
+                            .set_description(format!("启动安装程序失败：{e}"))
                             .set_level(rfd::MessageLevel::Error)
                             .show();
                     }
@@ -363,7 +363,7 @@ fn handle_menu_event(
 
     // --- Broadcast toggle ---
     if *menu_event == tray.broadcast_toggle_item.id() {
-        let currently_broadcasting = tray.broadcast_toggle_item.text().contains("Stop");
+        let currently_broadcasting = tray.broadcast_toggle_item.text().contains("停止音频传输");
 
         let command = if currently_broadcasting {
             AppCommand::StopBroadcasting
@@ -372,11 +372,11 @@ fn handle_menu_event(
         };
 
         if let Err(e) = command_tx.try_send(command) {
-            display_error_dialog(format!("Failed to toggle streaming: {e}"));
+            display_error_dialog(format!("切换音频传输状态失败：{e}"));
         } else if currently_broadcasting {
-            tray.broadcast_toggle_item.set_text("Start Stream");
+            tray.broadcast_toggle_item.set_text("开始音频传输");
         } else {
-            tray.broadcast_toggle_item.set_text("Stop Stream");
+            tray.broadcast_toggle_item.set_text("停止音频传输");
         }
         return;
     }
