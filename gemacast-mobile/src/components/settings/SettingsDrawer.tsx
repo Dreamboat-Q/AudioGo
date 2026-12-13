@@ -131,9 +131,7 @@ export function SettingsDrawer() {
                   独占模式
                 </SectionLabel>
                 {!exclusiveSupported && (
-                  <p className="-mt-1 text-[0.7rem] text-muted-foreground/70">
-                    此设备不支持
-                  </p>
+                  <p className="-mt-1 text-[0.7rem] text-muted-foreground/70">此设备不支持</p>
                 )}
               </div>
               <ExclusiveToggle />
@@ -145,9 +143,7 @@ export function SettingsDrawer() {
                   与电脑音量同步
                 </SectionLabel>
                 {!volumeSyncSupported && (
-                  <p className="-mt-1 text-[0.7rem] text-muted-foreground/70">
-                    电脑未提供此功能
-                  </p>
+                  <p className="-mt-1 text-[0.7rem] text-muted-foreground/70">电脑未提供此功能</p>
                 )}
               </div>
               <MatchPcVolumeToggle />
