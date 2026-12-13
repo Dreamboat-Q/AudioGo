@@ -2,12 +2,18 @@ $ErrorActionPreference = 'Stop'
 $installer = $env:INSTALLER_PATH
 if (-not $installer -or -not (Test-Path $installer)) { throw "INSTALLER_PATH is missing" }
 $installDir = Join-Path $env:TEMP "Audio-Go-Installer-Test"
+$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+New-Item -Path $runKey -Force | Out-Null
+Set-ItemProperty -Path $runKey -Name "Gemacast" -Value "C:\\Program Files\\Gemacast\\gemacast-pc.exe"
 $proc = Start-Process -FilePath $installer -ArgumentList "/S", "/D=$installDir" -Wait -PassThru
 if ($proc.ExitCode -ne 0) { throw "Silent install failed: $($proc.ExitCode)" }
 $exe = Join-Path $installDir "Audio-Go.exe"
 if (-not (Test-Path $exe)) { throw "Audio-Go.exe missing after installation" }
 $uninstaller = Join-Path $installDir "Uninstall.exe"
 if (-not (Test-Path $uninstaller)) { throw "Uninstaller missing" }
+$runValuesAfterInstall = Get-ItemProperty -Path $runKey
+if ($runValuesAfterInstall.PSObject.Properties.Name -notcontains "Audio-Go") { throw "Legacy startup setting was not migrated to Audio-Go" }
+if ($runValuesAfterInstall.PSObject.Properties.Name -contains "Gemacast") { throw "Legacy Gemacast startup value was not removed during upgrade" }
 $app = Start-Process -FilePath $exe -PassThru
 Start-Sleep -Seconds 5
 $app.Refresh()
