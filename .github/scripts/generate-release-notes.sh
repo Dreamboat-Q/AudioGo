@@ -12,7 +12,7 @@ cat > release-notes.md <<EOF
 ### 下载
 
 - **Windows（64 位）**：[Audio-Go 安装程序（EXE）](${BASE_URL}/Audio-Go-Setup.exe)
-- **Android**：[Audio-Go 安装包（通用 APK）](${BASE_URL}/gemacast-mobile-universal.apk)
+- **Android**：[Audio-Go 安装包（通用 APK）](${BASE_URL}/Audio-Go-Android.apk)
 
 ### 安全校验
 
