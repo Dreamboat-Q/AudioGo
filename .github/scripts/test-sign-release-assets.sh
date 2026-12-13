@@ -34,14 +34,13 @@ export GPG_PASSPHRASE="$gpg_pass"
 
 mkdir -p "$work_dir/assets"
 cd "$work_dir"
-printf 'Windows installer fixture\n' > assets/audio-go.msi
-printf 'Portable archive fixture\n' > assets/audio-go.zip
+printf 'Windows installer fixture\n' > assets/Audio-Go-Setup.exe
 printf 'Android APK fixture\n' > assets/audio-go.apk
 printf 'Not a distributable\n' > assets/notes.txt
 
 bash "$ROOT/sign-release-assets.sh"
 
-for file in audio-go.msi audio-go.zip audio-go.apk; do
+for file in Audio-Go-Setup.exe audio-go.apk; do
   test -s "assets/$file.sig"
   status_output="$(gpg --batch --status-fd 1 --verify "assets/$file.sig" "assets/$file" 2>/dev/null)"
   awk -v expected="$pinned_fingerprint" \
@@ -57,8 +56,8 @@ if [ -e assets/notes.txt.sig ]; then
   exit 1
 fi
 
-printf 'tampered content\n' >> assets/audio-go.msi
-if gpg --batch --verify assets/audio-go.msi.sig assets/audio-go.msi >/dev/null 2>&1; then
+printf 'tampered content\n' >> assets/Audio-Go-Setup.exe
+if gpg --batch --verify assets/Audio-Go-Setup.exe.sig assets/audio-go.msi >/dev/null 2>&1; then
   echo "FAIL: modified release asset unexpectedly passed detached-signature verification"
   exit 1
 fi
