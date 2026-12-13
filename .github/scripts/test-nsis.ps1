@@ -22,7 +22,15 @@ $rules = @(Get-NetFirewallRule -DisplayName "Audio-Go (TCP)","Audio-Go (UDP)" -E
 if ($rules.Count -lt 2) { throw "Expected TCP and UDP firewall rules were not installed" }
 $proc = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
 if ($proc.ExitCode -ne 0) { throw "Silent uninstall failed: $($proc.ExitCode)" }
+$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+New-Item -Path $runKey -Force | Out-Null
+Set-ItemProperty -Path $runKey -Name "Audio-Go" -Value $exe
+Set-ItemProperty -Path $runKey -Name "Gemacast" -Value $exe
 if (Test-Path $installDir) { throw "Install directory remains after uninstall" }
+$runValues = Get-ItemProperty -Path $runKey
+if ($runValues.PSObject.Properties.Name -contains "Audio-Go" -or $runValues.PSObject.Properties.Name -contains "Gemacast") {
+  throw "Audio-Go or legacy startup registry value remains after uninstall"
+}
 if (Get-NetFirewallRule -DisplayName "Audio-Go (TCP)","Audio-Go (UDP)" -ErrorAction SilentlyContinue) { throw "Audio-Go firewall rules remain after uninstall" }
 if (Test-Path "$env:USERPROFILE\Desktop\Audio-Go.lnk") { Remove-Item "$env:USERPROFILE\Desktop\Audio-Go.lnk" -Force }
 Write-Host "PASS: NSIS install, executable, uninstaller, firewall setup and cleanup"
