@@ -67,7 +67,7 @@ export function SettingsDrawer() {
 
       <div
         role="dialog"
-        aria-label="Settings"
+        aria-label="设置"
         inert={!open}
         className={`
           fixed inset-0 z-50 flex min-h-0 w-full flex-col overflow-hidden
