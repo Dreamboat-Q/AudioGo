@@ -70,7 +70,7 @@ function CustomJitterConfigEditor({ renderHelpButton }: CustomJitterConfigProps)
 
       <div className="flex items-center justify-between">
         <span className="flex items-center text-[0.9rem] text-foreground">
-          Buffer Depth
+          缓冲深度
           {renderHelpButton('static-depth')}
         </span>
         <div className="flex items-center justify-end">
