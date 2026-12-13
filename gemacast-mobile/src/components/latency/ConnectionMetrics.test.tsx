@@ -150,14 +150,14 @@ describe('ConnectionMetrics', () => {
   it('renders no help affordance unless the caller supplies one', () => {
     useAppStore.getState().setStatus(Status.Connected);
     render(<ConnectionMetrics />);
-    expect(screen.queryByLabelText('Help')).toBeNull();
+    expect(screen.queryByLabelText('帮助')).toBeNull();
   });
 
   it('asks for help on the metrics key', () => {
     useAppStore.getState().setStatus(Status.Connected);
     render(
-      <ConnectionMetrics renderHelpButton={(key) => <button aria-label="Help">{key}</button>} />,
+      <ConnectionMetrics renderHelpButton={(key) => <button aria-label="帮助">{key}</button>} />,
     );
-    expect(screen.getByLabelText('Help').textContent).toBe('connection-metrics');
+    expect(screen.getByLabelText('帮助').textContent).toBe('connection-metrics');
   });
 });
