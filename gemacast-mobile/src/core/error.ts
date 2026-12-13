@@ -28,6 +28,36 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.UNKNOWN_ERROR]: '发生未知错误，请查看详情',
 };
 
+function localizeErrorMessage(message: string, fallbackCode: ErrorCode): string {
+  if (/[\u3400-\u9fff]/.test(message)) return message;
+  const normalized = message.toLowerCase();
+  if (normalized.includes('already in use')) {
+    return '网络端口已被占用，无法启动设备发现。请关闭占用端口的程序后重试。';
+  }
+  if (normalized.includes('timed out') || normalized.includes('timeout')) {
+    return '连接超时，请检查网络后重试。';
+  }
+  if (normalized.includes('connection refused')) {
+    return '无法连接到电脑端，请确认电脑端 Audio-Go 已启动。';
+  }
+  if (normalized.includes('network is unreachable') || normalized.includes('no route to host')) {
+    return '网络不可达，请确认手机和电脑连接到同一局域网。';
+  }
+  if (normalized.includes('permission denied')) {
+    return '权限不足，无法完成此操作。';
+  }
+  if (normalized.includes('invalid ip')) {
+    return 'IP 地址无效，请检查后重试。';
+  }
+  if (normalized.includes('failed to bind')) {
+    return '本地网络端口绑定失败，请检查端口占用情况。';
+  }
+  if (normalized.includes('authentication failed')) {
+    return '设备身份验证失败，请重新配对。';
+  }
+  return ERROR_MESSAGES[fallbackCode];
+}
+
 export class GemaCastError extends Error {
   public readonly code: ErrorCode;
   public readonly userMessage: string;
@@ -39,7 +69,7 @@ export class GemaCastError extends Error {
 
     this.name = 'GemaCastError';
     this.code = options.code;
-    this.userMessage = options.message ?? ERROR_MESSAGES[this.code];
+    this.userMessage = options.message ? localizeErrorMessage(options.message, this.code) : ERROR_MESSAGES[this.code];
   }
 
   public static failedToStartDiscovery(error: unknown) {
