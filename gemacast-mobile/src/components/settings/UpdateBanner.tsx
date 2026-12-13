@@ -44,7 +44,7 @@ export function UpdateBannerView({
             onClick={startDownload}
           >
             <Download className="h-4 w-4" />
-            Download
+            下载
           </button>
         </div>
       )}
@@ -78,7 +78,7 @@ export function UpdateBannerView({
             onClick={installUpdate}
           >
             <Download className="h-4 w-4" />
-            Install
+            安装
           </button>
         </div>
       )}
@@ -102,7 +102,7 @@ export function UpdateBannerView({
             onClick={retry}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Retry
+            重试
           </button>
         </div>
       )}
