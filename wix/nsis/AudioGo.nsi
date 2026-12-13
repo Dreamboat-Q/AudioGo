@@ -11,7 +11,7 @@ InstallDirRegKey HKLM "Software\Audio-Go" "InstallDir"
 !define MUI_WELCOMEPAGE_TEXT "Audio-Go 可通过 Wi-Fi / 局域网将 Windows 电脑音频低延迟传输到 Android 设备。$\r$\n$\r$\n安装程序将创建必要的局域网防火墙规则。"
 !define MUI_FINISHPAGE_TITLE "Audio-Go 安装完成"
 !define MUI_FINISHPAGE_TEXT "Audio-Go 已安装到电脑。"
-!define MUI_FINISHPAGE_RUN "$INSTDIRAudio-Go.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Audio-Go.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "立即启动 Audio-Go"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -26,8 +26,8 @@ Section "Audio-Go" SEC_MAIN
   File "wix\nsis\staging\Audio-Go.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Audio-Go"
-  CreateShortcut "$SMPROGRAMS\Audio-Go\Audio-Go.lnk" "$INSTDIRAudio-Go.exe"
-  CreateShortcut "$DESKTOP\Audio-Go.lnk" "$INSTDIRAudio-Go.exe"
+  CreateShortcut "$SMPROGRAMS\Audio-Go\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
+  CreateShortcut "$DESKTOP\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
   WriteRegStr HKLM "Software\Audio-Go" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayName" "Audio-Go"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.1.0"
@@ -35,17 +35,17 @@ Section "Audio-Go" SEC_MAIN
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoRepair" 1
-  ExecWait 'netsh advfirewall firewall add rule name="Audio-Go (TCP)" dir=in action=allow program="$INSTDIRAudio-Go.exe" protocol=TCP remoteip=localsubnet profile=any' $0
-  ExecWait 'netsh advfirewall firewall add rule name="Audio-Go (UDP)" dir=in action=allow program="$INSTDIRAudio-Go.exe" protocol=UDP remoteip=localsubnet profile=any' $0
+  ExecWait 'netsh advfirewall firewall add rule name="Audio-Go (TCP)" dir=in action=allow program="$INSTDIR\Audio-Go.exe" protocol=TCP remoteip=localsubnet profile=any' $0
+  ExecWait 'netsh advfirewall firewall add rule name="Audio-Go (UDP)" dir=in action=allow program="$INSTDIR\Audio-Go.exe" protocol=UDP remoteip=localsubnet profile=any' $0
 SectionEnd
 Section "Uninstall"
   ExecWait 'taskkill /IM Audio-Go.exe /T /F' $0
-  ExecWait 'netsh advfirewall firewall delete rule name="Audio-Go (TCP)" program="$INSTDIRAudio-Go.exe"' $0
-  ExecWait 'netsh advfirewall firewall delete rule name="Audio-Go (UDP)" program="$INSTDIRAudio-Go.exe"' $0
+  ExecWait 'netsh advfirewall firewall delete rule name="Audio-Go (TCP)" program="$INSTDIR\Audio-Go.exe"' $0
+  ExecWait 'netsh advfirewall firewall delete rule name="Audio-Go (UDP)" program="$INSTDIR\Audio-Go.exe"' $0
   Delete "$DESKTOP\Audio-Go.lnk"
   Delete "$SMPROGRAMS\Audio-Go\Audio-Go.lnk"
   RMDir "$SMPROGRAMS\Audio-Go"
-  Delete "$INSTDIRAudio-Go.exe"
+  Delete "$INSTDIR\Audio-Go.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go"
