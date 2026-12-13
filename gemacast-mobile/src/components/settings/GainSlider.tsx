@@ -55,7 +55,7 @@ export function GainSlider() {
             type="button"
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"
             onClick={handleReset}
-            aria-label="Reset gain to 0 dB"
+            aria-label="将增益重置为 0 dB"
           >
             Reset
           </button>
