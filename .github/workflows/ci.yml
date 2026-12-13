@@ -60,12 +60,6 @@ jobs:
           bun run icons:generate
           cd ..
           python .github/scripts/verify-png-assets.py
-      - name: Show process selector formatting diff
-        working-directory: ./gemacast-mobile
-        run: |
-          cp src/components/streamers/ProcessSelect.tsx /tmp/ProcessSelect.tsx
-          bunx prettier src/components/streamers/ProcessSelect.tsx --write
-          diff -u /tmp/ProcessSelect.tsx src/components/streamers/ProcessSelect.tsx || true
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
