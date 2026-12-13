@@ -51,16 +51,16 @@ Section "Audio-Go" SEC_MAIN
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoRepair" 1
   ExecWait '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Audio-Go (TCP)" dir=in action=allow program="$INSTDIR\Audio-Go.exe" protocol=TCP remoteip=localsubnet profile=any' $0
-  \${If} $0 != 0
+  ${If} $0 != 0
     DetailPrint "Failed to add Audio-Go TCP firewall rule (netsh exit code: $0)"
     Abort
-  \${EndIf}
+  ${EndIf}
   ExecWait '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Audio-Go (UDP)" dir=in action=allow program="$INSTDIR\Audio-Go.exe" protocol=UDP remoteip=localsubnet profile=any' $0
-  \${If} $0 != 0
+  ${If} $0 != 0
     DetailPrint "Failed to add Audio-Go UDP firewall rule (netsh exit code: $0)"
     ExecWait '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Audio-Go (TCP)" program="$INSTDIR\Audio-Go.exe"' $1
     Abort
-  \${EndIf}
+  ${EndIf}
   ExecWait '"$SYSDIR\netsh.exe" int ipv4 add excludedportrange protocol=tcp startport=23555 numberofports=5 store=persistent' $0
   ExecWait '"$SYSDIR\netsh.exe" int ipv4 add excludedportrange protocol=udp startport=23555 numberofports=5 store=persistent' $0
 SectionEnd

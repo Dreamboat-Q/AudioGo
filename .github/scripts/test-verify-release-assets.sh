@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
@@ -16,7 +16,7 @@ case "$2" in
     ;;
   delete-asset)
     asset="$4"
-    tmp_file="\${MOCK_ASSETS_FILE}.tmp"
+    tmp_file="${MOCK_ASSETS_FILE}.tmp"
     awk -v target="$asset" '$0 != target' "$MOCK_ASSETS_FILE" > "$tmp_file"
     mv "$tmp_file" "$MOCK_ASSETS_FILE"
     ;;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-TAG="\${TAG:?TAG is required}"
+TAG="${TAG:?TAG is required}"
 EXPECTED_ASSETS=(
   "Audio-Go-Setup.exe"
   "Audio-Go-Setup.exe.sig"
@@ -31,7 +31,7 @@ while IFS= read -r asset; do
 done < <(gh release view "$TAG" --json assets --jq '.assets[].name')
 
 actual_assets="$(gh release view "$TAG" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
-expected_assets="$(printf '%s\n' "\${EXPECTED_ASSETS[@]}" | LC_ALL=C sort)"
+expected_assets="$(printf '%s\n' "${EXPECTED_ASSETS[@]}" | LC_ALL=C sort)"
 if [[ "$actual_assets" != "$expected_assets" ]]; then
   echo "::error::Unexpected final release asset set:"
   printf '%s\n' "$actual_assets"
