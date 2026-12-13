@@ -21,9 +21,7 @@ describe('GemaCastError factory methods', () => {
 
   it('failedToStartDiscovery uses default for generic errors', () => {
     const err = GemaCastError.failedToStartDiscovery(new Error('something'));
-    expect(err.userMessage).toBe(
-      ERROR_MESSAGES[ErrorCode.NETWORK_FAILED_TO_START_DISCOVERY],
-    );
+    expect(err.userMessage).toBe(ERROR_MESSAGES[ErrorCode.NETWORK_FAILED_TO_START_DISCOVERY]);
   });
 
   it('creates failedToStopDiscovery error', () => {
