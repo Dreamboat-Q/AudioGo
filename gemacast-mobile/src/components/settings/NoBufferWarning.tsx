@@ -16,7 +16,7 @@ export function NoBufferWarningDialog({
       ref={dialogRef}
       className="fixed inset-0 z-50 m-auto w-[min(90vw,360px)] rounded-lg border border-border bg-popover p-5 text-popover-foreground shadow-xl backdrop:bg-black/50"
     >
-      <h2 className="mb-2 text-base font-semibold text-foreground">No Buffer Mode</h2>
+      <h2 className="mb-2 text-base font-semibold text-foreground">无缓冲模式</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         This mode disables all audio buffering. Audio will play the instant it arrives, with zero
         safety net.
@@ -39,7 +39,7 @@ export function NoBufferWarningDialog({
             strokeWidth={4}
           />
         </div>
-        <span className="text-sm text-muted-foreground">Don&apos;t show this again</span>
+        <span className="text-sm text-muted-foreground">不再显示此提示</span>
       </label>
 
       <div className="flex justify-end">
