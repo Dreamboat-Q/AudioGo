@@ -897,3 +897,11 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - PR #18 pins `--local-user` to the project fingerprint, verifies each signature immediately and requires the GPG `VALIDSIG` signer or primary fingerprint to match. Added disposable-key tests with a forced unrelated GPG default, asset tampering and an unavailable fingerprint.
 - Code SHA `f5d8365acc507c98c6f9d932629700bd528ffc71` passed CI Validation 9/9 and Test Builds 4/4. Windows MSI install/launch/uninstall/firewall checks and Android API31/API36 emulator install/launch/uninstall passed. Artifact IDs and digests are in TEST_RESULTS.md.
 - PR #18 remains open pending final exact-live-HEAD checks and protected merge. Physical acceptance remains 0/15.
+
+
+## 2026-12-13 — PR #18 merged and post-merge validation complete
+
+- PR #18 exact HEAD `2b1273fabf4cf5ec5652c056dcb3f52201157570` passed CI 9/9 and Test Builds 4/4, including Windows MSI install tests, Android Universal/ARM64 builds, API31/API36 emulator lifecycle, and disposable GPG key pinning/tamper/wrong-fingerprint checks.
+- Merged by protected Squash as `d843feed6837fac6fc758d3f33bf5460c60b11d6`. Post-merge main CI `49062660770` passed 9 jobs.
+- Reconciled the roadmap to remove stale claim that PR #2 is active; PR #2 was already merged. Clarified that PR #4's mic/USB/ADB code is draft-only and its CPU sampler/UDP sender already match main.
+- Removed the GPG signing hardening item from active blockers; recorded the pinned signer and per-asset VALIDSIG verification as durable policy. v1.0.0 remains public and unchanged. Physical acceptance remains 0/15.

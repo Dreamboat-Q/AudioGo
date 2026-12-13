@@ -1,20 +1,10 @@
 # Audio-Go — Active Blocker / Trial Ledger
 
-Updated: 2026-12-12
+Updated: 2026-12-13
 Authority: GitHub is authoritative for live refs, PRs, checks, artifacts and release state. This file records durable causes, trials and next proof.
 
 ## Trial rules
 Record each materially different attempt with exact SHA, command/test, result and reason. Do not repeat a failed route without new evidence. Maximum three materially different attempts per blocker, then pause it and switch workstreams. Remove resolved blockers from the active queue while preserving concise proof in TEST_RESULTS and durable conclusions in WORKING_SET.
-
-## Active — pin and verify GPG release-asset signatures
-**Finding:** The published v1.0.0 Release pipeline successfully signed four distributable assets and uploaded detached signatures. Independent code review found that `.github/scripts/sign-release-assets.sh` did not pass `--local-user $SIGNING_KEY_FINGERPRINT` and did not immediately run `gpg --verify` / inspect `VALIDSIG` before uploading. The workflow checks that the pinned key is imported, but GPG's implicit default key selection is not an explicit guarantee if more than one secret key is present. This is a process-hardening gap, not evidence that the published signatures are invalid.
-
-**Current remediation**
-- Pin `--local-user "$SIGNING_KEY_FINGERPRINT"` for every detached signature.
-- Immediately verify each signature and require the VALIDSIG signing or primary fingerprint to equal the pinned project key.
-- Add disposable-key CI coverage with a second unrelated secret key, valid signature checks, tamper rejection and wrong-fingerprint fail-closed behavior.
-- Do not mutate or re-sign the already published v1.0.0 assets as part of this fix. Apply the hardened path to future releases.
-- PR #18 implements the remediation. Its code SHA `f5d8365acc507c98c6f9d932629700bd528ffc71` passed CI Validation 9/9 and Test Builds 4/4, including the disposable-key test with an unrelated default-key config, tamper rejection and wrong-fingerprint rejection. The current PR HEAD may include a later memory-only commit; query GitHub and require exact-head CI/Test Builds before merge through protected main.
 
 ## Separate physical acceptance gate — 0/15
 - Real Windows + Android acceptance remains NOT TESTED for volume/mute, PC restart/session expiry, Wi-Fi/AP/hotspot/DHCP/fallback, output routes, background/screen-off/Doze, jitter/loss, conversion and calibrated latency.
@@ -26,17 +16,23 @@ Record each materially different attempt with exact SHA, command/test, result an
 - Current compile SDK is 36 and Rust Oboe 0.6.1 does not expose the required same-config routing callback setter.
 - Upgrade SDK/native bridge or extend/fork Oboe only after a reproduced physical gap or explicit API37+ requirement. Avoid speculative wrapper maintenance.
 
+## Resolved — GPG release-asset signing assurance
+- Root cause: previous `.github/scripts/sign-release-assets.sh` relied on GPG's implicit default secret key and did not immediately verify each generated detached signature.
+- PR #18 merged by protected Squash as `d843feed6837fac6fc758d3f33bf5460c60b11d6`. The script now selects `--local-user "$SIGNING_KEY_FINGERPRINT"`, verifies each signature immediately and requires the GPG `VALIDSIG` signing/primary fingerprint to match the pinned Audio-Go key.
+- CI regression test uses two disposable secret keys and forces the unrelated key as GPG's default; verifies the pinned signer, rejects tampered asset content, and rejects a nonexistent fingerprint.
+- Exact PR HEAD `2b1273fabf4cf5ec5652c056dcb3f52201157570`: CI 9/9 and Test Builds 4/4 passed; post-merge main CI on `d843feed...` passed 9 jobs. Do not re-sign or mutate already published v1.0.0 assets.
+
 ## Resolved — v1.0.0 release resume and publication
-- PR #16 replaced the stale PR #12 route; PR #17 repaired the production apksigner resolver and added a regression test. PR #17 merged as protected Squash; exact tested source head passed CI 9/9 and Test Builds 4/4.
-- First formal Release attempt failed closed because broad `find /usr` selected the non-executable Bash-completion stub `/usr/share/bash-completion/completions/apksigner` (exit 126). Android APK package metadata had passed; emulator was skipped. The fix now resolves executable PATH tools first and only falls back to executable Android SDK build-tools.
+- PR #16 replaced stale PR #12; PR #17 repaired executable apksigner resolution and added a regression test. PR #17 merged as protected Squash; exact tested source head passed CI 9/9 and Test Builds 4/4.
+- First formal Release attempt failed closed because broad `find /usr` selected the non-executable Bash-completion stub `/usr/share/bash-completion/completions/apksigner` (exit 126). The fix resolves executable PATH tools first and only falls back to executable Android SDK build-tools.
 - Resume run verified the private Draft, Production signing materials, known unpublished prior tag target and annotated-tag compare-and-swap lease, then moved the tag to the exact merge SHA and dispatched Release from the tag.
-- Final Release run passed Windows MSI install/launch/uninstall, Android Universal/ARM64 signing and APK verification, no-microphone-permission checks, API 31 emulator install/launch/uninstall, GPG asset signing, public-key export, updater generation and final announce. Release ID 476258595 is now public; tag v1.0.0 peels to protected-main SHA `4b6531fde33e76338eb3de66212a35e9bcf21728`.
-- The old apksigner failure, private Draft state and release-resume task are closed. Do not keep them as active blockers. Do not retag or mutate published v1.0.0.
+- Final Release run passed Windows MSI install/launch/uninstall, Android Universal/ARM64 signing and APK verification, no-microphone-permission checks, API 31 emulator install/launch/uninstall, GPG asset signing, public-key export, updater generation and final announce. Release ID 476258595 is public; tag v1.0.0 peels to `4b6531fde33e76338eb3de66212a35e9bcf21728`.
+- The old apksigner failure, private Draft state and release-resume task are closed. Do not retag or mutate published v1.0.0.
 
 ## Route audit — PR #4 (do not merge wholesale)
 - PR #4 remains Draft; head `87e3e6eaa8265c080b788fda25ca04dabbd82cb0`, merge base `6f49a5b5686f00f4af9000dff4280dee07767bea`; current main comparison: 220 ahead / 12 behind, 57 changed files, mergeable=false.
 - It includes `RECORD_AUDIO` and microphone foreground-service permissions/code, USB/ADB TCP transport, and a `session_keepalive.rs` change that restores a 20 Hz pilot tone (main uses digital silence). This conflicts with fixed product requirements.
-- Its `cpu_sampler.rs` and `udp_audio_sender.rs` blobs already exactly match main; these are not missing features to port again. `adaptive.rs` and several engine/keepalive changes differ and require a fresh selective review before any extraction.
+- Its `cpu_sampler.rs` and `udp_audio_sender.rs` blobs already exactly match main; these are not missing features to port again. `adaptive.rs` and several engine/keepalive changes differ and require a fresh, selective review before any extraction.
 - Do not merge or rebase the entire PR just to make its old checks green. No new PR should carry microphone, USB/ADB, or pilot-tone changes into v1.0 scope.
 
 ## Other resolved source fixes
