@@ -35,8 +35,15 @@ $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 New-Item -Path $runKey -Force | Out-Null
 Set-ItemProperty -Path $runKey -Name "Gemacast" -Value '"C:\Program Files\Gemacast\gemacast-pc.exe"'
 
-$proc = Start-Process -FilePath $installer -ArgumentList "/S", "/D=$installDir" -Wait -PassThru
-if ($proc.ExitCode -ne 0) { throw "Silent install failed: $($proc.ExitCode)" }
+$installerLog = Join-Path $env:TEMP "Audio-Go-Installer-Test.log"
+$msiMigrationLog = Join-Path $env:TEMP "Audio-Go-MSI-Migration.log"
+Remove-Item -Force -ErrorAction SilentlyContinue $installerLog, $msiMigrationLog
+$proc = Start-Process -FilePath $installer -ArgumentList "/S", "/LOG=$installerLog", "/D=$installDir" -Wait -PassThru
+if ($proc.ExitCode -ne 0) {
+  if (Test-Path $installerLog) { Write-Host "NSIS installer log:"; Get-Content -Path $installerLog -Tail 100 }
+  if (Test-Path $msiMigrationLog) { Write-Host "Legacy MSI migration log:"; Get-Content -Path $msiMigrationLog -Tail 100 }
+  throw "Silent install failed: $($proc.ExitCode)"
+}
 
 $exe = Join-Path $installDir "Audio-Go.exe"
 if (-not (Test-Path $exe)) { throw "Audio-Go.exe missing after installation" }
