@@ -74,7 +74,7 @@ describe('ConnectionReadout', () => {
       {
         pair: { phone: 'wifiUnknown', pc: 'wifi5Ghz', effective: 'wifi5Ghz' },
         shown: '5 GHz',
-        absent: 'WiFi',
+        absent: 'Wi-Fi',
         title: 'Phone WiFi, PC 5 GHz — buffer tuned for 5 GHz',
       },
     ],
@@ -93,8 +93,8 @@ describe('ConnectionReadout', () => {
       'a pair whose effective side is neither',
       {
         pair: { phone: 'unknown', pc: 'ethernet', effective: 'wifiUnknown' },
-        shown: 'WiFi',
-        absent: 'Ethernet',
+        shown: 'Wi-Fi',
+        absent: '以太网',
         title: 'Phone Unknown, PC Ethernet — buffer tuned for WiFi',
       },
     ],
