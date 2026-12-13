@@ -178,7 +178,7 @@ export function ProcessSelect({
                   disabled={isProcessDisabled}
                   title={
                     isProcessDisabled
-                      ? 'Per-process capture is not available on this PC'
+                      ? '此电脑不支持按进程采集音频'
                       : undefined
                   }
                   className={`
@@ -212,12 +212,12 @@ export function ProcessSelect({
 
             {!supportsProcessCapture && filteredProcesses.length > 0 && (
               <p className="border-t border-border px-3 py-2 text-[10px] text-muted-foreground">
-                Per-process capture unavailable on this PC
+                此电脑不支持按进程采集音频
               </p>
             )}
 
             {filteredProcesses.length === 0 && (
-              <p className="px-3 py-2 text-xs text-muted-foreground">No processes found</p>
+              <p className="px-3 py-2 text-xs text-muted-foreground">未找到进程</p>
             )}
           </div>
         </div>
