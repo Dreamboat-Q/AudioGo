@@ -51,5 +51,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Audio-Go"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
   DeleteRegKey HKLM "Software\Audio-Go"
 SectionEnd
