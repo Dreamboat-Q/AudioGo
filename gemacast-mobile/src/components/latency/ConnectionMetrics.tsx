@@ -131,10 +131,9 @@ export function ConnectionMetricsView({
           </div>
         </div>
         <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-          The estimate combines phone buffer residence, half the measured round-trip time, and the
-          granted Android 输出队列. It excludes PC capture/encoding and final DAC or Bluetooth
-          latency, so it is not a calibrated ear-to-ear measurement. A ≥ value is only the sum of
-          known components.
+          该估算由手机缓冲驻留时间、实测网络往返时间的一半，以及 Android 输出队列组成。
+          它不包含电脑端采集/编码延迟，也不包含最终 DAC 或蓝牙编解码延迟，因此不是经过校准的实际听感延迟。
+          显示 ≥ 时，仅代表已知部分之和。
         </p>
       </details>
     </div>
