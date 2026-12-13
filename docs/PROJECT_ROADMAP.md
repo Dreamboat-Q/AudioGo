@@ -10,11 +10,11 @@ Status meanings:
 
 ## Delivery priority
 
-1. Finish Windows volume/mute integration and validate the silent-stream keepalive; keep operation silent and unobtrusive with no status indicator.
-2. Finish latency diagnostics and all non-microphone transport/playback reliability work: jitter adaptation, reconnect, network-interface changes, packet-loss recovery, route changes, and background playback.
-3. Complete the Audio Share / LAN Audio / Audio Relay feature-gap audit and implement relevant non-microphone gaps.
-4. Complete physical-device acceptance for the PC-to-Android playback path only after all other non-microphone code and automated checks are complete.
-5. Microphone #8–#17 and reverse microphone transport #21 are outside the first release; they are not part of its task count, progress or acceptance.
+1. Complete coordinated physical-device acceptance for the implemented Windows volume/mute behavior and silent digital-silence keepalive.
+2. Complete physical-device acceptance of latency diagnostics and non-microphone transport/playback reliability: jitter adaptation, reconnect, network-interface changes, packet-loss recovery, output-route changes, and background playback.
+3. Turn any reproduced Windows/Android field failure into a narrowly scoped fix with a regression test; do not infer missing features from emulator-only evidence.
+4. Keep the Android API 37+ same-config output-route callback parked unless physical testing reproduces a gap or a new requirement makes it necessary.
+5. Microphone #8–#17 and reverse microphone transport #21 remain deferred; they are outside the first-release task count, progress and acceptance.
 
 ## 1. Windows volume and mute integration
 
@@ -78,13 +78,13 @@ Compare LAN Audio, Audio Share, Audio Relay, and Gemacast feature-by-feature. Re
 - Windows and Android physical-device tests are separate acceptance gates; CI success alone does not satisfy them.
 
 
-## Microphone implementation snapshot
+## Deferred microphone work — Draft PR #4 only; not part of main or v1.0.0
 
-- Adaptive-quality Draft PR #4 (`work/audio-go-adaptive`) is separate and includes USB/ADB TCP paths outside the approved wireless-only scope; do not merge wholesale. PR #2 is the active Windows + Android integration PR.
-- Android capture: 48 kHz mono PCM16, 20 ms frames, runtime RECORD_AUDIO permission, microphone foreground-service type, peak/RMS readout, -24 to +12 dB input gain, frame limiter, selectable Android NS/AGC/AEC effects, and input-source selection.
-- Windows receive: TCP 17878, TCP_NODELAY, fixed-size frames, bounded 60 ms ring buffer, CPAL output to VB-Audio Virtual Cable CABLE Input.
-- Setup requirement: install VB-Audio Virtual Cable separately and set CABLE Input to 48 kHz stereo. Audio-Go does not bundle or install the driver.
-- Still pending: calibration and real-device validation for gain/limiter/effects, audio-focus arbitration, effect latency/CPU measurements, and reverse-stream authentication. Android retries transient TCP disconnects, and Windows explicitly replaces the previous client socket; reconnect behavior still needs field validation.
-- A `Test Builds` workflow packages a Windows x64 desktop executable and an Android arm64 debug APK on integration-branch updates or manual dispatch; physical installation/audio checks remain separate acceptance gates.
+- Adaptive-quality Draft PR #4 (`work/audio-go-adaptive`) is separate and includes USB/ADB TCP paths outside the approved wireless-only scope. It is 220 commits ahead / 12 behind current main, changes 57 files, and is not mergeable; do not merge wholesale.
+- PR #2 was the initial Windows + Android integration PR and is already merged; it is not an active integration branch.
+- The following microphone implementation details describe unmerged PR #4 only, not the current main release: Android capture at 48 kHz mono PCM16 / 20 ms frames, RECORD_AUDIO and microphone foreground-service permissions, gain/limiter/effects, and Windows TCP 17878 receive to VB-Audio Virtual Cable.
+- Microphone #8–#17 and #21 remain deferred. No USB/ADB TCP path, microphone permission, virtual-microphone transport or pilot-tone keepalive from PR #4 is approved for v1.0.0.
+- PR #4's CPU sampler and UDP audio sender are already identical to main; do not port them again. Any future adaptive policy or engine changes require a fresh, selective review against current main.
+- The `Test Builds` workflow packages Windows x64 and Android APK builds on PR updates; those CI checks are not physical audio acceptance.
 
 - Competitor review is recorded in `docs/COMPETITOR_AUDIT.md`; it distinguishes reusable MIT/Apache-2.0 sources from proprietary or unverified products and tracks feature gaps without copying code blindly.
