@@ -17,7 +17,7 @@ describe('StreamerList', () => {
   it('shows empty state when scanning with no streamers', () => {
     useAppStore.getState().setStatus(Status.Listening);
     render(<StreamerList />);
-    expect(screen.getByText(/Scanning for PCs/i)).toBeTruthy();
+    expect(screen.getByText(/正在扫描局域网中的电脑/i)).toBeTruthy();
   });
 
   it('renders streamer cards', () => {
@@ -39,7 +39,7 @@ describe('StreamerList', () => {
         { deviceId: 'pc-1', deviceName: 'My PC', addr: '192.168.1.10:9000', isOffline: false },
       ]);
     render(<StreamerList />);
-    expect(screen.getByText('Connect')).toBeTruthy();
+    expect(screen.getByText('连接')).toBeTruthy();
   });
 
   it('shows disconnect for connected streamer', () => {
@@ -55,7 +55,7 @@ describe('StreamerList', () => {
       discoveredStreamers: [streamer],
     });
     render(<StreamerList />);
-    expect(screen.getByText('Disconnect')).toBeTruthy();
+    expect(screen.getByText('断开')).toBeTruthy();
   });
 
   it('shows Pause button when status is Playing', () => {
@@ -71,7 +71,7 @@ describe('StreamerList', () => {
       discoveredStreamers: [streamer],
     });
     render(<StreamerList />);
-    expect(screen.getByRole('button', { name: /Pause/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /暂停/i })).toBeTruthy();
   });
 
   it('shows Resume button when status is Paused', () => {
@@ -87,7 +87,7 @@ describe('StreamerList', () => {
       discoveredStreamers: [streamer],
     });
     render(<StreamerList />);
-    expect(screen.getByRole('button', { name: /Resume/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /继续播放/i })).toBeTruthy();
   });
 
   it('scrolls without a visible scrollbar', () => {
