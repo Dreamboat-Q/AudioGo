@@ -306,7 +306,7 @@ class MainActivity : TauriActivity() {
                                                         "After tapping Continue, confirm that the PC shows the same code.\n\n" +
                                                         "PC certificate: $shortFingerprint"
                                         )
-                                        .setPositiveButton("Continue") { _, _ ->
+                                        .setPositiveButton("继续") { _, _ ->
                                             if (pcIdentityConfirmationState.complete(
                                                             key,
                                                             approved = true,
@@ -318,7 +318,7 @@ class MainActivity : TauriActivity() {
                                                 pendingPcFingerprint = key.fingerprint
                                             }
                                         }
-                                        .setNegativeButton("Cancel") { _, _ ->
+                                        .setNegativeButton("取消") { _, _ ->
                                             pcIdentityConfirmationState.complete(
                                                     key,
                                                     approved = false,
