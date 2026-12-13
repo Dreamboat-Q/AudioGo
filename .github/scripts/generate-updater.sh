@@ -14,7 +14,7 @@ BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 mkdir -p dl
 declare -A FILES=(
   ["windows-x86_64"]="Audio-Go-Setup.exe"
-  ["android"]="gemacast-mobile-universal.apk"
+  ["android"]="Audio-Go-Android.apk"
 )
 
 declare -A SIGS=(
