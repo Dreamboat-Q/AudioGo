@@ -164,7 +164,7 @@ export function ProcessSelect({
                 `}
                 onClick={() => handleSelect({ type: 'desktop' })}
               >
-                <Monitor className="mr-2 h-3.5 w-3.5 shrink-0" /> Desktop Audio
+                <Monitor className="mr-2 h-3.5 w-3.5 shrink-0" /> 电脑全部音频
               </button>
             )}
 
