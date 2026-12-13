@@ -53,7 +53,7 @@ export function ProcessSelect({
       return (
         <div className="flex min-w-0 items-center gap-1.5">
           <Monitor className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Desktop Audio</span>
+          <span className="truncate">电脑全部音频</span>
         </div>
       );
     }
@@ -112,7 +112,7 @@ export function ProcessSelect({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search process..."
+              placeholder="搜索进程…"
               className={`
                 flex-1 min-w-0 border-none bg-card px-[0.6rem] py-2 text-[0.7rem]
                 text-card-foreground outline-none focus:bg-secondary
@@ -120,7 +120,7 @@ export function ProcessSelect({
             />
             <button
               type="button"
-              aria-label="Refresh process list"
+              aria-label="刷新进程列表"
               className={`
                 flex w-8 shrink-0 items-center justify-center border-l border-border bg-transparent
                 p-[0.4rem] text-muted-foreground transition-colors hover:bg-accent hover:text-card-foreground
