@@ -11,7 +11,7 @@ export function UpdateBannerView({
   if (state.status === 'up-to-date' || state.status === 'idle') {
     return (
       <div className="mb-4 flex items-center justify-between rounded-xl border border-border bg-accent/10 p-4">
-        <span className="text-[0.85rem] text-muted-foreground">App is up to date</span>
+        <span className="text-[0.85rem] text-muted-foreground">应用已是最新版本</span>
         <button
           onClick={checkForUpdates}
           className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-[0.8rem] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent/80"
@@ -28,14 +28,14 @@ export function UpdateBannerView({
       {state.status === 'checking' && (
         <div className="flex items-center gap-3 text-muted-foreground">
           <RefreshCw className="h-4 w-4 animate-spin" />
-          <span className="text-[0.85rem]">Checking for updates...</span>
+          <span className="text-[0.85rem]">正在检查更新…</span>
         </div>
       )}
 
       {state.status === 'available' && (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-[0.9rem] font-semibold text-foreground">Update Available</p>
+            <p className="text-[0.9rem] font-semibold text-foreground">发现新版本</p>
             <p className="text-[0.8rem] text-muted-foreground">v{state.version}</p>
           </div>
           <button
@@ -52,7 +52,7 @@ export function UpdateBannerView({
       {state.status === 'downloading' && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[0.85rem] font-medium text-foreground">Downloading...</span>
+            <span className="text-[0.85rem] font-medium text-foreground">正在下载…</span>
             <span className="text-[0.8rem] tabular-nums text-muted-foreground">
               {state.percent}%
             </span>
@@ -69,7 +69,7 @@ export function UpdateBannerView({
       {state.status === 'ready' && (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-[0.9rem] font-semibold text-foreground">Ready to Install</p>
+            <p className="text-[0.9rem] font-semibold text-foreground">已准备好安装</p>
             <p className="text-[0.8rem] text-muted-foreground">v{state.version}</p>
           </div>
           <button
@@ -86,7 +86,7 @@ export function UpdateBannerView({
       {state.status === 'installing' && (
         <div className="flex items-center gap-3 text-muted-foreground">
           <RefreshCw className="h-4 w-4 animate-spin" />
-          <span className="text-[0.85rem]">Opening installer...</span>
+          <span className="text-[0.85rem]">正在打开安装程序…</span>
         </div>
       )}
 
