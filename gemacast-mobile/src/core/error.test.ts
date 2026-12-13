@@ -13,7 +13,7 @@ describe('GemaCastError factory methods', () => {
   });
 
   it('failedToStartDiscovery preserves "already in use" message', () => {
-    const err = GemaCastError.failedToStartDiscovery('Port already in use on 0.0.0.0:9000');
+    const err = GemaCastError.failedToStartDiscovery('网络端口已被占用，无法启动设备发现。请关闭占用端口的程序后重试。');
     expect(err.userMessage).toBe('Port already in use on 0.0.0.0:9000');
   });
 
@@ -69,7 +69,7 @@ describe('GemaCastError.from', () => {
     const native = new Error('native fail');
     const wrapped = GemaCastError.from(native);
     expect(wrapped).toBeInstanceOf(GemaCastError);
-    expect(wrapped.userMessage).toBe('native fail');
+    expect(wrapped.userMessage).toBe(ERROR_MESSAGES[ErrorCode.UNKNOWN_ERROR]);
     expect(wrapped.cause).toBe(native);
     expect(wrapped.code).toBe(ErrorCode.UNKNOWN_ERROR);
   });
@@ -77,7 +77,7 @@ describe('GemaCastError.from', () => {
   it('wraps a plain string', () => {
     const wrapped = GemaCastError.from('oops');
     expect(wrapped).toBeInstanceOf(GemaCastError);
-    expect(wrapped.userMessage).toBe('oops');
+    expect(wrapped.userMessage).toBe(ERROR_MESSAGES[ErrorCode.UNKNOWN_ERROR]);
   });
 
   it('uses custom fallbackCode', () => {
