@@ -74,10 +74,10 @@ describe('connectToStreamer', () => {
 
   it('maps pairing decisions to concise warnings', () => {
     expect(getPairingDecisionWarning('streamer rejected the request (pairing_rejected)')).toBe(
-      'Pairing request rejected on the PC',
+      '电脑端已拒绝配对请求',
     );
     expect(getPairingDecisionWarning(new Error('pairing was cancelled on the phone'))).toBe(
-      'Pairing cancelled',
+      '手机端已取消配对',
     );
     expect(getPairingDecisionWarning('HTTP request failed')).toBeNull();
   });
@@ -184,7 +184,7 @@ describe('connectToStreamer', () => {
     expect(useToastStore.getState().toasts).toHaveLength(1);
     expect(useToastStore.getState().toasts[0]).toMatchObject({
       type: 'warning',
-      message: 'Pairing request rejected on the PC',
+      message: '电脑端已拒绝配对请求',
     });
   });
 
@@ -202,7 +202,7 @@ describe('connectToStreamer', () => {
     expect(useToastStore.getState().toasts).toHaveLength(1);
     expect(useToastStore.getState().toasts[0]).toMatchObject({
       type: 'warning',
-      message: 'Pairing cancelled',
+      message: '手机端已取消配对',
     });
   });
 
