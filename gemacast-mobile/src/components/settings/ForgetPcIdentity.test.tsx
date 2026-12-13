@@ -59,7 +59,7 @@ describe('ForgetPcIdentity', () => {
     useAppStore.getState().setDiscoveredStreamers([streamer]);
     render(<ForgetPcIdentity />);
 
-    expect(await screen.findByText('No paired PCs')).toBeTruthy();
+    expect(await screen.findByText('暂无已配对的电脑')).toBeTruthy();
     pairedPcIds = ['pc-2'];
     useAppStore.getState().setConnectedStreamer(streamer);
 
@@ -78,7 +78,7 @@ describe('ForgetPcIdentity', () => {
 
     await screen.findByLabelText('Forget Laptop');
     fireEvent.click(screen.getByLabelText('Forget Laptop'));
-    fireEvent.click(screen.getByRole('button', { name: 'Forget', hidden: true }));
+    fireEvent.click(screen.getByRole('button', { name: '删除配对', hidden: true }));
 
     await waitFor(() =>
       expect(invokeCalls).toContainEqual({ cmd: 'forget_pc_identity', args: { pcId: 'pc-2' } }),
@@ -103,7 +103,7 @@ describe('ForgetPcIdentity', () => {
     await screen.findByLabelText('Forget Laptop');
     fireEvent.click(screen.getByLabelText('Forget Laptop'));
     expect(screen.getByText('Disconnect from and forget Laptop?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Forget', hidden: true }));
+    fireEvent.click(screen.getByRole('button', { name: '删除配对', hidden: true }));
 
     await waitFor(() =>
       expect(invokeCalls).toContainEqual({ cmd: 'forget_pc_identity', args: { pcId: 'pc-2' } }),
@@ -134,7 +134,7 @@ describe('ForgetPcIdentity', () => {
 
     await screen.findByLabelText('Forget Laptop');
     fireEvent.click(screen.getByLabelText('Forget Laptop'));
-    fireEvent.click(screen.getByRole('button', { name: 'Forget', hidden: true }));
+    fireEvent.click(screen.getByRole('button', { name: '删除配对', hidden: true }));
 
     await waitFor(() =>
       expect(invokeCalls).toContainEqual({
@@ -194,7 +194,7 @@ describe('ForgetPcIdentity', () => {
 
       await screen.findByLabelText('Forget DESKTOP-KJCRNVV');
       fireEvent.click(screen.getByLabelText('Forget DESKTOP-KJCRNVV'));
-      fireEvent.click(screen.getByRole('button', { name: 'Forget', hidden: true }));
+      fireEvent.click(screen.getByRole('button', { name: '删除配对', hidden: true }));
 
       await waitFor(() => expect(loadPcNames()[PC_ID]).toBeUndefined());
     });
