@@ -30,7 +30,7 @@ export class ManualConnectionController {
 
   async connect(address: string): Promise<boolean> {
     if (!this.isValidAddress(address)) {
-      useToastStore.getState().show('warning', 'Invalid IP address');
+      useToastStore.getState().show('warning', 'IP 地址无效');
       return false;
     }
 
