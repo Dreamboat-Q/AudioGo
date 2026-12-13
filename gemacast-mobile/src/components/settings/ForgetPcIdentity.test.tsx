@@ -192,8 +192,8 @@ describe('ForgetPcIdentity', () => {
       setupInvokeMock({ get_paired_pc_ids: [PC_ID] });
       render(<ForgetPcIdentity />);
 
-      await screen.findByLabelText('Forget DESKTOP-KJCRNVV');
-      fireEvent.click(screen.getByLabelText('Forget DESKTOP-KJCRNVV'));
+      await screen.findByLabelText('删除配对：DESKTOP-KJCRNVV');
+      fireEvent.click(screen.getByLabelText('删除配对：DESKTOP-KJCRNVV'));
       fireEvent.click(screen.getByRole('button', { name: '删除配对', hidden: true }));
 
       await waitFor(() => expect(loadPcNames()[PC_ID]).toBeUndefined());
