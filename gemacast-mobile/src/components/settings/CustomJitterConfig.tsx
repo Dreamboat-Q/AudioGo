@@ -102,7 +102,7 @@ function CustomJitterConfigEditor({ renderHelpButton }: CustomJitterConfigProps)
           onClick={editor.handleSave}
           disabled={!editor.canSave}
         >
-          Save Preset
+          保存预设
         </button>
       </div>
 
@@ -112,7 +112,7 @@ function CustomJitterConfigEditor({ renderHelpButton }: CustomJitterConfigProps)
           className="mt-1 w-full rounded-md border border-destructive bg-destructive/10 p-[0.6rem] text-[0.9rem] font-semibold text-destructive transition-colors hover:bg-destructive hover:text-destructive-foreground active:opacity-80"
           onClick={editor.requestDelete}
         >
-          Delete Preset
+          删除预设
         </button>
       )}
 
