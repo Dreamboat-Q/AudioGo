@@ -60,6 +60,9 @@ jobs:
           bun run icons:generate
           cd ..
           python .github/scripts/verify-png-assets.py
+      - name: Print canonical Prettier output for changed error tests
+        working-directory: ./gemacast-mobile
+        run: bunx prettier src/core/error.test.ts
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
