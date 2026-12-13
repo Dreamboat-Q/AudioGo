@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
-$source = Get-ChildItem -Path "dist_extracted" -Filter "gemacast-pc.exe" -Recurse | Select-Object -First 1
-if (-not $source) { throw "Windows application executable was not found in cargo-dist archive" }
+$source = Get-ChildItem -Path "dist_extracted" -Filter "Audio-Go.exe" -Recurse | Select-Object -First 1
+if (-not $source) { throw "Audio-Go.exe was not found in cargo-dist archive" }
 $staging = "wix\nsis\staging"
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 Copy-Item $source.FullName (Join-Path $staging "Audio-Go.exe") -Force
