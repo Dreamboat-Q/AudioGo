@@ -904,6 +904,10 @@ jobs:
             echo "::error::Refusing to publish $TAG because it is not still a Draft."
             exit 1
           fi
+          # The cargo-dist ZIP is only an internal staging input for the EXE
+          # installer. Remove it before publishing so users see the branded
+          # installer and APK, not the legacy crate archive.
+          gh release delete-asset "$TAG" "gemacast-pc-x86_64-pc-windows-msvc.zip" --yes
           bash .github/scripts/generate-release-notes.sh
           is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
           if [[ "$is_draft" != "false" ]]; then
