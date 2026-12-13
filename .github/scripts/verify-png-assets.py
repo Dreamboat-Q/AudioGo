@@ -14,7 +14,12 @@ PNG_FILES = [
     ICON_DIR / "icon.png",
 ]
 ANDROID_RES = ROOT / "gemacast-mobile" / "src-tauri" / "gen" / "android" / "app" / "src" / "main" / "res"
-PNG_FILES.extend(sorted(ANDROID_RES.glob("mipmap-*/*.png")))
+ANDROID_PNG_FILES = sorted(ANDROID_RES.glob("mipmap-*/*.png"))
+if len(ANDROID_PNG_FILES) != 15:
+    raise SystemExit(
+        f"Expected 15 Android launcher PNGs across five densities; found {len(ANDROID_PNG_FILES)}"
+    )
+PNG_FILES.extend(ANDROID_PNG_FILES)
 
 failed = []
 for path in PNG_FILES:
