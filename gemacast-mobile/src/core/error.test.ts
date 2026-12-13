@@ -9,7 +9,9 @@ describe('GemaCastError factory methods', () => {
 
   it('streamerTimeout uses default message from ERROR_MESSAGES', () => {
     const err = GemaCastError.streamerTimeout();
-    expect(err.userMessage).toBe(ERROR_MESSAGES[ErrorCode.NETWORK_STREAMER_TIMEOUT]);
+    expect(err.userMessage).toBe(
+      ERROR_MESSAGES[ErrorCode.NETWORK_STREAMER_TIMEOUT],
+    );
   });
 
   it('failedToStartDiscovery preserves "already in use" message', () => {
