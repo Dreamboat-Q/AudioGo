@@ -585,18 +585,18 @@ jobs:
 
       - name: Rename Signed APK
         run: |
-          cp "${{ steps.sign_app.outputs.signedReleaseFile }}" "gemacast-mobile-universal.apk"
-          cp "${{ steps.sign_arm64.outputs.signedReleaseFile }}" "gemacast-mobile.apk"
+          cp "${{ steps.sign_app.outputs.signedReleaseFile }}" "Audio-Go-Android.apk"
+          cp "${{ steps.sign_arm64.outputs.signedReleaseFile }}" "Audio-Go-Android-arm64.apk"
           echo "Renamed APKs"
-          ls -la gemacast-mobile.apk gemacast-mobile-universal.apk
+          ls -la Audio-Go-Android.apk Audio-Go-Android-arm64.apk
 
       - name: Archive Signed APK
         uses: actions/upload-artifact@v7
         with:
           name: installer-android
           path: |
-            gemacast-mobile.apk
-            gemacast-mobile-universal.apk
+            Audio-Go-Android-arm64.apk
+            Audio-Go-Android.apk
           retention-days: 1
 
       - name: Upload Signed APK to GitHub Release
@@ -656,7 +656,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download Universal and ARM64 APKs from release
+      - name: Download Audio-Go Android APK from release
         run: |
           gh release download "$TAG" \
             -p "gemacast-mobile-universal.apk" \
@@ -720,7 +720,7 @@ jobs:
           fi
           echo "Expected Android package version: $APP_VERSION (versionCode $EXPECTED_VERSION_CODE)"
 
-          for APK in "$APK_PATH" "$ARM64_APK_PATH"; do
+          for APK in "$APK_PATH"; do
             if [ ! -s "$APK" ]; then
               echo "::error::Required signed APK is missing or empty: $APK"
               exit 1
