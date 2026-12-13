@@ -19,7 +19,7 @@ declare -A FILES=(
 
 declare -A SIGS=(
   ["windows-x86_64"]="Audio-Go-Setup.exe.sig"
-  ["android"]="gemacast-mobile-universal.apk.sig"
+  ["android"]="Audio-Go-Android.apk.sig"
 )
 
 # Download each artifact, hash it, and add it to the platform map.
