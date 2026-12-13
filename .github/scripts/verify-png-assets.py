@@ -13,6 +13,9 @@ PNG_FILES = [
     ICON_DIR / "128x128@2x.png",
     ICON_DIR / "icon.png",
 ]
+ANDROID_RES = ROOT / "gemacast-mobile" / "src-tauri" / "gen" / "android" / "app" / "src" / "main" / "res"
+PNG_FILES.extend(sorted(ANDROID_RES.glob("mipmap-*/*.png")))
+
 failed = []
 for path in PNG_FILES:
     if not path.is_file():
