@@ -50,19 +50,19 @@ export function ConnectionMetricsView({
         : '--';
   const mainTone = bandColor(estimatedPath ?? knownMinimum, 50, 100);
   const mainLabel =
-    estimatedPath !== null ? 'Path estimate' : knownMinimum !== null ? 'Known minimum' : 'Latency';
+    estimatedPath !== null ? '路径估算' : knownMinimum !== null ? '已知最低值' : '延迟';
   const networkOneWay = networkRttMs === null ? null : Math.round((networkRttMs / 2) * 10) / 10;
   const phoneBufferValue = phoneBufferMs === null ? '--' : `${phoneBufferMs} ms`;
   const networkOneWayValue = networkOneWay === null ? '--' : `~${networkOneWay} ms`;
-  const outputQueueValue = outputBufferMs === null ? 'unavailable' : `${outputBufferMs} ms`;
-  const networkRttValue = networkRttMs === null ? 'n/a' : `${networkRttMs} ms`;
+  const outputQueueValue = outputBufferMs === null ? '不可用' : `${outputBufferMs} ms`;
+  const networkRttValue = networkRttMs === null ? '无数据' : `${networkRttMs} ms`;
   const jitterValue = jitterMs === null ? '--' : `${jitterMs} ms`;
 
   return (
     <div
       className="mt-2.5 flex w-full flex-col gap-2 animate-[fade-in_200ms_ease-out]"
       role="group"
-      aria-label="Connection metrics"
+      aria-label="连接指标"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-baseline gap-2">
@@ -80,12 +80,12 @@ export function ConnectionMetricsView({
       </div>
 
       {validHistory.length > 1 && (
-        <div className="flex items-center gap-2" aria-label="Recent latency trend">
+        <div className="flex items-center gap-2" aria-label="近期延迟趋势">
           <svg
             className="h-7 min-w-0 flex-1 text-primary"
             viewBox="0 0 120 28"
             role="img"
-            aria-label="Recent latency readings"
+            aria-label="近期延迟读数"
             preserveAspectRatio="none"
           >
             <polyline
@@ -106,33 +106,33 @@ export function ConnectionMetricsView({
 
       <details className="rounded-md border border-border/50 px-3 py-2">
         <summary className="cursor-pointer text-[11px] font-medium text-muted-foreground">
-          Latency breakdown
+          延迟构成
         </summary>
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Phone buffer</span>
+            <span className="text-muted-foreground">手机缓冲</span>
             <span className="tabular-nums">{phoneBufferValue}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Network one-way</span>
+            <span className="text-muted-foreground">网络单向延迟</span>
             <span className="tabular-nums">{networkOneWayValue}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Android output queue</span>
+            <span className="text-muted-foreground">Android 输出队列</span>
             <span className="tabular-nums">{outputQueueValue}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Network RTT</span>
+            <span className="text-muted-foreground">网络往返时间</span>
             <span className="tabular-nums">{networkRttValue}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">Jitter</span>
+            <span className="text-muted-foreground">抖动</span>
             <span className="tabular-nums">{jitterValue}</span>
           </div>
         </div>
         <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
           The estimate combines phone buffer residence, half the measured round-trip time, and the
-          granted Android output queue. It excludes PC capture/encoding and final DAC or Bluetooth
+          granted Android 输出队列. It excludes PC capture/encoding and final DAC or Bluetooth
           latency, so it is not a calibrated ear-to-ear measurement. A ≥ value is only the sum of
           known components.
         </p>
