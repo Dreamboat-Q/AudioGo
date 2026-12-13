@@ -177,7 +177,8 @@ export function SettingsDrawer() {
 
           <div className="flex flex-col gap-y-1 mt-4 border-t border-border pt-6 text-center justify-center">
             <p className="text-xs text-muted-foreground">
-              建议使用 5 GHz Wi-Fi 以降低延迟。\n              可通过上方的“缓冲预设”调整延迟与稳定性之间的平衡。
+              建议使用 5 GHz Wi-Fi 以降低延迟。
+              可通过上方的“缓冲预设”调整延迟与稳定性之间的平衡。
             </p>
             <a
               className="mt-3 flex flex-row justify-center items-center text-[0.9rem] text-primary hover:underline gap-x-2"
