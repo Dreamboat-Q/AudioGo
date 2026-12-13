@@ -33,9 +33,7 @@ describe('ManualConnect', () => {
 
   it('disables connect button when input is empty', () => {
     expandAndRender();
-    const buttons = screen
-      .getAllByRole('button')
-      .filter((b) => b.textContent?.trim() === '连接');
+    const buttons = screen.getAllByRole('button').filter((b) => b.textContent?.trim() === '连接');
     expect(buttons[0].hasAttribute('disabled')).toBe(true);
   });
 
