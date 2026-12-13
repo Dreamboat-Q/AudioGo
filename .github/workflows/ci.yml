@@ -60,11 +60,6 @@ jobs:
           bun run icons:generate
           cd ..
           python .github/scripts/verify-png-assets.py
-      - name: Capture canonical formatting for the localized settings drawer
-        working-directory: ./gemacast-mobile
-        run: |
-          bunx prettier src/components/settings/SettingsDrawer.tsx --write
-          cat src/components/settings/SettingsDrawer.tsx
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
