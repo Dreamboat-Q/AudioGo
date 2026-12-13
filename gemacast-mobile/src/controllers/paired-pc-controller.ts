@@ -33,7 +33,7 @@ export function usePairedPcController() {
       })
       .catch((error) => {
         if (active) {
-          useToastStore.getState().show('error', 'Could not load paired PCs', String(error));
+          useToastStore.getState().show('error', '无法读取已配对的电脑', String(error));
         }
       });
     return () => {
