@@ -60,6 +60,12 @@ jobs:
           bun run icons:generate
           cd ..
           python .github/scripts/verify-png-assets.py
+      - name: Show localized settings formatting diff
+        working-directory: ./gemacast-mobile
+        run: |
+          cp src/components/settings/SettingsDrawer.tsx /tmp/SettingsDrawer.tsx
+          bunx prettier src/components/settings/SettingsDrawer.tsx --write
+          diff -u /tmp/SettingsDrawer.tsx src/components/settings/SettingsDrawer.tsx || true
       - name: Prettier Format Check
         working-directory: ./gemacast-mobile
         run: bun run format:check
