@@ -77,7 +77,7 @@ export function GainSlider() {
           value={localDb}
           onChange={handleChange}
           className="gain-slider w-full"
-          aria-label="Audio gain"
+          aria-label="音频增益"
           style={
             {
               '--fill-pos': `calc(10px + (100% - 20px) * ${offset})`,
