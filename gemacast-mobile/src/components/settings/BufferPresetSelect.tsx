@@ -22,7 +22,7 @@ export function BufferPresetSelect() {
       description:
         sp.config.staticTargetMs != null
           ? `Fixed ${sp.config.staticTargetMs}ms buffer`
-          : 'User-saved preset',
+          : '用户保存的预设',
     }));
 
     return [...builtIn, ...saved];
