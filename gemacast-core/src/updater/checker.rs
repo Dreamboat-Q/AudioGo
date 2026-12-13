@@ -78,7 +78,6 @@ impl UpdateChecker {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::UPDATER_URL;
