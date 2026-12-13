@@ -125,7 +125,7 @@ describe('ConnectionReadout', () => {
     expect(screen.getByText('连接指标')).toBeTruthy();
     // Asserting on a phrase from the body proves the right entry was opened,
     // not merely that some dialog rendered.
-    expect(screen.getByText(/not a calibrated ear-to-ear measurement/)).toBeTruthy();
+    expect(screen.getByText(/不是经过校准的端到端听感延迟/)).toBeTruthy();
   });
 
   it('withdraws the help button along with the metrics it explains', () => {
