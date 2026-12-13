@@ -40,7 +40,7 @@ describe('ConnectionMetrics', () => {
     expect(screen.getByText('5 ms')).toBeTruthy();
     expect(screen.getByText('30–35 ms')).toBeTruthy();
     expect(screen.queryByText(/NaN|Infinity/)).toBeNull();
-    expect(screen.getByRole('img', { name: 'Recent latency readings' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '近期延迟读数' })).toBeTruthy();
   });
 
   it('renders recent latency history separately from the primary reading', () => {
@@ -52,7 +52,7 @@ describe('ConnectionMetrics', () => {
       />,
     );
 
-    expect(screen.getByRole('img', { name: 'Recent latency readings' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '近期延迟读数' })).toBeTruthy();
     expect(screen.getByText('30–35 ms')).toBeTruthy();
     expect(screen.getByText('~30')).toBeTruthy();
   });
@@ -117,7 +117,7 @@ describe('ConnectionMetrics', () => {
     expect(screen.getByText('Android 输出队列')).toBeTruthy();
     expect(screen.getByText('网络往返时间')).toBeTruthy();
     expect(screen.getByText('抖动')).toBeTruthy();
-    expect(screen.getByText(/not a calibrated ear-to-ear measurement/)).toBeTruthy();
+    expect(screen.getByText(/不是经过校准的端到端听感延迟/)).toBeTruthy();
   });
 
   it('shows a lower bound from the available phone buffer when the output queue is unavailable', () => {
