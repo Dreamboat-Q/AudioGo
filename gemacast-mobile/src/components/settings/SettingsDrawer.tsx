@@ -49,7 +49,7 @@ export function SettingsDrawer() {
         className="fixed left-5 z-40 flex items-center justify-center rounded-full p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         style={{ top: 'max(1.5rem, env(safe-area-inset-top, 0px))' }}
         onClick={handleOpen}
-        aria-label="Open settings"
+        aria-label="打开设置"
       >
         <svg
           width="20"
@@ -85,7 +85,7 @@ export function SettingsDrawer() {
             type="button"
             className="text-muted-foreground transition-colors hover:text-foreground"
             onClick={handleClose}
-            aria-label="Close Settings"
+            aria-label="关闭设置"
           >
             <X className="h-5 w-5" />
           </button>
@@ -100,7 +100,7 @@ export function SettingsDrawer() {
 
           <div>
             <SectionLabel helpButton={help.renderHelpButton('buffer-preset')}>
-              Buffer Preset
+              缓冲预设
             </SectionLabel>
             <BufferPresetSelect />
             <CustomJitterConfig renderHelpButton={help.renderHelpButton} />
@@ -110,7 +110,7 @@ export function SettingsDrawer() {
 
           <div>
             <SectionLabel helpButton={help.renderHelpButton('audio-bitrate')}>
-              Audio Bitrate Quality
+              音频码率与音质
             </SectionLabel>
             <BitrateSelect />
           </div>
@@ -118,7 +118,7 @@ export function SettingsDrawer() {
           <SectionDivider />
 
           <div>
-            <SectionLabel helpButton={help.renderHelpButton('audio-gain')}>Audio Gain</SectionLabel>
+            <SectionLabel helpButton={help.renderHelpButton('audio-gain')}>音频增益</SectionLabel>
             <GainSlider />
           </div>
 
@@ -128,11 +128,11 @@ export function SettingsDrawer() {
             <div className="flex items-center justify-between">
               <div>
                 <SectionLabel helpButton={help.renderHelpButton('exclusive-mode')}>
-                  Exclusive Mode
+                  独占模式
                 </SectionLabel>
                 {!exclusiveSupported && (
                   <p className="-mt-1 text-[0.7rem] text-muted-foreground/70">
-                    Not supported on this device
+                    此设备不支持
                   </p>
                 )}
               </div>
@@ -142,11 +142,11 @@ export function SettingsDrawer() {
             <div className="flex items-center justify-between">
               <div>
                 <SectionLabel helpButton={help.renderHelpButton('match-pc-volume')}>
-                  Match Volume With PC
+                  与电脑音量同步
                 </SectionLabel>
                 {!volumeSyncSupported && (
                   <p className="-mt-1 text-[0.7rem] text-muted-foreground/70">
-                    Not reported by this PC
+                    电脑未提供此功能
                   </p>
                 )}
               </div>
@@ -155,14 +155,14 @@ export function SettingsDrawer() {
 
             <div className="flex items-center justify-between">
               <SectionLabel helpButton={help.renderHelpButton('keep-screen-on')}>
-                Keep Screen On
+                保持屏幕常亮
               </SectionLabel>
               <KeepScreenOnToggle />
             </div>
 
             <div className="flex items-center justify-between">
               <SectionLabel helpButton={help.renderHelpButton('auto-reconnect')}>
-                Auto Reconnect
+                自动重连
               </SectionLabel>
               <AutoReconnectToggle />
             </div>
@@ -171,13 +171,13 @@ export function SettingsDrawer() {
           <SectionDivider />
 
           <div>
-            <SectionLabel>Paired PCs</SectionLabel>
+            <SectionLabel>已配对的电脑</SectionLabel>
             <ForgetPcIdentity />
           </div>
 
           <div className="flex flex-col gap-y-1 mt-4 border-t border-border pt-6 text-center justify-center">
             <p className="text-xs text-muted-foreground">
-              5 GHz Wi-Fi is recommended for low latency. Use <em>Buffer Presets</em> above to trade
+              5 GHz Wi-Fi is recommended for low latency. Use <em>缓冲预设s</em> above to trade
               off between delay and stability.
             </p>
             <a
