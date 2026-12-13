@@ -61,7 +61,7 @@ describe('ManualConnect', () => {
     // once a stream is running — but it must stay up through every state where
     // the user might still need to reach something.
     it.each([
-      ['Connected', Status.Connected],
+      ['已连接', Status.Connected],
       ['Playing', Status.Playing],
       ['Paused', Status.Paused],
       ['Reconnecting', Status.Reconnecting],
