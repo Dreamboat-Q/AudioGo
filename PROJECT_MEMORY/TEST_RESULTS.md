@@ -401,3 +401,25 @@ Artifact links:
   - Public GPG key `870599602`, checksum manifest `870547403`, source archive `870547417` + sidecar `870547461`, dist manifest `870547406`, updater metadata `870600321`.
 - Project GPG fingerprint: `2F524D87BE62002ECC64F3B191328E45634037AA`. The GPG signing job created four detached signatures, but code audit found the script did not explicitly select the pinned local user or run an immediate `gpg --verify` / `VALIDSIG` check. This is a verification-process gap, not evidence that any published signature is invalid; follow-up hardening is tracked in BLOCKERS.md. Do not modify the already published v1.0.0 assets.
 - Physical Windows + Android acceptance remains NOT TESTED (0/15). No emulator or release job establishes audible physical playback, network recovery or calibrated ear-to-ear latency.
+
+
+## 2026-12-13 — PR #18 pinned GPG asset-signing hardening
+
+- Tested code SHA `f5d8365acc507c98c6f9d932629700bd528ffc71` (the PR branch's subsequent memory-only commit does not change code). CI Validation run `49059735252`: SUCCESS, all 9 jobs. Test Builds run `49059735141`: SUCCESS, all 4 jobs. Both run `head_sha` values equal the tested code SHA.
+- Release Signing Preflight job `150908281407` ran `.github/scripts/test-sign-release-assets.sh` and logged:
+  - `Verified pinned-key signature: audio-go.msi`
+  - `Verified pinned-key signature: audio-go.zip`
+  - `Verified pinned-key signature: audio-go.apk`
+  - `PASS: modified release asset fails detached-signature verification`
+  - `PASS: signing rejects an unavailable pinned fingerprint`
+  - `All pinned GPG release-asset signing tests passed.`
+- The test uses two disposable Ed25519 secret keys and configures the unrelated key as GPG's default, while the production script explicitly signs with `--local-user SIGNING_KEY_FINGERPRINT`; each signature is immediately verified and checked against the pinned signer/primary fingerprint.
+- Windows Test Builds job `150908216530`: SUCCESS. MSI custom-folder install, executable presence/launch, LocalSubnet TCP/UDP firewall rules, port exclusions, uninstall, cleanup and preservation of user-owned firewall rules passed.
+- Android APK build job `150908216796`: SUCCESS; Universal and ARM64 debug APKs uploaded. API31 emulator job `150913279934` and API36 emulator job `150913279910`: both SUCCESS; APK install, Activity/foreground-service lifecycle, Home/background, multicast-lock release and uninstall checks passed. A non-fatal emulator graphics message (`Failed to bind to texture: invalid color buffer`) appeared in the API31 log; the job completed successfully and the lifecycle test printed PASS.
+- Exact-head artifacts:
+  - Android Universal debug APK artifact `16654136809`, 269,723,691 bytes, SHA-256 `360b175215831ef9d27ac7255dc3f982c876edb9ef8799a4f8cdbbe6ca593039`, expires 2027-03-13.
+  - Windows x64 test package artifact `16653995452`, 5,410,642 bytes, SHA-256 `858b5a6b0a3d377a6706d74b538101fb1ed614d831f6e9a6f2b16c8998408854`, expires 2027-03-13.
+  - Windows MSI install-test artifact `16653691841`, 4,699,834 bytes, SHA-256 `04e11c75b3cb1a8aa4b703ecdb87e7a684ec16d674e63de4e626e837f22434f6`, expires 2026-12-16.
+  - Android ARM64 debug APK artifact `16653244625`, 72,297,113 bytes, SHA-256 `2794d0efbe5155230b17600a395f452f268dbf86d9c80252e4739b995cb4355f`, expires 2027-03-13.
+  - Opus frame benchmark artifact `16653222544`, 1,381 bytes, SHA-256 `0c66f816ab49c515d11a7c83eb96f552ccf03d2de6483ba9a0ed31abe19315bc`, expires 2027-03-13.
+- This validates the signing script and regression tests with disposable credentials; it does not re-sign or change the published v1.0.0 assets. Physical acceptance remains 0/15.

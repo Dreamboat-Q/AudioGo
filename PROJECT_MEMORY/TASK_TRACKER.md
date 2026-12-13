@@ -7,7 +7,7 @@
 - Published release ID `476258595`, tag `v1.0.0`, exact source `4b6531fde33e76338eb3de66212a35e9bcf21728`. Windows MSI/ZIP, Android Universal/ARM64 APKs, APK/asset signatures, pubkey, checksums, source archive, dist manifest and updater metadata are uploaded.
 - Source capability checklist remains 15/15; physical Windows + Android acceptance remains 0/15. Do not calculate a weighted overall percentage.
 - PR #4 remains Draft and must not merge wholesale: 220 ahead / 12 behind current main, 57 files changed, contains microphone and USB/ADB paths and restores a pilot tone; CPU sampler and UDP sender are already identical to main.
-- Independent release-script review found the GPG signer was not explicitly pinned and generated signatures were not immediately verified. A focused hardening change and disposable-key regression test are being prepared; do not re-sign or mutate already published v1.0.0 assets.
+- Independent release-script review found the GPG signer was not explicitly pinned and generated signatures were not immediately verified. PR #18 implements pinned signer selection, immediate VALIDSIG verification and disposable-key/tamper/wrong-fingerprint regression tests. Code SHA `f5d8365acc507c98c6f9d932629700bd528ffc71` passed CI 9/9 and Test Builds 4/4; query final live PR HEAD before merge. Do not re-sign or mutate already published v1.0.0 assets.
 
 ## 2026-12-11 — current merged-source checkpoint
 

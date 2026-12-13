@@ -889,3 +889,11 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Route audit of PR #4: 220 commits ahead / 12 behind current main, 57 changed files, draft and not mergeable. It includes microphone permissions/code, USB/ADB TCP transport and a pilot-tone keepalive regression. CPU sampler and UDP sender blobs are already identical to main, so wholesale merge or duplicate port is wrong.
 - Independent code audit identified GPG signer selection/verification gap; follow-up changes pin the project fingerprint as local user and verify every detached signature before upload. Add a disposable-key CI test with an unrelated second key and tamper/wrong-fingerprint negative cases.
 - Updated release, acceptance, tracker and blocker memory. Physical acceptance remains 0/15; no local repository/worktree was mounted.
+
+
+## 2026-12-13 — PR #18 signing hardening exact-source verification
+
+- Reviewed the v1.0.0 release job and found a signing assurance gap: the script used GPG's implicit default key and did not verify each detached signature before upload. This is not evidence that published v1.0.0 signatures are invalid.
+- PR #18 pins `--local-user` to the project fingerprint, verifies each signature immediately and requires the GPG `VALIDSIG` signer or primary fingerprint to match. Added disposable-key tests with a forced unrelated GPG default, asset tampering and an unavailable fingerprint.
+- Code SHA `f5d8365acc507c98c6f9d932629700bd528ffc71` passed CI Validation 9/9 and Test Builds 4/4. Windows MSI install/launch/uninstall/firewall checks and Android API31/API36 emulator install/launch/uninstall passed. Artifact IDs and digests are in TEST_RESULTS.md.
+- PR #18 remains open pending final exact-live-HEAD checks and protected merge. Physical acceptance remains 0/15.

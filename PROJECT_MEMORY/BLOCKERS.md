@@ -14,7 +14,7 @@ Record each materially different attempt with exact SHA, command/test, result an
 - Immediately verify each signature and require the VALIDSIG signing or primary fingerprint to equal the pinned project key.
 - Add disposable-key CI coverage with a second unrelated secret key, valid signature checks, tamper rejection and wrong-fingerprint fail-closed behavior.
 - Do not mutate or re-sign the already published v1.0.0 assets as part of this fix. Apply the hardened path to future releases.
-- Query the live branch HEAD and exact-head CI after the remediation PR is created; only merge through protected main.
+- PR #18 implements the remediation. Its code SHA `f5d8365acc507c98c6f9d932629700bd528ffc71` passed CI Validation 9/9 and Test Builds 4/4, including the disposable-key test with an unrelated default-key config, tamper rejection and wrong-fingerprint rejection. The current PR HEAD may include a later memory-only commit; query GitHub and require exact-head CI/Test Builds before merge through protected main.
 
 ## Separate physical acceptance gate — 0/15
 - Real Windows + Android acceptance remains NOT TESTED for volume/mute, PC restart/session expiry, Wi-Fi/AP/hotspot/DHCP/fallback, output routes, background/screen-off/Doze, jitter/loss, conversion and calibrated latency.
