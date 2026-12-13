@@ -25,7 +25,7 @@ export class UpdateController {
         useUpdateStore.getState().setUpToDate();
       }
     } catch (error) {
-      this.reportError('Update check failed', error);
+      this.reportError('检查更新失败', error);
     }
   }
 
