@@ -65,7 +65,7 @@ describe('StreamerCard', () => {
 
   it('disables button when isDisabled', () => {
     render(<StreamerCard {...defaultProps()} isDisabled />);
-    const btn = screen.getByRole('button', { name: /Connect to/i });
+    const btn = screen.getByRole('button', { name: /连接到/i });
     expect(btn.hasAttribute('disabled')).toBe(true);
   });
 
