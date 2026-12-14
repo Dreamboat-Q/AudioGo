@@ -143,6 +143,7 @@ if (($udpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw
 $userRuleName = "Audio-Go User-Owned Test Rule"
 $userRule = New-Object -ComObject HNetCfg.FWRule
 $userRule.Name = $userRuleName
+$userRule.Description = "User-owned rule used to verify Audio-Go uninstall safety"
 $userRule.ApplicationName = $exe
 $userRule.Protocol = 6
 $userRule.Direction = 1
@@ -153,6 +154,7 @@ $userRule.RemoteAddresses = "LocalSubnet"
 $userRule.LocalPorts = "*"
 $userRule.RemotePorts = "*"
 $userRule.InterfaceTypes = "All"
+$userRule.EdgeTraversal = $false
 $firewallPolicy.Rules.Add($userRule)
 Set-ItemProperty -Path $runKey -Name "Gemacast" -Value $exe
 $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
