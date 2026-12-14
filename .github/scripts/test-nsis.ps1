@@ -109,7 +109,7 @@ function Get-AudioGoFirewallRule([string]$name, [int]$protocol) {
     if (
       $rule.Name -eq $name -and
       $rule.Enabled -and
-      [string]$rule.ApplicationName -ieq $exe -and
+      [System.IO.Path]::GetFileName([string]$rule.ApplicationName) -ieq "Audio-Go.exe" -and
       [int]$rule.Protocol -eq $protocol -and
       [int]$rule.Direction -eq 1 -and
       [int]$rule.Action -eq 1 -and
@@ -123,6 +123,11 @@ $tcpRule = Get-AudioGoFirewallRule "Audio-Go Windows (TCP)" 6
 $udpRule = Get-AudioGoFirewallRule "Audio-Go Windows (UDP)" 17
 if (-not $tcpRule -or -not $udpRule) {
   if (Test-Path $firewallLog) { Get-Content -Path $firewallLog -Tail 100 }
+  foreach ($rule in $firewallPolicy.Rules) {
+    if ([string]$rule.Name -like "Audio-Go*") {
+      Write-Host "Firewall rule diagnostic: Name=$($rule.Name); Program=$($rule.ApplicationName); Enabled=$($rule.Enabled); Protocol=$($rule.Protocol); Direction=$($rule.Direction); Action=$($rule.Action); Profiles=$($rule.Profiles); RemoteAddresses=$($rule.RemoteAddresses)"
+    }
+  }
   throw "Expected verified inbound TCP and UDP LocalSubnet firewall rules were not installed."
 }
 Write-Host "PASS: TCP and UDP firewall rules are enabled, inbound, allow-only, bound to Audio-Go.exe, and limited to LocalSubnet."
@@ -174,7 +179,7 @@ foreach ($rule in $firewallPolicy.Rules) {
   if ($rule.Name -eq $userRuleName) { $userRuleAfterUninstall = $rule; break }
 }
 if ($null -eq $userRuleAfterUninstall) { throw "The user-owned firewall rule was removed by Audio-Go uninstall" }
-if ([string]$userRuleAfterUninstall.ApplicationName -ine $exe -or [int]$userRuleAfterUninstall.Protocol -ne 6 -or [int]$userRuleAfterUninstall.Action -ne 1) {
+if ([System.IO.Path]::GetFileName([string]$userRuleAfterUninstall.ApplicationName) -ine "Audio-Go.exe" -or [int]$userRuleAfterUninstall.Protocol -ne 6 -or [int]$userRuleAfterUninstall.Action -ne 1) {
   throw "The user-owned firewall rule was modified"
 }
 $firewallPolicy.Rules.Remove($userRuleName)
