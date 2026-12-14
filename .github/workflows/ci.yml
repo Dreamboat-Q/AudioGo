@@ -201,6 +201,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Verify one-shot Draft/tag provenance guards
         run: bash .github/scripts/test-resume-v1.0.0-release.sh
+      - name: Verify current-version signed tag publication contract
+        run: bash .github/scripts/test-publish-release-tag.sh
 
   release-rollback-safety:
     name: Release Rollback Safety
