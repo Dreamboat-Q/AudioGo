@@ -11,23 +11,29 @@ $logPath = Join-Path $env:TEMP 'Audio-Go-Firewall.log'
 function Write-FirewallLog([string]$Message) {
     Add-Content -Path $logPath -Value "$(Get-Date -Format o) $Message"
 }
+function Find-FirewallRule([string]$Name) {
+    foreach ($candidate in $policy.Rules) {
+        if ([string]$candidate.Name -eq $Name) { return $candidate }
+    }
+    return $null
+}
 $rules = @(
-    @{ Name = 'Audio-Go (TCP)'; Protocol = 'TCP' },
-    @{ Name = 'Audio-Go (UDP)'; Protocol = 'UDP' }
+    @{ Name = 'Audio-Go (TCP)'; Protocol = 6; ProtocolName = 'TCP' },
+    @{ Name = 'Audio-Go (UDP)'; Protocol = 17; ProtocolName = 'UDP' }
 )
 try {
-    Import-Module NetSecurity -ErrorAction Stop
     if (-not $ProgramPath) { throw 'ProgramPath is empty.' }
+    $ProgramPath = [System.IO.Path]::GetFullPath($ProgramPath)
     if ($Action -eq 'Add' -and -not (Test-Path -LiteralPath $ProgramPath -PathType Leaf)) {
         throw "The application executable does not exist: $ProgramPath"
     }
+    $policy = New-Object -ComObject HNetCfg.FwPolicy2
     foreach ($spec in $rules) {
-        $existingRules = @(Get-NetFirewallRule -DisplayName $spec.Name -ErrorAction SilentlyContinue)
-        foreach ($existingRule in $existingRules) {
-            $applicationFilter = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $existingRule
-            $existingProgram = [string]$applicationFilter.Program
+        $existingRule = Find-FirewallRule $spec.Name
+        if ($null -ne $existingRule) {
+            $existingProgram = [string]$existingRule.ApplicationName
             if ($existingProgram -ieq $ProgramPath) {
-                Remove-NetFirewallRule -InputObject $existingRule -ErrorAction Stop
+                $policy.Rules.Remove($spec.Name)
                 Write-FirewallLog "Removed previous managed rule '$($spec.Name)' for '$ProgramPath'."
             }
             elseif ($Action -eq 'Add') {
@@ -35,45 +41,41 @@ try {
             }
         }
         if ($Action -eq 'Add') {
-            $ruleParameters = @{
-                DisplayName = $spec.Name
-                Description = "Allow Audio-Go $($spec.Protocol) traffic from the local subnet"
-                Direction = 'Inbound'
-                Action = 'Allow'
-                Enabled = 'True'
-                Program = $ProgramPath
-                Protocol = $spec.Protocol
-                RemoteAddress = 'LocalSubnet'
-                Profile = 'Any'
-                PolicyStore = 'PersistentStore'
-                ErrorAction = 'Stop'
+            $rule = New-Object -ComObject HNetCfg.FWRule
+            $rule.Name = $spec.Name
+            $rule.Description = "Allow Audio-Go $($spec.ProtocolName) traffic from the local subnet"
+            $rule.ApplicationName = $ProgramPath
+            $rule.Protocol = [int]$spec.Protocol
+            $rule.Direction = 1
+            $rule.Enabled = $true
+            $rule.Profiles = 7
+            $rule.Action = 1
+            $rule.RemoteAddresses = 'LocalSubnet'
+            $rule.LocalPorts = '*'
+            $rule.RemotePorts = '*'
+            $rule.InterfaceTypes = 'All'
+            $rule.EdgeTraversal = $false
+            $policy.Rules.Add($rule)
+
+            $createdRule = Find-FirewallRule $spec.Name
+            if ($null -eq $createdRule) { throw "Firewall rule '$($spec.Name)' was not found after creation." }
+            $remoteAddresses = [string]$createdRule.RemoteAddresses
+            if (
+                -not $createdRule.Enabled -or
+                [string]$createdRule.ApplicationName -ine $ProgramPath -or
+                [int]$createdRule.Protocol -ne [int]$spec.Protocol -or
+                [int]$createdRule.Direction -ne 1 -or
+                [int]$createdRule.Action -ne 1 -or
+                (([int]$createdRule.Profiles -band 7) -ne 7) -or
+                $remoteAddresses -notmatch '(^|,)\s*LocalSubnet(\s*,|$)'
+            ) {
+                throw "Firewall rule '$($spec.Name)' failed read-back verification."
             }
-            New-NetFirewallRule @ruleParameters | Out-Null
-            $createdRules = @(Get-NetFirewallRule -DisplayName $spec.Name -ErrorAction Stop)
-            $verified = $false
-            foreach ($createdRule in $createdRules) {
-                $applicationFilter = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $createdRule
-                $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $createdRule
-                $addressFilter = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $createdRule
-                if ($createdRule.Enabled -eq 'True' -and $createdRule.Direction -eq 'Inbound' -and $createdRule.Action -eq 'Allow' -and $applicationFilter.Program -ieq $ProgramPath -and $portFilter.Protocol -eq $spec.Protocol -and @($addressFilter.RemoteAddress) -contains 'LocalSubnet') {
-                    $verified = $true
-                    break
-                }
-            }
-            if (-not $verified) {
-                throw "The firewall rule '$($spec.Name)' was created but did not pass read-back verification."
-            }
-            Write-FirewallLog "Verified '$($spec.Name)' ($($spec.Protocol), inbound, allow, LocalSubnet) for '$ProgramPath'."
+            Write-FirewallLog "Verified '$($spec.Name)' ($($spec.ProtocolName), inbound, allow, LocalSubnet) for '$ProgramPath'."
         }
         else {
-            $remainingManaged = @(
-                Get-NetFirewallRule -DisplayName $spec.Name -ErrorAction SilentlyContinue |
-                    Where-Object {
-                        $filter = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $_
-                        $filter.Program -ieq $ProgramPath
-                    }
-            )
-            if ($remainingManaged.Count -gt 0) {
+            $remainingRule = Find-FirewallRule $spec.Name
+            if ($null -ne $remainingRule -and [string]$remainingRule.ApplicationName -ieq $ProgramPath) {
                 throw "Managed firewall rule '$($spec.Name)' remains after removal."
             }
             Write-FirewallLog "Verified removal of '$($spec.Name)' for '$ProgramPath'."
@@ -83,6 +85,8 @@ try {
 }
 catch {
     Write-FirewallLog "ERROR: $($_.Exception.Message)"
+    Write-FirewallLog "ERROR TYPE: $($_.Exception.GetType().FullName)"
+    Write-FirewallLog "ERROR DETAILS: $($_ | Out-String)"
     Write-Error "Audio-Go firewall configuration failed: $($_.Exception.Message)"
     exit 1
 }

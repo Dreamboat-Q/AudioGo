@@ -60,8 +60,9 @@ if ($proc.ExitCode -ne 0) {
   Write-Host "Partial installation state: installDir=$(Test-Path $installDir); exe=$(Test-Path $exe)"
   $legacyAfterFailure = @($windowsInstaller.RelatedProducts($legacyUpgradeCode))
   Write-Host "Legacy MSI products after failed install: $($legacyAfterFailure.Count)"
-  $tcpAfterFailure = @(Get-NetFirewallRule -DisplayName "Audio-Go (TCP)" -ErrorAction SilentlyContinue)
-  $udpAfterFailure = @(Get-NetFirewallRule -DisplayName "Audio-Go (UDP)" -ErrorAction SilentlyContinue)
+  $firewallPolicy = New-Object -ComObject HNetCfg.FwPolicy2
+  $tcpAfterFailure = @($firewallPolicy.Rules | Where-Object { $_.Name -eq "Audio-Go (TCP)" })
+  $udpAfterFailure = @($firewallPolicy.Rules | Where-Object { $_.Name -eq "Audio-Go (UDP)" })
   Write-Host "Firewall rules after failed install: TCP=$($tcpAfterFailure.Count), UDP=$($udpAfterFailure.Count)"
   throw "Silent install failed: $($proc.ExitCode)"
 }
@@ -93,19 +94,24 @@ Write-Host "PASS: Audio-Go stayed running for the 5-second startup smoke test"
 Stop-Process -Id $app.Id -Force
 Start-Sleep -Seconds 2
 
-function Get-AudioGoFirewallRule([string]$name, [string]$protocol) {
-  foreach ($rule in @(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)) {
-    $application = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule
-    $port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule
-    $address = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $rule
-    if ($rule.Enabled -eq "True" -and $rule.Direction -eq "Inbound" -and $rule.Action -eq "Allow" -and $application.Program -ieq $exe -and $port.Protocol -eq $protocol -and @($address.RemoteAddress) -contains "LocalSubnet") {
-      return $rule
-    }
+$firewallPolicy = New-Object -ComObject HNetCfg.FwPolicy2
+function Get-AudioGoFirewallRule([string]$name, [int]$protocol) {
+  foreach ($rule in $firewallPolicy.Rules) {
+    if (
+      $rule.Name -eq $name -and
+      $rule.Enabled -and
+      [string]$rule.ApplicationName -ieq $exe -and
+      [int]$rule.Protocol -eq $protocol -and
+      [int]$rule.Direction -eq 1 -and
+      [int]$rule.Action -eq 1 -and
+      (([int]$rule.Profiles -band 7) -eq 7) -and
+      [string]$rule.RemoteAddresses -match '(^|,)\s*LocalSubnet(\s*,|$)'
+    ) { return $rule }
   }
   return $null
 }
-$tcpRule = Get-AudioGoFirewallRule "Audio-Go (TCP)" "TCP"
-$udpRule = Get-AudioGoFirewallRule "Audio-Go (UDP)" "UDP"
+$tcpRule = Get-AudioGoFirewallRule "Audio-Go (TCP)" 6
+$udpRule = Get-AudioGoFirewallRule "Audio-Go (UDP)" 17
 if (-not $tcpRule -or -not $udpRule) {
   if (Test-Path $firewallLog) { Get-Content -Path $firewallLog -Tail 100 }
   throw "Expected verified inbound TCP and UDP LocalSubnet firewall rules were not installed."
@@ -121,7 +127,19 @@ if (($tcpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw
 if (($udpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw "UDP port range 23555-23559 was not reserved" }
 
 $userRuleName = "Audio-Go User-Owned Test Rule"
-New-NetFirewallRule -DisplayName $userRuleName -Direction Inbound -Action Allow -Enabled True -Program $exe -Protocol TCP -RemoteAddress LocalSubnet -Profile Any | Out-Null
+$userRule = New-Object -ComObject HNetCfg.FWRule
+$userRule.Name = $userRuleName
+$userRule.ApplicationName = $exe
+$userRule.Protocol = 6
+$userRule.Direction = 1
+$userRule.Enabled = $true
+$userRule.Profiles = 7
+$userRule.Action = 1
+$userRule.RemoteAddresses = "LocalSubnet"
+$userRule.LocalPorts = "*"
+$userRule.RemotePorts = "*"
+$userRule.InterfaceTypes = "All"
+$firewallPolicy.Rules.Add($userRule)
 Set-ItemProperty -Path $runKey -Name "Gemacast" -Value $exe
 $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
 if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed: $($uninstall.ExitCode)" }
@@ -133,17 +151,23 @@ $runPropertiesAfterUninstall = $runValuesAfterUninstall.PSObject.Properties.Name
 if ($runPropertiesAfterUninstall -contains "Audio-Go" -or $runPropertiesAfterUninstall -contains "Gemacast") {
   throw "Audio-Go or legacy startup registry value remains after uninstall"
 }
+$firewallPolicy = New-Object -ComObject HNetCfg.FwPolicy2
 foreach ($managedRuleName in @("Audio-Go (TCP)", "Audio-Go (UDP)")) {
-  foreach ($rule in @(Get-NetFirewallRule -DisplayName $managedRuleName -ErrorAction SilentlyContinue)) {
-    $application = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule
-    if ($application.Program -ieq $exe) { throw "Audio-Go firewall rule remains after uninstall: $managedRuleName" }
+  foreach ($rule in $firewallPolicy.Rules) {
+    if ($rule.Name -eq $managedRuleName -and [string]$rule.ApplicationName -ieq $exe) {
+      throw "Audio-Go firewall rule remains after uninstall: $managedRuleName"
+    }
   }
 }
-$userRule = Get-NetFirewallRule -DisplayName $userRuleName -ErrorAction SilentlyContinue
-if (-not $userRule) { throw "The user-owned firewall rule was removed by Audio-Go uninstall" }
-$userRuleApplication = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $userRule
-if ($userRuleApplication.Program -ine $exe) { throw "The user-owned firewall rule was modified" }
-Remove-NetFirewallRule -InputObject $userRule -ErrorAction Stop
+$userRuleAfterUninstall = $null
+foreach ($rule in $firewallPolicy.Rules) {
+  if ($rule.Name -eq $userRuleName) { $userRuleAfterUninstall = $rule; break }
+}
+if ($null -eq $userRuleAfterUninstall) { throw "The user-owned firewall rule was removed by Audio-Go uninstall" }
+if ([string]$userRuleAfterUninstall.ApplicationName -ine $exe -or [int]$userRuleAfterUninstall.Protocol -ne 6 -or [int]$userRuleAfterUninstall.Action -ne 1) {
+  throw "The user-owned firewall rule was modified"
+}
+$firewallPolicy.Rules.Remove($userRuleName)
 $tcpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=tcp
 $udpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=udp
 if (($tcpRangesAfter -join [Environment]::NewLine) -match '23555\s+23559') { throw "TCP port reservation remains after uninstall" }
