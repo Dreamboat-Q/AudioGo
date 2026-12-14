@@ -10,7 +10,7 @@ on:
       - gemacast-mobile/package.json
       - gemacast-mobile/src-tauri/tauri.conf.json
       - .release-please-manifest.json
-      # One-shot marker starts the first signed release when PR #9 reaches main.
+      # Retain the one-shot first-release marker for recovery/compatibility.
       - .github/release/first-production-release.ready
   workflow_dispatch:
 
@@ -33,15 +33,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Validate the 1.0.0 version contract
+      - name: Validate the release version contract
         id: version
         shell: bash
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < version.txt)"
-          if [[ "$version" != "1.0.0" ]]; then
-            echo "::notice::version.txt is $version; this workflow only publishes the requested 1.0.0 tag."
-            exit 0
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version.txt must contain a stable semantic version (MAJOR.MINOR.PATCH); got: $version"
+            exit 1
           fi
           python3 - "$version" <<'PY'
           import json
@@ -78,7 +78,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Validate signing materials before creating the release tag
-        if: ${{ steps.version.outputs.version == '1.0.0' }}
+        if: ${{ steps.version.outputs.version != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -90,7 +90,7 @@ jobs:
         run: bash .github/scripts/preflight-release-signing.sh
 
       - name: Push annotated release tag
-        if: ${{ steps.version.outputs.version == '1.0.0' }}
+        if: ${{ steps.version.outputs.version != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
