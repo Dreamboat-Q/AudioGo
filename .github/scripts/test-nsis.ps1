@@ -141,13 +141,12 @@ if (($tcpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw
 if (($udpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw "UDP port range 23555-23559 was not reserved" }
 
 $userRuleName = "Audio-Go User-Owned Test Rule"
-# Create the independent, user-owned fixture through the supported NetSecurity
-# cmdlet. Direct COM Rules.Add rejected this otherwise valid rule on hosted
-# Windows runners (E_INVALIDARG / "Value does not fall within the expected range").
-# Keep COM enumeration below so the test still verifies the installed policy
-# that the uninstaller must preserve.
-Remove-NetFirewallRule -DisplayName $userRuleName -ErrorAction SilentlyContinue
-New-NetFirewallRule -DisplayName $userRuleName -Description "User-owned rule used to verify Audio-Go uninstall safety" -Direction Inbound -Program $exe -Protocol TCP -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null
+# Create the independent, user-owned fixture through netsh. Direct COM
+# Rules.Add and New-NetFirewallRule both returned E_INVALIDARG on the hosted
+# Windows runner, while netsh is already used by this test for port reservations.
+& $netsh advfirewall firewall delete rule "name=$userRuleName" | Out-Null
+& $netsh advfirewall firewall add rule "name=$userRuleName" dir=in action=allow "program=$exe" protocol=TCP enable=yes profile=any | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Unable to create the user-owned firewall fixture (netsh exit $LASTEXITCODE)" }
 $userRuleBeforeUninstall = $null
 foreach ($rule in $firewallPolicy.Rules) {
   if ($rule.Name -eq $userRuleName) { $userRuleBeforeUninstall = $rule; break }
@@ -181,7 +180,8 @@ if ($null -eq $userRuleAfterUninstall) { throw "The user-owned firewall rule was
 if ([System.IO.Path]::GetFileName([string]$userRuleAfterUninstall.ApplicationName) -ine "Audio-Go.exe" -or [int]$userRuleAfterUninstall.Protocol -ne 6 -or [int]$userRuleAfterUninstall.Action -ne 1) {
   throw "The user-owned firewall rule was modified"
 }
-$null = Remove-NetFirewallRule -DisplayName $userRuleName -ErrorAction Stop
+& $netsh advfirewall firewall delete rule "name=$userRuleName" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Unable to remove the user-owned firewall fixture (netsh exit $LASTEXITCODE)" }
 $tcpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=tcp
 $udpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=udp
 if (($tcpRangesAfter -join [Environment]::NewLine) -match '23555\s+23559') { throw "TCP port reservation remains after uninstall" }
