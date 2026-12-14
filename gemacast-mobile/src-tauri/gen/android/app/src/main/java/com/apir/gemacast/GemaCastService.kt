@@ -380,7 +380,7 @@ class GemaCastService : Service() {
         val disconnectIntent = Intent(this, GemaCastService::class.java).apply { action = "USER_DISCONNECT" }
         val pendingDisconnectIntent = PendingIntent.getService(this, 1, disconnectIntent, PendingIntent.FLAG_IMMUTABLE)
 
-        val playPauseActionText = if (isPlayingState) "停止" else "继续播放"
+        val playPauseActionText = if (isPlayingState) "暂停" else "继续播放"
         val playPauseIcon = if (isPlayingState) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         val playPauseIntent = Intent(this, GemaCastService::class.java).apply { action = if (isPlayingState) "USER_PAUSE" else "USER_RESUME" }
         val pendingPlayPauseIntent = PendingIntent.getService(this, 4, playPauseIntent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -393,7 +393,7 @@ class GemaCastService : Service() {
             .setOngoing(isPlayingState)
             .setSilent(true)
             .addAction(playPauseIcon, playPauseActionText, pendingPlayPauseIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Disconnect", pendingDisconnectIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "断开连接", pendingDisconnectIntent)
             .setStyle(
                 MediaStyle()
                     .setShowActionsInCompactView(0, 1)

@@ -26,6 +26,7 @@ if (-not $nsisPath) {
 foreach ($requiredPath in @(
     "gemacast-mobile\src-tauri\icons\icon.ico",
     ".github\scripts\remove-legacy-msi.ps1",
+    ".github\scripts\manage-firewall.ps1",
     "wix\nsis\staging\Audio-Go.exe"
 )) {
     if (-not (Test-Path $requiredPath)) {

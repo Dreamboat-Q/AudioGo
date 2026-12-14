@@ -41,7 +41,17 @@ $installerDiagnosticLog = Join-Path $env:TEMP "Audio-Go-Setup-Diagnostic.log"
 $firewallLog = Join-Path $env:TEMP "Audio-Go-Firewall.log"
 Remove-Item -Force -ErrorAction SilentlyContinue $installerLog, $msiMigrationLog, $installerDiagnosticLog, $firewallLog
 $exe = Join-Path $installDir "Audio-Go.exe"
-$proc = Start-Process -FilePath $installer -ArgumentList "/S", "/LOG=$installerLog", "/D=$installDir" -Wait -PassThru
+$proc = Start-Process -FilePath $installer -ArgumentList "/S", "/LOG=$installerLog", "/D=$installDir" -PassThru
+if (-not $proc.WaitForExit(180000)) {
+  Write-Host "NSIS installer exceeded the 180-second silent-install timeout."
+  Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+  if (Test-Path $installerLog) { Get-Content -Path $installerLog -Tail 100 }
+  if (Test-Path $installerDiagnosticLog) { Get-Content -Path $installerDiagnosticLog -Tail 100 }
+  if (Test-Path $msiMigrationLog) { Get-Content -Path $msiMigrationLog -Tail 100 }
+  if (Test-Path $firewallLog) { Get-Content -Path $firewallLog -Tail 100 }
+  throw "Silent installer did not exit within 180 seconds."
+}
+$proc.Refresh()
 if ($proc.ExitCode -ne 0) {
   if (Test-Path $installerLog) { Write-Host "NSIS installer log:"; Get-Content -Path $installerLog -Tail 100 }
   if (Test-Path $installerDiagnosticLog) { Write-Host "NSIS diagnostic log:"; Get-Content -Path $installerDiagnosticLog -Tail 100 }

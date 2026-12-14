@@ -36,7 +36,9 @@ Section "Audio-Go" SEC_MAIN
   FileClose $9
   ${If} $0 != 0
     DetailPrint "Legacy MSI cleanup failed (PowerShell exit code: $0)"
+    IfSilent legacy_msi_failed
     MessageBox MB_ICONSTOP "无法自动卸载旧版安装程序。请先在 Windows“已安装的应用”中卸载旧版本，再重新运行此安装程序。"
+    legacy_msi_failed:
     Abort
   ${EndIf}
   SetOutPath "$INSTDIR"
@@ -51,7 +53,9 @@ Section "Audio-Go" SEC_MAIN
     Delete "$INSTDIR\manage-firewall.ps1"
     Delete "$INSTDIR\Audio-Go.exe"
     RMDir "$INSTDIR"
+    IfSilent firewall_setup_failed
     MessageBox MB_ICONSTOP "无法配置 Audio-Go 局域网防火墙规则。安装已中止，请检查 Windows 防火墙服务或安全软件后重试。"
+    firewall_setup_failed:
     Abort
   ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
