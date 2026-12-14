@@ -41,6 +41,19 @@ Section "Audio-Go" SEC_MAIN
   ${EndIf}
   SetOutPath "$INSTDIR"
   File "wix\nsis\staging\Audio-Go.exe"
+  File ".github\scripts\manage-firewall.ps1"
+  ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\manage-firewall.ps1" -Action Add -ProgramPath "$INSTDIR\Audio-Go.exe"' $0
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "Firewall configuration exit code: $0$\r$\n"
+  FileClose $9
+  ${If} $0 != 0
+    ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\manage-firewall.ps1" -Action Remove -ProgramPath "$INSTDIR\Audio-Go.exe"' $1
+    Delete "$INSTDIR\manage-firewall.ps1"
+    Delete "$INSTDIR\Audio-Go.exe"
+    RMDir "$INSTDIR"
+    MessageBox MB_ICONSTOP "无法配置 Audio-Go 局域网防火墙规则。安装已中止，请检查 Windows 防火墙服务或安全软件后重试。"
+    Abort
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Audio-Go"
   CreateShortcut "$SMPROGRAMS\Audio-Go\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
@@ -57,23 +70,7 @@ Section "Audio-Go" SEC_MAIN
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoRepair" 1
-  ExecWait '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall add rule name="Audio-Go (TCP)" dir=in action=allow program="$INSTDIR\Audio-Go.exe" protocol=TCP remoteip=localsubnet profile=any' $0
-  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
-  FileWrite $9 "TCP firewall add exit code: $0$\r$\n"
-  FileClose $9
-  ${If} $0 != 0
-    DetailPrint "Failed to add Audio-Go TCP firewall rule (netsh exit code: $0)"
-    Abort
-  ${EndIf}
-  ExecWait '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall add rule name="Audio-Go (UDP)" dir=in action=allow program="$INSTDIR\Audio-Go.exe" protocol=UDP remoteip=localsubnet profile=any' $0
-  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
-  FileWrite $9 "UDP firewall add exit code: $0$\r$\n"
-  FileClose $9
-  ${If} $0 != 0
-    DetailPrint "Failed to add Audio-Go UDP firewall rule (netsh exit code: $0)"
-    ExecWait '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall delete rule name="Audio-Go (TCP)" program="$INSTDIR\Audio-Go.exe"' $1
-    Abort
-  ${EndIf}
+  ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 add excludedportrange protocol=tcp startport=23555 numberofports=5 store=persistent' $0
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 add excludedportrange protocol=tcp startport=23555 numberofports=5 store=persistent' $0
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
   FileWrite $9 "TCP port reservation exit code: $0$\r$\n"
@@ -85,13 +82,16 @@ Section "Audio-Go" SEC_MAIN
 SectionEnd
 Section "Uninstall"
   ExecWait '"$WINDIR\Sysnative\taskkill.exe" /IM Audio-Go.exe /T /F' $0
-  ExecWait '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall delete rule name="Audio-Go (TCP)" program="$INSTDIR\Audio-Go.exe"' $0
-  ExecWait '"$WINDIR\Sysnative\netsh.exe" advfirewall firewall delete rule name="Audio-Go (UDP)" program="$INSTDIR\Audio-Go.exe"' $0
+  ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\manage-firewall.ps1" -Action Remove -ProgramPath "$INSTDIR\Audio-Go.exe"' $0
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "Firewall removal exit code: $0$\r$\n"
+  FileClose $9
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 delete excludedportrange protocol=tcp startport=23555 numberofports=5 store=persistent' $0
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 delete excludedportrange protocol=udp startport=23555 numberofports=5 store=persistent' $0
   Delete "$DESKTOP\Audio-Go.lnk"
   Delete "$SMPROGRAMS\Audio-Go\Audio-Go.lnk"
   RMDir "$SMPROGRAMS\Audio-Go"
+  Delete "$INSTDIR\manage-firewall.ps1"
   Delete "$INSTDIR\Audio-Go.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
