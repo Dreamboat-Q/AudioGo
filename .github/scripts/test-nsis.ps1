@@ -73,6 +73,7 @@ if (-not (Test-Path $uninstaller)) { throw "Uninstaller missing" }
 
 $legacyProductsAfterInstall = @($windowsInstaller.RelatedProducts($legacyUpgradeCode))
 if ($legacyProductsAfterInstall.Count -ne 0) { throw "Previous Gemacast MSI product remains installed after Audio-Go setup" }
+$firewallPolicy = New-Object -ComObject HNetCfg.FwPolicy2
 $legacyFirewallRules = @(
   $firewallPolicy.Rules | Where-Object {
     $_.Name -in @("Audio-Go (TCP)", "Audio-Go (UDP)") -and
