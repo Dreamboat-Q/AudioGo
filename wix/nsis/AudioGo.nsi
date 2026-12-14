@@ -28,11 +28,10 @@ Section "Audio-Go" SEC_MAIN
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" w
   FileWrite $9 "NSIS started. WINDIR=$WINDIR SYSDIR=$SYSDIR INSTDIR=$INSTDIR$\r$\n"
   FileClose $9
-  SetOutPath "$PLUGINSDIR"
-  File ".github\scripts\remove-legacy-msi.ps1"
   SetOutPath "$INSTDIR"
   File "wix\nsis\staging\Audio-Go.exe"
   File ".github\scripts\manage-firewall.ps1"
+  File ".github\scripts\remove-legacy-msi.ps1"
   ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\manage-firewall.ps1" -Action Add -ProgramPath "$INSTDIR\Audio-Go.exe"' $0
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
   FileWrite $9 "Firewall configuration exit code: $0$\r$\n"
@@ -47,12 +46,14 @@ Section "Audio-Go" SEC_MAIN
     firewall_setup_failed:
     Abort
   ${EndIf}
-  ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\remove-legacy-msi.ps1"' $0
+  ReadRegStr $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
+  ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\remove-legacy-msi.ps1"' $0
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
   FileWrite $9 "Legacy MSI cleanup exit code: $0$\r$\n"
   FileClose $9
   ${If} $0 != 0
     ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\manage-firewall.ps1" -Action Remove -ProgramPath "$INSTDIR\Audio-Go.exe"' $1
+    Delete "$INSTDIR\remove-legacy-msi.ps1"
     Delete "$INSTDIR\manage-firewall.ps1"
     Delete "$INSTDIR\Audio-Go.exe"
     RMDir "$INSTDIR"
@@ -62,13 +63,13 @@ Section "Audio-Go" SEC_MAIN
     legacy_msi_failed:
     Abort
   ${EndIf}
+  Delete "$INSTDIR\remove-legacy-msi.ps1"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Audio-Go"
   CreateShortcut "$SMPROGRAMS\Audio-Go\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
   CreateShortcut "$DESKTOP\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
   WriteRegStr HKLM "Software\Audio-Go" "InstallDir" "$INSTDIR"
-  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
-  ${If} $0 != ""
+  ${If} $2 != ""
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Audio-Go" '"$INSTDIR\Audio-Go.exe"'
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
   ${EndIf}
@@ -98,6 +99,7 @@ Section "Uninstall"
   Delete "$DESKTOP\Audio-Go.lnk"
   Delete "$SMPROGRAMS\Audio-Go\Audio-Go.lnk"
   RMDir "$SMPROGRAMS\Audio-Go"
+  Delete "$INSTDIR\remove-legacy-msi.ps1"
   Delete "$INSTDIR\manage-firewall.ps1"
   Delete "$INSTDIR\Audio-Go.exe"
   Delete "$INSTDIR\Uninstall.exe"

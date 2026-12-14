@@ -70,6 +70,7 @@ if ($proc.ExitCode -ne 0) {
 if (-not (Test-Path $exe)) { throw "Audio-Go.exe missing after installation" }
 $uninstaller = Join-Path $installDir "Uninstall.exe"
 if (-not (Test-Path $uninstaller)) { throw "Uninstaller missing" }
+if (Test-Path (Join-Path $installDir "remove-legacy-msi.ps1")) { throw "Legacy MSI migration helper was not removed after install" }
 
 $legacyProductsAfterInstall = @($windowsInstaller.RelatedProducts($legacyUpgradeCode))
 if ($legacyProductsAfterInstall.Count -ne 0) { throw "Previous Gemacast MSI product remains installed after Audio-Go setup" }
@@ -154,6 +155,7 @@ if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed: $($uninstall.Ex
 
 if (Test-Path $installDir) { throw "Install directory remains after uninstall" }
 if (Test-Path (Join-Path $installDir "manage-firewall.ps1")) { throw "Firewall helper remains after uninstall" }
+if (Test-Path (Join-Path $installDir "remove-legacy-msi.ps1")) { throw "Legacy MSI migration helper remains after uninstall" }
 $runValuesAfterUninstall = Get-ItemProperty -Path $runKey
 $runPropertiesAfterUninstall = $runValuesAfterUninstall.PSObject.Properties.Name
 if ($runPropertiesAfterUninstall -contains "Audio-Go" -or $runPropertiesAfterUninstall -contains "Gemacast") {
