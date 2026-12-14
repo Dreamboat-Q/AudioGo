@@ -29,7 +29,7 @@ expected = sys.argv[1]
 cargo_text = Path("Cargo.toml").read_text()
 lock_text = Path("Cargo.lock").read_text()
 cargo_match = re.search(
-    r'(?ms)^\\[workspace\\.package\\]\\s+.*?^version\\s*=\\s*"([^"]+)"',
+    r'(?ms)^\[workspace\.package\]\s+.*?^version\s*=\s*"([^"]+)"',
     cargo_text,
 )
 if not cargo_match:
@@ -44,10 +44,10 @@ values = {
     "release-please manifest": manifest["."],
 }
 workspace = {}
-blocks = re.findall(r'(?ms)^\\[\\[package\\]\\]\\n(.*?)(?=^\\[\\[package\\]\\]|\\Z)', lock_text)
+blocks = re.findall(r'(?ms)^\[\[package\]\]\n(.*?)(?=^\[\[package\]\]|\Z)', lock_text)
 for block in blocks:
-    name = re.search(r'(?m)^name\\s*=\\s*"([^"]+)"', block)
-    version = re.search(r'(?m)^version\\s*=\\s*"([^"]+)"', block)
+    name = re.search(r'(?m)^name\s*=\s*"([^"]+)"', block)
+    version = re.search(r'(?m)^version\s*=\s*"([^"]+)"', block)
     if name and version and name.group(1) in {"gemacast-core", "gemacast-mobile", "gemacast-pc"}:
         workspace[name.group(1)] = version.group(1)
 if set(workspace) != {"gemacast-core", "gemacast-mobile", "gemacast-pc"}:
