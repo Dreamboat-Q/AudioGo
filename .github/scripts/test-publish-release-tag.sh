@@ -21,27 +21,35 @@ require 'gh workflow run release.yml --ref main'
 
 python3 - "$version" <<'PY'
 import json
+import re
 import sys
-import tomllib
 from pathlib import Path
 
 expected = sys.argv[1]
-cargo = tomllib.loads(Path("Cargo.toml").read_text())
-lock = tomllib.loads(Path("Cargo.lock").read_text())
+cargo_text = Path("Cargo.toml").read_text()
+lock_text = Path("Cargo.lock").read_text()
+cargo_match = re.search(
+    r'(?ms)^\\[workspace\\.package\\]\\s+.*?^version\\s*=\\s*"([^"]+)"',
+    cargo_text,
+)
+if not cargo_match:
+    raise SystemExit("FAIL: Cargo.toml workspace package version was not found")
 package = json.loads(Path("gemacast-mobile/package.json").read_text())
 tauri = json.loads(Path("gemacast-mobile/src-tauri/tauri.conf.json").read_text())
 manifest = json.loads(Path(".release-please-manifest.json").read_text())
 values = {
-    "Cargo.toml": cargo["workspace"]["package"]["version"],
+    "Cargo.toml": cargo_match.group(1),
     "package.json": package["version"],
     "tauri.conf.json": tauri["version"],
     "release-please manifest": manifest["."],
 }
-workspace = {
-    p["name"]: p["version"]
-    for p in lock["package"]
-    if p["name"] in {"gemacast-core", "gemacast-mobile", "gemacast-pc"}
-}
+workspace = {}
+blocks = re.findall(r'(?ms)^\\[\\[package\\]\\]\\n(.*?)(?=^\\[\\[package\\]\\]|\\Z)', lock_text)
+for block in blocks:
+    name = re.search(r'(?m)^name\\s*=\\s*"([^"]+)"', block)
+    version = re.search(r'(?m)^version\\s*=\\s*"([^"]+)"', block)
+    if name and version and name.group(1) in {"gemacast-core", "gemacast-mobile", "gemacast-pc"}:
+        workspace[name.group(1)] = version.group(1)
 if set(workspace) != {"gemacast-core", "gemacast-mobile", "gemacast-pc"}:
     raise SystemExit(f"FAIL: unexpected Cargo.lock workspace packages: {workspace}")
 values.update({f"Cargo.lock:{name}": version for name, version in workspace.items()})
