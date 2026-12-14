@@ -61,8 +61,8 @@ if ($proc.ExitCode -ne 0) {
   $legacyAfterFailure = @($windowsInstaller.RelatedProducts($legacyUpgradeCode))
   Write-Host "Legacy MSI products after failed install: $($legacyAfterFailure.Count)"
   $firewallPolicy = New-Object -ComObject HNetCfg.FwPolicy2
-  $tcpAfterFailure = @($firewallPolicy.Rules | Where-Object { $_.Name -eq "Audio-Go (TCP)" })
-  $udpAfterFailure = @($firewallPolicy.Rules | Where-Object { $_.Name -eq "Audio-Go (UDP)" })
+  $tcpAfterFailure = @($firewallPolicy.Rules | Where-Object { $_.Name -eq "Audio-Go Windows (TCP)" })
+  $udpAfterFailure = @($firewallPolicy.Rules | Where-Object { $_.Name -eq "Audio-Go Windows (UDP)" })
   Write-Host "Firewall rules after failed install: TCP=$($tcpAfterFailure.Count), UDP=$($udpAfterFailure.Count)"
   throw "Silent install failed: $($proc.ExitCode)"
 }
@@ -73,6 +73,13 @@ if (-not (Test-Path $uninstaller)) { throw "Uninstaller missing" }
 
 $legacyProductsAfterInstall = @($windowsInstaller.RelatedProducts($legacyUpgradeCode))
 if ($legacyProductsAfterInstall.Count -ne 0) { throw "Previous Gemacast MSI product remains installed after Audio-Go setup" }
+$legacyFirewallRules = @(
+  $firewallPolicy.Rules | Where-Object {
+    $_.Name -in @("Audio-Go (TCP)", "Audio-Go (UDP)") -and
+    [System.IO.Path]::GetFileName([string]$_.ApplicationName) -ieq "gemacast-pc.exe"
+  }
+)
+if ($legacyFirewallRules.Count -gt 0) { throw "Legacy MSI firewall rules remain after migration" }
 
 $runValuesAfterInstall = Get-ItemProperty -Path $runKey
 $runPropertiesAfterInstall = $runValuesAfterInstall.PSObject.Properties.Name
@@ -110,8 +117,8 @@ function Get-AudioGoFirewallRule([string]$name, [int]$protocol) {
   }
   return $null
 }
-$tcpRule = Get-AudioGoFirewallRule "Audio-Go (TCP)" 6
-$udpRule = Get-AudioGoFirewallRule "Audio-Go (UDP)" 17
+$tcpRule = Get-AudioGoFirewallRule "Audio-Go Windows (TCP)" 6
+$udpRule = Get-AudioGoFirewallRule "Audio-Go Windows (UDP)" 17
 if (-not $tcpRule -or -not $udpRule) {
   if (Test-Path $firewallLog) { Get-Content -Path $firewallLog -Tail 100 }
   throw "Expected verified inbound TCP and UDP LocalSubnet firewall rules were not installed."
@@ -152,7 +159,7 @@ if ($runPropertiesAfterUninstall -contains "Audio-Go" -or $runPropertiesAfterUni
   throw "Audio-Go or legacy startup registry value remains after uninstall"
 }
 $firewallPolicy = New-Object -ComObject HNetCfg.FwPolicy2
-foreach ($managedRuleName in @("Audio-Go (TCP)", "Audio-Go (UDP)")) {
+foreach ($managedRuleName in @("Audio-Go Windows (TCP)", "Audio-Go Windows (UDP)")) {
   foreach ($rule in $firewallPolicy.Rules) {
     if ($rule.Name -eq $managedRuleName -and [string]$rule.ApplicationName -ieq $exe) {
       throw "Audio-Go firewall rule remains after uninstall: $managedRuleName"

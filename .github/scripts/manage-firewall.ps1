@@ -18,8 +18,8 @@ function Find-FirewallRule([string]$Name) {
     return $null
 }
 $rules = @(
-    @{ Name = 'Audio-Go (TCP)'; Protocol = 6; ProtocolName = 'TCP' },
-    @{ Name = 'Audio-Go (UDP)'; Protocol = 17; ProtocolName = 'UDP' }
+    @{ Name = 'Audio-Go Windows (TCP)'; Protocol = 6; ProtocolName = 'TCP' },
+    @{ Name = 'Audio-Go Windows (UDP)'; Protocol = 17; ProtocolName = 'UDP' }
 )
 try {
     if (-not $ProgramPath) { throw 'ProgramPath is empty.' }
