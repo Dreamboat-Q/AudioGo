@@ -141,21 +141,18 @@ if (($tcpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw
 if (($udpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw "UDP port range 23555-23559 was not reserved" }
 
 $userRuleName = "Audio-Go User-Owned Test Rule"
-$userRule = New-Object -ComObject HNetCfg.FWRule
-$userRule.Name = $userRuleName
-$userRule.Description = "User-owned rule used to verify Audio-Go uninstall safety"
-$userRule.ApplicationName = $exe
-$userRule.Protocol = 6
-$userRule.Direction = 1
-$userRule.Enabled = $true
-$userRule.Profiles = 7
-$userRule.Action = 1
-$userRule.RemoteAddresses = "LocalSubnet"
-$userRule.LocalPorts = "*"
-$userRule.RemotePorts = "*"
-$userRule.InterfaceTypes = "All"
-$userRule.EdgeTraversal = $false
-$firewallPolicy.Rules.Add($userRule)
+# Create the independent, user-owned fixture through the supported NetSecurity
+# cmdlet. Direct COM Rules.Add rejected this otherwise valid rule on hosted
+# Windows runners (E_INVALIDARG / "Value does not fall within the expected range").
+# Keep COM enumeration below so the test still verifies the installed policy
+# that the uninstaller must preserve.
+Remove-NetFirewallRule -DisplayName $userRuleName -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName $userRuleName -Description "User-owned rule used to verify Audio-Go uninstall safety" -Direction Inbound -Program $exe -Protocol TCP -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null
+$userRuleBeforeUninstall = $null
+foreach ($rule in $firewallPolicy.Rules) {
+  if ($rule.Name -eq $userRuleName) { $userRuleBeforeUninstall = $rule; break }
+}
+if ($null -eq $userRuleBeforeUninstall) { throw "The user-owned firewall fixture was not created" }
 Set-ItemProperty -Path $runKey -Name "Gemacast" -Value $exe
 $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
 if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed: $($uninstall.ExitCode)" }
@@ -184,7 +181,7 @@ if ($null -eq $userRuleAfterUninstall) { throw "The user-owned firewall rule was
 if ([System.IO.Path]::GetFileName([string]$userRuleAfterUninstall.ApplicationName) -ine "Audio-Go.exe" -or [int]$userRuleAfterUninstall.Protocol -ne 6 -or [int]$userRuleAfterUninstall.Action -ne 1) {
   throw "The user-owned firewall rule was modified"
 }
-$firewallPolicy.Rules.Remove($userRuleName)
+$null = Remove-NetFirewallRule -DisplayName $userRuleName -ErrorAction Stop
 $tcpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=tcp
 $udpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=udp
 if (($tcpRangesAfter -join [Environment]::NewLine) -match '23555\s+23559') { throw "TCP port reservation remains after uninstall" }
