@@ -87,6 +87,7 @@ jobs:
             os: ubuntu-24.04
             target: android
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
@@ -168,11 +169,6 @@ jobs:
       - name: Cargo Test (Windows)
         if: matrix.target == 'pc'
         run: cargo test --workspace
-      - name: Windows Volume Reader Unit Tests (physical WASAPI probes are opt-in)
-        if: matrix.target == 'pc'
-        run: |
-          cargo test -p gemacast-core output_volume -- --nocapture
-          cargo test -p gemacast-pc volume_watcher -- --nocapture
 
   release-signing-preflight:
     name: Release Signing Preflight Tests
