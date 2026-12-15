@@ -264,7 +264,7 @@ class MainActivity : TauriActivity() {
         val pcId = request.getString("pcId")
         val fingerprint = request.getString("fingerprint").lowercase()
         val pairingCode = request.getString("pairingCode")
-        require(fingerprint.matches(Regex("[0-9a-f]{64}"))) { "Invalid PC certificate fingerprint" }
+        require(fingerprint.matches(Regex("[0-9a-f]{64}"))) { "电脑证书指纹无效" }
         require(pairingCode.matches(Regex("[0-9]{6}"))) { "Invalid pairing code" }
         return PcIdentityConfirmationKey(pcId, fingerprint, pairingCode)
     }
@@ -281,7 +281,7 @@ class MainActivity : TauriActivity() {
                     getSharedPreferences(TRUSTED_PC_PREFERENCES, Context.MODE_PRIVATE)
                             .getString(key.pcId, null)
             if (stored != null && !stored.equals(key.fingerprint, ignoreCase = true)) {
-                return "ERROR: The paired PC certificate changed. Forget this PC before pairing again."
+                return "错误：电脑证书已变更。请先删除该电脑的配对信息，再重新配对。"
             }
             if (stored != null && !requiresApproval) {
                 return "TRUSTED"
@@ -292,21 +292,21 @@ class MainActivity : TauriActivity() {
                 PcIdentityConfirmationState.BeginResult.REJECTED -> "REJECTED"
                 PcIdentityConfirmationState.BeginResult.PENDING -> "PENDING"
                 PcIdentityConfirmationState.BeginResult.BUSY ->
-                        "ERROR: Another PC pairing confirmation is already pending"
+                        "错误：已有一个电脑配对确认正在等待处理。"
                 PcIdentityConfirmationState.BeginResult.STARTED -> {
                     runOnUiThread {
                         pcIdentityConfirmationDialog?.dismiss()
                         val shortFingerprint = key.fingerprint.take(16).chunked(4).joinToString(" ")
                         val dialog =
                                 AlertDialog.Builder(this)
-                                        .setTitle("Verify Gemacast PC")
+                                        .setTitle("验证 Audio-Go 电脑")
                                         .setMessage(
-                                                "Connect to $pcName?\n\n" +
-                                                        "Pairing code:  ${key.pairingCode}\n\n" +
-                                                        "After tapping Continue, confirm that the PC shows the same code.\n\n" +
-                                                        "PC certificate: $shortFingerprint"
+                                                "是否连接到 $pcName？\n\n" +
+                                                        "配对码：${key.pairingCode}\n\n" +
+                                                        "点击“继续”后，请确认电脑端显示的配对码与此处一致。\n\n" +
+                                                        "电脑证书：$shortFingerprint"
                                         )
-                                        .setPositiveButton("Continue") { _, _ ->
+                                        .setPositiveButton("继续") { _, _ ->
                                             if (pcIdentityConfirmationState.complete(
                                                             key,
                                                             approved = true,
@@ -318,7 +318,7 @@ class MainActivity : TauriActivity() {
                                                 pendingPcFingerprint = key.fingerprint
                                             }
                                         }
-                                        .setNegativeButton("Cancel") { _, _ ->
+                                        .setNegativeButton("取消") { _, _ ->
                                             pcIdentityConfirmationState.complete(
                                                     key,
                                                     approved = false,
@@ -389,16 +389,16 @@ class MainActivity : TauriActivity() {
             val pcId = request.getString("pcId")
             val fingerprint = request.getString("fingerprint").lowercase()
             require(fingerprint.matches(Regex("[0-9a-f]{64}"))) {
-                "Invalid PC certificate fingerprint"
+                "电脑证书指纹无效"
             }
             val existing =
                     getSharedPreferences(TRUSTED_PC_PREFERENCES, Context.MODE_PRIVATE)
                             .getString(pcId, null)
             if (existing != null && !existing.equals(fingerprint, ignoreCase = true)) {
-                return "ERROR: Refusing to replace an existing PC certificate pin"
+                return "错误：拒绝替换已保存的电脑证书指纹。"
             }
             if (existing == null && (pendingPcId != pcId || pendingPcFingerprint != fingerprint)) {
-                return "ERROR: PC certificate was not confirmed by the phone user"
+                return "错误：手机用户尚未确认电脑证书。"
             }
             val saved =
                     getSharedPreferences(TRUSTED_PC_PREFERENCES, Context.MODE_PRIVATE)
@@ -406,7 +406,7 @@ class MainActivity : TauriActivity() {
                             .putString(pcId, fingerprint)
                             .commit()
             if (!saved) {
-                return "ERROR: Android could not persist the PC certificate pin"
+                return "错误：Android 无法保存电脑证书指纹。"
             }
             pendingPcId = null
             pendingPcFingerprint = null
@@ -423,7 +423,7 @@ class MainActivity : TauriActivity() {
             require(pcId.isNotBlank()) { "PC ID cannot be empty" }
             val preferences = getSharedPreferences(TRUSTED_PC_PREFERENCES, Context.MODE_PRIVATE)
             if (!preferences.edit().remove(pcId).commit()) {
-                return "ERROR: Android could not remove the PC certificate pin"
+                return "错误：Android 无法删除电脑证书指纹。"
             }
             if (pendingPcId == pcId) {
                 pendingPcId = null
@@ -569,11 +569,11 @@ class MainActivity : TauriActivity() {
             appState.edit().putBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, true).apply()
 
             AlertDialog.Builder(this)
-                    .setTitle("Background playback")
+                    .setTitle("后台播放设置")
                     .setMessage(
-                            "Android battery restrictions may limit background playback. You can optionally open system settings to exempt Gemacast. Choosing Not Now will not block playback or show this prompt again."
+                            "Android 的电池管理可能限制应用在后台播放。你可以前往系统设置，将 Audio-Go 设为不受电池优化限制。选择“暂不设置”不会影响当前播放，也不会再次显示此提示。"
                     )
-                    .setPositiveButton("Open settings") { _, _ ->
+                    .setPositiveButton("打开设置") { _, _ ->
                         try {
                             val intent =
                                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
@@ -583,7 +583,7 @@ class MainActivity : TauriActivity() {
                             e.printStackTrace()
                         }
                     }
-                    .setNegativeButton("Not Now", null)
+                    .setNegativeButton("暂不设置", null)
                     .show()
         } catch (e: Exception) {
             e.printStackTrace()

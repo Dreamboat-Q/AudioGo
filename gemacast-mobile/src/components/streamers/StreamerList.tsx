@@ -35,7 +35,7 @@ export function StreamerList() {
         >
           {controller.isEmpty && <EmptyState />}
 
-          <ul className="flex flex-col gap-2 pb-2 min-h-80" aria-label="Discovered streamers">
+          <ul className="flex flex-col gap-2 pb-2 min-h-80" aria-label="发现的电脑">
             {controller.streamers.map((streamer) => {
               const isConnected = controller.connectedStreamer?.deviceId === streamer.deviceId;
               const isConnecting =

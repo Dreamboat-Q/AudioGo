@@ -67,7 +67,7 @@ export class SettingsController {
       return true;
     } catch (error) {
       console.warn('Failed to apply settings', error);
-      useToastStore.getState().show('warning', 'Setting was not applied');
+      useToastStore.getState().show('warning', '设置未能生效');
       return false;
     }
   }

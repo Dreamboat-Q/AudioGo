@@ -17,16 +17,46 @@ export type ErrorOptions = {
 };
 
 export const ERROR_MESSAGES: Record<ErrorCode, string> = {
-  [ErrorCode.NETWORK_FAILED_TO_START_DISCOVERY]: 'Failed to start UDP discovery',
-  [ErrorCode.NETWORK_FAILED_TO_STOP_DISCOVERY]: 'Failed to stop UDP discovery',
-  [ErrorCode.NETWORK_DISCOVERY_ERROR]: 'An error occurred during background discovery',
-  [ErrorCode.NETWORK_STREAMER_TIMEOUT]: 'PC streamer stopped responding — attempting to reconnect',
-  [ErrorCode.NETWORK_RECONNECT_FAILED]: 'Could not reconnect after several attempts',
-  [ErrorCode.AUDIO_PLAYBACK_ERROR]: 'An error occurred during audio playback',
-  [ErrorCode.AUDIO_FAILED_TO_START_PLAYBACK]: 'Failed to start audio playback',
-  [ErrorCode.AUDIO_FAILED_TO_STOP_PLAYBACK]: 'Failed to stop audio playback',
-  [ErrorCode.UNKNOWN_ERROR]: 'An unknown error occurred',
+  [ErrorCode.NETWORK_FAILED_TO_START_DISCOVERY]: '无法启动 UDP 设备发现',
+  [ErrorCode.NETWORK_FAILED_TO_STOP_DISCOVERY]: '无法停止 UDP 设备发现',
+  [ErrorCode.NETWORK_DISCOVERY_ERROR]: '后台设备发现时发生错误',
+  [ErrorCode.NETWORK_STREAMER_TIMEOUT]: '电脑端音频服务无响应，正在尝试重新连接',
+  [ErrorCode.NETWORK_RECONNECT_FAILED]: '多次尝试后仍无法重新连接',
+  [ErrorCode.AUDIO_PLAYBACK_ERROR]: '音频播放时发生错误',
+  [ErrorCode.AUDIO_FAILED_TO_START_PLAYBACK]: '无法启动音频播放',
+  [ErrorCode.AUDIO_FAILED_TO_STOP_PLAYBACK]: '无法停止音频播放',
+  [ErrorCode.UNKNOWN_ERROR]: '发生未知错误，请查看详情',
 };
+
+function localizeErrorMessage(message: string, fallbackCode: ErrorCode): string {
+  if (/[\u3400-\u9fff]/.test(message)) return message;
+  const normalized = message.toLowerCase();
+  if (normalized.includes('already in use')) {
+    return '网络端口已被占用，无法启动设备发现。请关闭占用端口的程序后重试。';
+  }
+  if (normalized.includes('timed out') || normalized.includes('timeout')) {
+    return '连接超时，请检查网络后重试。';
+  }
+  if (normalized.includes('connection refused')) {
+    return '无法连接到电脑端，请确认电脑端 Audio-Go 已启动。';
+  }
+  if (normalized.includes('network is unreachable') || normalized.includes('no route to host')) {
+    return '网络不可达，请确认手机和电脑连接到同一局域网。';
+  }
+  if (normalized.includes('permission denied')) {
+    return '权限不足，无法完成此操作。';
+  }
+  if (normalized.includes('invalid ip')) {
+    return 'IP 地址无效，请检查后重试。';
+  }
+  if (normalized.includes('failed to bind')) {
+    return '本地网络端口绑定失败，请检查端口占用情况。';
+  }
+  if (normalized.includes('authentication failed')) {
+    return '设备身份验证失败，请重新配对。';
+  }
+  return ERROR_MESSAGES[fallbackCode];
+}
 
 export class GemaCastError extends Error {
   public readonly code: ErrorCode;
@@ -39,13 +69,15 @@ export class GemaCastError extends Error {
 
     this.name = 'GemaCastError';
     this.code = options.code;
-    this.userMessage = options.message ?? ERROR_MESSAGES[this.code];
+    this.userMessage = options.message
+      ? localizeErrorMessage(options.message, this.code)
+      : ERROR_MESSAGES[this.code];
   }
 
   public static failedToStartDiscovery(error: unknown) {
     let message = ERROR_MESSAGES[ErrorCode.NETWORK_FAILED_TO_START_DISCOVERY];
     if (typeof error === 'string' && error.includes('already in use')) {
-      message = error;
+      message = '网络端口已被占用，无法启动设备发现。请关闭占用端口的程序后重试。';
     }
     return new GemaCastError({
       code: ErrorCode.NETWORK_FAILED_TO_START_DISCOVERY,

@@ -10,8 +10,8 @@ export type PresetDefinition = {
 export const JITTER_PRESETS: PresetDefinition[] = [
   {
     id: 'auto',
-    name: 'Auto',
-    description: 'Automatically discovers the lowest stable latency for your connection.',
+    name: '自动',
+    description: '自动寻找当前连接下稳定的最低延迟。',
     config: {
       minDepthMs: 25,
       comfortCapMs: 1000,
@@ -21,8 +21,8 @@ export const JITTER_PRESETS: PresetDefinition[] = [
   },
   {
     id: 'wired',
-    name: 'Wired',
-    description: 'USB, ADB, or near-perfect connections. Fixed 10ms buffer.',
+    name: '低延迟',
+    description: '适用于近乎完美的连接。固定 10 ms 缓冲。',
     config: {
       minDepthMs: 0,
       comfortCapMs: 10,
@@ -33,8 +33,8 @@ export const JITTER_PRESETS: PresetDefinition[] = [
   },
   {
     id: 'fast',
-    name: 'Fast',
-    description: 'Good 5 GHz Wi-Fi. Fixed 30ms buffer — very low latency.',
+    name: '快速',
+    description: '适用于良好的 5 GHz Wi-Fi。固定 30 ms 缓冲，延迟很低。',
     config: {
       minDepthMs: 10,
       comfortCapMs: 30,
@@ -45,8 +45,8 @@ export const JITTER_PRESETS: PresetDefinition[] = [
   },
   {
     id: 'balanced',
-    name: 'Balanced',
-    description: 'Most Wi-Fi networks. Fixed 60ms buffer — reliable with low latency.',
+    name: '均衡',
+    description: '适用于大多数 Wi-Fi 网络。固定 60 ms 缓冲，兼顾稳定与低延迟。',
     config: {
       minDepthMs: 20,
       comfortCapMs: 60,
@@ -57,8 +57,8 @@ export const JITTER_PRESETS: PresetDefinition[] = [
   },
   {
     id: 'stable',
-    name: 'Stable',
-    description: 'Congested or 2.4 GHz Wi-Fi. Fixed 120ms buffer — extra headroom.',
+    name: '稳定',
+    description: '适用于拥堵或 2.4 GHz Wi-Fi。固定 120 ms 缓冲，提供更多余量。',
     config: {
       minDepthMs: 40,
       comfortCapMs: 120,
@@ -69,8 +69,8 @@ export const JITTER_PRESETS: PresetDefinition[] = [
   },
   {
     id: 'resilient',
-    name: 'Resilient',
-    description: 'Bad Wi-Fi or screen-off streaming. Fixed 200ms buffer — maximum stability.',
+    name: '强韧',
+    description: '适用于较差的 Wi-Fi 或息屏播放。固定 200 ms 缓冲，优先保证稳定。',
     config: {
       minDepthMs: 60,
       comfortCapMs: 200,
@@ -81,14 +81,14 @@ export const JITTER_PRESETS: PresetDefinition[] = [
   },
   {
     id: 'custom',
-    name: 'Custom',
-    description: 'Define your own buffer parameters manually.',
+    name: '自定义',
+    description: '手动设置缓冲参数。',
     config: null,
   },
   {
     id: 'nobuffer',
-    name: 'No Buffer',
-    description: 'Play audio instantly as it arrives. Zero buffering, zero safety net.',
+    name: '无缓冲',
+    description: '音频到达后立即播放。无缓冲，也没有保护余量。',
     config: {
       minDepthMs: 0,
       comfortCapMs: 0,

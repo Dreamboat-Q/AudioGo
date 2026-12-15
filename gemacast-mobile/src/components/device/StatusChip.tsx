@@ -18,15 +18,15 @@ const STATUS_CONFIG: Record<
   Status,
   { tone: string; label: string } | ((attempts: number) => { tone: string; label: string })
 > = {
-  [Status.Idle]: { tone: 'text-muted-foreground', label: 'Idle' },
-  [Status.Listening]: { tone: 'text-muted-foreground', label: 'Scanning…' },
-  [Status.Connecting]: { tone: 'text-muted-foreground', label: 'Connecting…' },
-  [Status.Connected]: { tone: 'text-foreground', label: 'Connected' },
-  [Status.Playing]: { tone: 'text-foreground', label: 'Playing' },
-  [Status.Paused]: { tone: 'text-status-warn', label: 'Paused' },
+  [Status.Idle]: { tone: 'text-muted-foreground', label: '待机' },
+  [Status.Listening]: { tone: 'text-muted-foreground', label: '正在扫描…' },
+  [Status.Connecting]: { tone: 'text-muted-foreground', label: '正在连接…' },
+  [Status.Connected]: { tone: 'text-foreground', label: '已连接' },
+  [Status.Playing]: { tone: 'text-foreground', label: '正在播放' },
+  [Status.Paused]: { tone: 'text-status-warn', label: '已暂停' },
   [Status.Reconnecting]: (attempts) => ({
     tone: 'text-status-warn',
-    label: attempts > 0 ? `Reconnecting (${attempts}/5)…` : 'Reconnecting…',
+    label: attempts > 0 ? `正在重连（${attempts}/5）…` : '正在重连…',
   }),
 };
 

@@ -10,6 +10,10 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[[bin]]
+name = "Audio-Go"
+path = "src/main.rs"
+
 [build-dependencies]
 embed-manifest = "1"
 tauri-winres = "0.3.6"

@@ -34,10 +34,10 @@ export function getPairingDecisionWarning(error: unknown): string | null {
   const message = error instanceof Error ? error.message : String(error);
   const normalized = message.toLowerCase();
   if (normalized.includes('pairing_cancelled') || normalized.includes('cancelled on the phone')) {
-    return 'Pairing cancelled';
+    return '手机端已取消配对';
   }
   if (normalized.includes('pairing_rejected') || normalized.includes('rejected on the pc')) {
-    return 'Pairing request rejected on the PC';
+    return '电脑端已拒绝配对请求';
   }
   return null;
 }
@@ -331,7 +331,7 @@ export class ConnectionController {
         });
         store.getState().resetMetrics();
         tauriBridge.notifyStreamingStopped().catch(console.warn);
-        if (forgetStreamer) toast.getState().show('info', 'Disconnected');
+        if (forgetStreamer) toast.getState().show('info', '已断开连接');
         return ok(true);
       }
 
@@ -366,7 +366,7 @@ export class ConnectionController {
         pcOutputMuted: null,
       });
       store.getState().resetMetrics();
-      if (forgetStreamer) toast.getState().show('info', 'Disconnected');
+      if (forgetStreamer) toast.getState().show('info', '已断开连接');
       return ok(true);
     } finally {
       this.disconnecting = false;
@@ -521,7 +521,7 @@ export class ConnectionController {
         source,
       });
       store.getState().setCurrentAudioSource(source);
-      toast.getState().show('success', 'Audio source changed');
+      toast.getState().show('success', '音频来源已切换');
       return ok(true);
     } catch (e) {
       console.error('Failed to change source:', e);

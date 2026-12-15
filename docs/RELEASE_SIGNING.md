@@ -15,14 +15,21 @@ Audio-Go now has a project-specific signing identity:
 - The deliberately non-routable `.invalid` address is an identifier, not a contact address or verified email.
 - The full public key is distributed as `pubkey.asc` with the signed release. The fingerprint is pinned in both release-tag and release workflows and printed in release notes.
 
-Verify a downloaded release by importing the included public key and checking the detached signature:
+The v1.1.0 user-facing installers are `Audio-Go-Setup.exe` and `Audio-Go-Android.apk`. Each has a detached GPG `.sig` file. The APK is also signed with the Android release keystore described below.
+
+Verify the downloaded installers by importing the included public key and checking both detached signatures:
 
 ```sh
 gpg --import pubkey.asc
-gpg --verify gemacast-mobile.apk.sig gemacast-mobile.apk
+gpg --verify Audio-Go-Setup.exe.sig Audio-Go-Setup.exe
+gpg --verify Audio-Go-Android.apk.sig Audio-Go-Android.apk
 ```
 
-Use the corresponding `.sig` file for each other asset. The fingerprint must match the value above before trusting the key.
+The GPG signature verifies release-asset integrity and project provenance. It is **not** a Windows Authenticode signature and does not make Windows display a verified publisher. The fingerprint must match the value above before trusting the key.
+
+### In-app updater integrity
+
+The in-app updater fetches `updater.json` over HTTPS and checks the downloaded asset against the manifest's SHA-256 digest. It does not currently verify the detached GPG `.sig` URL. GPG signatures remain available for independent manual verification as described above; do not describe the in-app updater as performing GPG verification.
 
 ## Android app-signing identity
 

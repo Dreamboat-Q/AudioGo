@@ -20,6 +20,6 @@ describe('DeviceInfo', () => {
 
   it('renders IP address', () => {
     render(<DeviceInfo />);
-    expect(screen.getByText('IP: 192.168.1.42')).toBeTruthy();
+    expect(screen.getByText('IP 地址：192.168.1.42')).toBeTruthy();
   });
 });

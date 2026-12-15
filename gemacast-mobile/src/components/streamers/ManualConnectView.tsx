@@ -30,7 +30,7 @@ export function ManualConnectView({
         aria-expanded={expanded}
         aria-controls="manual-connect-form"
       >
-        Connect by Address
+        通过 IP 地址连接
         <ChevronDown
           className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${expanded ? 'rotate-180' : 'rotate-0'}`}
         />
@@ -62,7 +62,7 @@ export function ManualConnectView({
               <span
                 className={`transition-opacity duration-150 ${loading ? 'opacity-0' : 'opacity-100'}`}
               >
-                Connect
+                连接
               </span>
               {loading && (
                 <span className="absolute left-1/2 top-1/2 inline-block h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />

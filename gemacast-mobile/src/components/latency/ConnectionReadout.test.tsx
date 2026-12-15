@@ -39,16 +39,16 @@ describe('ConnectionReadout', () => {
       outputBufferMs: 8,
     });
     render(<ConnectionReadout />);
-    expect(screen.getByText('Connected')).toBeTruthy();
+    expect(screen.getByText('已连接')).toBeTruthy();
     expect(screen.getByText('~33')).toBeTruthy();
   });
 
   it('keeps the card up while Reconnecting so the stall is explained', () => {
     useAppStore.getState().patch({ status: Status.Reconnecting, reconnectAttempts: 2 });
     render(<ConnectionReadout />);
-    expect(screen.getByText('Reconnecting (2/5)…')).toBeTruthy();
+    expect(screen.getByText('正在重连（2/5）…')).toBeTruthy();
     // Metrics are meaningless with the link down, so that row stays hidden.
-    expect(screen.queryByLabelText('Connection metrics')).toBeNull();
+    expect(screen.queryByLabelText('连接指标')).toBeNull();
   });
 
   it('joins status and link with a separator only when a link is known', () => {
@@ -74,8 +74,8 @@ describe('ConnectionReadout', () => {
       {
         pair: { phone: 'wifiUnknown', pc: 'wifi5Ghz', effective: 'wifi5Ghz' },
         shown: '5 GHz',
-        absent: 'WiFi',
-        title: 'Phone WiFi, PC 5 GHz — buffer tuned for 5 GHz',
+        absent: 'Wi-Fi',
+        title: '手机：Wi-Fi，电脑：5 GHz — 缓冲按 5 GHz 调整',
       },
     ],
     [
@@ -84,7 +84,7 @@ describe('ConnectionReadout', () => {
         pair: { phone: 'wifi2_4Ghz', pc: 'wifi5Ghz', effective: 'wifi2_4Ghz' },
         shown: '2.4 GHz',
         absent: '5 GHz',
-        title: 'Phone 2.4 GHz, PC 5 GHz — buffer tuned for 2.4 GHz',
+        title: '手机：2.4 GHz，电脑：5 GHz — 缓冲按 2.4 GHz 调整',
       },
     ],
     [
@@ -93,9 +93,9 @@ describe('ConnectionReadout', () => {
       'a pair whose effective side is neither',
       {
         pair: { phone: 'unknown', pc: 'ethernet', effective: 'wifiUnknown' },
-        shown: 'WiFi',
-        absent: 'Ethernet',
-        title: 'Phone Unknown, PC Ethernet — buffer tuned for WiFi',
+        shown: 'Wi-Fi',
+        absent: '以太网',
+        title: '手机：未知，电脑：以太网 — 缓冲按 Wi-Fi 调整',
       },
     ],
   ] as const)('shows only the effective link for %s', (_name, { pair, shown, absent, title }) => {
@@ -117,15 +117,15 @@ describe('ConnectionReadout', () => {
     render(<ConnectionReadout />);
 
     // Closed by default — the card must not open with a modal already up.
-    expect(screen.queryByText('Connection Metrics')).toBeNull();
+    expect(screen.queryByText('连接指标')).toBeNull();
 
     act(() => {
-      fireEvent.click(screen.getByLabelText('Help'));
+      fireEvent.click(screen.getByLabelText('帮助'));
     });
-    expect(screen.getByText('Connection Metrics')).toBeTruthy();
+    expect(screen.getByText('连接指标')).toBeTruthy();
     // Asserting on a phrase from the body proves the right entry was opened,
     // not merely that some dialog rendered.
-    expect(screen.getByText(/not a calibrated ear-to-ear measurement/)).toBeTruthy();
+    expect(screen.getByText(/主数值是路径延迟估算/)).toBeTruthy();
   });
 
   it('withdraws the help button along with the metrics it explains', () => {
@@ -133,7 +133,7 @@ describe('ConnectionReadout', () => {
     // that row's visibility gate — Reconnecting is the case that proves it.
     useAppStore.getState().patch({ status: Status.Reconnecting, reconnectAttempts: 1 });
     render(<ConnectionReadout />);
-    expect(screen.queryByLabelText('Connection metrics')).toBeNull();
-    expect(screen.queryByLabelText('Help')).toBeNull();
+    expect(screen.queryByLabelText('连接指标')).toBeNull();
+    expect(screen.queryByLabelText('帮助')).toBeNull();
   });
 });
