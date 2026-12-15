@@ -12,7 +12,7 @@ install-updater = false
 targets = [
   "x86_64-pc-windows-msvc",
 ]
-allow-dirty = ["ci", "msi", "nsis", "assets", "gemacast-mobile/src-tauri/icons"]
+allow-dirty = ["ci", "msi", "wix/nsis", "assets", "gemacast-mobile/src-tauri/icons"]
 
 # No publish jobs — homebrew formula publishing has been removed
 publish-jobs = []
