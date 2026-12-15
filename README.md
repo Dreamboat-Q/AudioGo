@@ -95,7 +95,9 @@ Audio-Go 通过同一个 Wi-Fi 或局域网，将 Windows 电脑的桌面音频�
 
 ### 项目状态
 
-本仓库是持续开发中的分支。目前通过 GitHub Actions 生成 Windows x64、Android Universal 和 ARM64 测试构建。**本仓库尚未发布公开稳定版。** CI 生成的文件属于开发测试产物，并不代表已经完成实体设备验收。
+**Audio-Go 1.0.0 已正式公开发布。** 官方 [GitHub Release](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.0.0) 提供 Windows x64 MSI 安装程序和便携 ZIP，以及 Android Universal 和 ARM64 APK。该版本包含 Android APK 签名、OpenPGP 文件签名、公钥、校验和及更新器元数据。
+
+发布流程已通过 Windows MSI 安装/启动/卸载检查、Android APK 元数据/签名/权限检查，以及 Android API 31 模拟器安装/启动/卸载检查。**Windows 电脑与真实 Android 手机的实体设备验收仍待完成（15 项均未测试）；自动化构建和模拟器测试不能证明真实音频播放、Wi-Fi 恢复、厂商后台行为或经过校准的端到端延迟。**
 
 ### 支持的平台
 
