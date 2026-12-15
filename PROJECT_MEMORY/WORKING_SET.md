@@ -66,3 +66,9 @@ After every meaningful code change, experiment, decision, test milestone or merg
 - Production v1.0.0 release was published after successful Android APK signing/verification, Windows MSI install/launch/uninstall, API31 emulator install/launch/uninstall, GPG signature generation, public-key export and updater generation.
 - The merged asset-signing script explicitly selects the pinned `SIGNING_KEY_FINGERPRINT` with `--local-user`, verifies each detached signature, and requires GPG `VALIDSIG` to identify that pinned primary/signing key before upload. A CI regression forces an unrelated default key and checks tamper/wrong-fingerprint failure cases.
 - v1.0.0 is immutable published history; do not retag, overwrite or re-sign its assets as part of future workflow hardening.
+
+
+## 2026-12-16 — UI notification regression guard
+- Android Back handling must remain silent: the first Back press re-arms the root route; a second press within the existing 2-second window closes the app. Never restore the app-authored “Press back again to exit” Toast.
+- Routine connection/disconnection, source changes, pairing/settings outcomes and WebSocket state changes must not create app-authored Toasts or status prompts. Keep error state internally and preserve the existing updater UI where appropriate.
+- The Android OS mediaPlayback foreground-service notification remains the required platform notification; it is not an app-authored Toast, mute indicator or status lamp.
