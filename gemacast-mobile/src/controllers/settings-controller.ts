@@ -2,7 +2,6 @@ import { useAppStore } from '../stores/app-store';
 import { tauriBridge, resolveBitrate } from '../core/tauri-bridge';
 import { getPresetConfig } from '../core/presets';
 import { Status, type AppSettings, type BitratePreset, type PresetId } from '../core/types';
-import { useToastStore } from '../stores/toast-store';
 
 export class SettingsController {
   async update(patch: Partial<AppSettings>): Promise<boolean> {
@@ -67,7 +66,7 @@ export class SettingsController {
       return true;
     } catch (error) {
       console.warn('Failed to apply settings', error);
-      useToastStore.getState().show('warning', '设置未能生效');
+      useAppStore.getState().displayError('设置未能生效');
       return false;
     }
   }

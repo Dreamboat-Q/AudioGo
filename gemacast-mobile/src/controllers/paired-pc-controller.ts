@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { forgetPcName, loadLastStreamer, loadPcNames, saveLastStreamer } from '../core/persistence';
 import { tauriBridge } from '../core/tauri-bridge';
 import { useAppStore } from '../stores/app-store';
-import { useToastStore } from '../stores/toast-store';
 import { connectionController } from './connection-controller';
 
 export type PairedPc = {
@@ -33,7 +32,7 @@ export function usePairedPcController() {
       })
       .catch((error) => {
         if (active) {
-          useToastStore.getState().show('error', '无法读取已配对的电脑', String(error));
+          console.warn('Failed to read paired PC identities:', error);
         }
       });
     return () => {
@@ -68,9 +67,9 @@ export function usePairedPcController() {
         useAppStore.getState().patch({ lastConnectedStreamer: null });
       }
       setPairedPcIds((ids) => ids.filter((id) => id !== pc.deviceId));
-      useToastStore.getState().show('success', `已删除配对：${pc.deviceName}`);
     } catch (error) {
-      useToastStore.getState().show('error', `无法删除配对：${pc.deviceName}`, String(error));
+      useAppStore.getState().displayError(`无法删除配对：${pc.deviceName}`);
+      console.warn('Failed to forget paired PC identity:', error);
     }
   };
 

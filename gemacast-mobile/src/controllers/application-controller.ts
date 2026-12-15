@@ -2,7 +2,6 @@ import { getDeviceInfo, type DeviceInfoResponse } from 'tauri-plugin-device-info
 import { getOrCreateDeviceId } from '../core/persistence';
 import { tauriBridge } from '../core/tauri-bridge';
 import { useAppStore } from '../stores/app-store';
-import { useToastStore } from '../stores/toast-store';
 import { appEventsController } from './app-events-controller';
 import { connectionController } from './connection-controller';
 import { discoveryController } from './discovery-controller';
@@ -108,7 +107,6 @@ export class ApplicationController {
     }
 
     this.lastBackPress = now;
-    useToastStore.getState().show('info', 'Press back again to exit');
     window.history.pushState(null, '', '#root');
   };
 
