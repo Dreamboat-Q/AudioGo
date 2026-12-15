@@ -87,6 +87,7 @@ jobs:
             os: ubuntu-24.04
             target: android
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
@@ -168,11 +169,6 @@ jobs:
       - name: Cargo Test (Windows)
         if: matrix.target == 'pc'
         run: cargo test --workspace
-      - name: Windows Volume Reader Tests
-        if: matrix.target == 'pc'
-        run: |
-          cargo test -p gemacast-core output_volume -- --nocapture
-          cargo test -p gemacast-pc volume_watcher -- --nocapture
 
   release-signing-preflight:
     name: Release Signing Preflight Tests
@@ -203,6 +199,23 @@ jobs:
         run: bash .github/scripts/test-resume-v1.0.0-release.sh
       - name: Verify current-version signed tag publication contract
         run: bash .github/scripts/test-publish-release-tag.sh
+      - name: Install the pinned cargo-dist release planner
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist_version="$(sed -n 's/^cargo-dist-version = "\(.*\)"/\1/p' dist-workspace.toml)"
+          if [[ -z "$dist_version" ]]; then
+            echo "::error::cargo-dist-version is missing from dist-workspace.toml"
+            exit 1
+          fi
+          curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${dist_version}/cargo-dist-installer.sh" | sh
+      - name: Validate the exact release plan and cargo-dist configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < version.txt)"
+          dist host --steps=create --tag="v${version}" --output-format=json > "$RUNNER_TEMP/audio-go-dist-plan.json"
+          test -s "$RUNNER_TEMP/audio-go-dist-plan.json"
 
   release-rollback-safety:
     name: Release Rollback Safety

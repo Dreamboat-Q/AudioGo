@@ -283,3 +283,9 @@ When a reported defect is fixed, record the fix and matching regression test and
 - User-facing first-release task completion remains unchanged at source stage 15/15; physical acceptance remains 0/15. This work does not complete a new product feature task.
 - Physical acceptance is the user's responsibility and not a developer blocker. No task weights agreed; do not calculate a made-up weighted overall percentage.
 - No v1.0.0 tag or public Release. PR #7 open/unmerged; PR #4 remains Draft/out of scope.
+
+
+## 2026-12-15 — Follow-up: Windows WASAPI probe reliability
+- Release config correction and tag-recovery PR #23 is open. Its release-plan validation passed and its Windows/Android builds plus Android API 31/36 emulator lifecycle tests passed.
+- Windows CI is blocked by the real WASAPI endpoint probes in `Windows Volume Reader Tests`; those tests are being separated from hosted CI and kept as opt-in physical-PC diagnostics. Do not claim Windows hardware acceptance from CI or emulator results.
+- After the test isolation fix: require exact-head CI success, merge PR #23, safely retarget the unpublished v1.1.0 annotated tag using the guarded workflow input, then resume the signed release pipeline.

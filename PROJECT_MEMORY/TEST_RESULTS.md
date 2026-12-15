@@ -440,3 +440,9 @@ Artifact links:
 - PR #18 merged through protected Squash as main commit `d843feed6837fac6fc758d3f33bf5460c60b11d6`; main tree `7b94b5e36589c1e5f844fe0c1f91caa8910866ce`.
 - Post-merge main CI run `49062660770`: SUCCESS, all 9 jobs, exact `head_sha` equals the merge commit. The release workflows did not run on this ordinary main push; v1.0.0 remains public and unchanged.
 - The change hardens future release signing only. It did not mutate or re-sign published v1.0.0 assets. Physical acceptance remains 0/15.
+
+
+## 2026-12-15 — Windows volume CI isolation diagnosis
+- PR #23 SHA `8877790a818630c9f2ebf0423874ffe472f7712e`: CI Release Resume Safety passed, including cargo-dist 0.32 `dist host --steps=create`; Windows EXE build/install/migration/uninstall passed; Android universal/arm64 APKs built; Android API 31 and API 36 emulator install/launch/background-service/multicast-lock/uninstall checks passed.
+- Test Builds run `49465286973`: SUCCESS on exact SHA `8877790a818630c9f2ebf0423874ffe472f7712e`. CI Validation run `49465286978`: all non-Windows jobs passed; Windows backend remained in `Windows Volume Reader Tests` after Cargo Test. Main push CI run `49464891003` showed the same hardware-probe step in progress.
+- The two tests that query a real WASAPI default endpoint are now being made opt-in with bounded execution; hosted CI should not be treated as a physical audio endpoint. Exact post-fix SHA and CI results must be recorded separately.

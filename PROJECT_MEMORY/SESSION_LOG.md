@@ -905,3 +905,10 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - Merged by protected Squash as `d843feed6837fac6fc758d3f33bf5460c60b11d6`. Post-merge main CI `49062660770` passed 9 jobs.
 - Reconciled the roadmap to remove stale claim that PR #2 is active; PR #2 was already merged. Clarified that PR #4's mic/USB/ADB code is draft-only and its CPU sampler/UDP sender already match main.
 - Removed the GPG signing hardening item from active blockers; recorded the pinned signer and per-asset VALIDSIG verification as durable policy. v1.0.0 remains public and unchanged. Physical acceptance remains 0/15.
+
+
+## 2026-12-15 — Release pipeline recovery and Windows CI hardware-test isolation
+- PR #21 merged to main as `785703d5104671f845b8efb08329648963973a53`. The v1.1.0 tag workflow passed Production signing preflight and created annotated tag `v1.1.0`, but release planning failed because cargo-dist 0.32 accepts only `allow-dirty = ["ci", "msi"]`; the config contained unsupported `nsis`, `assets`, and an icon path.
+- PR #23 created from main to set `allow-dirty = ["ci"]`, add an exact cargo-dist plan check to CI, and provide fail-closed recovery for the known failed unpublished tag. Retag recovery requires the exact old annotated tag-object SHA, the exact known failed source commit, a 404 for the release lookup (no draft/public release), and `git push --force-with-lease`.
+- On PR #23 SHA `8877790a818630c9f2ebf0423874ffe472f7712e`, CI release-plan validation passed; Windows build/install/migration/uninstall passed; Android APK builds and API 31/36 emulator lifecycle tests passed. Windows backend CI stalled in the focused WASAPI volume test step on both main and PR runs. Source inspection identified two tests that query a real Windows audio endpoint; these are being made opt-in and time-bounded, with a physical-PC PowerShell diagnostic script.
+- Do not claim release completion or physical-device acceptance. Next: validate the WASAPI CI isolation fix on its exact SHA, merge PR #23, safely retarget the unpublished v1.1.0 tag, and continue the signed release workflow.

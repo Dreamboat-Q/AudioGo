@@ -13,6 +13,16 @@ on:
       # Retain the one-shot first-release marker for recovery/compatibility.
       - .github/release/first-production-release.ready
   workflow_dispatch:
+    inputs:
+      retarget_unpublished:
+        description: "One-time recovery for the known failed unpublished v1.1.0 tag."
+        required: false
+        type: boolean
+        default: false
+      expected_tag_object_sha:
+        description: "Current annotated tag-object SHA; required only for the one-time recovery."
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -94,19 +104,61 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
+          RETARGET_UNPUBLISHED: ${{ github.event_name == 'workflow_dispatch' && inputs.retarget_unpublished || false }}
+          EXPECTED_TAG_OBJECT_SHA: ${{ inputs.expected_tag_object_sha }}
         shell: bash
         run: |
           set -euo pipefail
           tag="v${VERSION}"
           tag_created=false
-          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+          remote_tag_object="$(git ls-remote origin "refs/tags/${tag}" | awk -v ref="refs/tags/${tag}" '$2 == ref { print $1 }')"
+          if [[ -n "$remote_tag_object" ]]; then
             remote_commit="$(git ls-remote origin "refs/tags/${tag}^{}" | awk '{print $1}')"
-            if [ "$remote_commit" != "$GITHUB_SHA" ]; then
-              echo "::error::Tag ${tag} exists but does not point to this release commit."
+            if [[ "$remote_commit" == "$GITHUB_SHA" ]]; then
+              echo "Verified existing tag ${tag} points to this release commit."
+            elif [[ "$RETARGET_UNPUBLISHED" == "true" ]]; then
+              known_failed_source="785703d5104671f845b8efb08329648963973a53"
+              if [[ ! "$EXPECTED_TAG_OBJECT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+                echo "::error::Retarget recovery requires the exact current annotated tag-object SHA."
+                exit 1
+              fi
+              if [[ "$remote_tag_object" != "$EXPECTED_TAG_OBJECT_SHA" ]]; then
+                echo "::error::Tag object changed since recovery was authorized; refusing to overwrite it."
+                exit 1
+              fi
+              if [[ "$remote_commit" != "$known_failed_source" ]]; then
+                echo "::error::Existing tag does not point to the one known failed unpublished v1.1.0 source."
+                exit 1
+              fi
+
+              release_response="$RUNNER_TEMP/existing-release.json"
+              http_code="$(curl -sS -o "$release_response" -w '%{http_code}' \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+              if [[ "$http_code" != "404" ]]; then
+                echo "::error::A Release or Draft already exists for $tag (HTTP $http_code); refusing to retarget."
+                cat "$release_response"
+                exit 1
+              fi
+
+              git config user.name "Audio-Go Release Bot"
+              git config user.email "audio-go-release-bot@users.noreply.github.com"
+              git tag -fa "$tag" "$GITHUB_SHA" -m "Audio-Go $VERSION"
+              git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+              git push --force-with-lease="refs/tags/${tag}:${EXPECTED_TAG_OBJECT_SHA}" origin "refs/tags/${tag}"
+              tag_created=true
+              echo "Safely retargeted the known failed unpublished tag ${tag} to ${GITHUB_SHA} using an exact tag-object lease."
+            else
+              echo "::error::Tag ${tag} exists but does not point to this release commit; explicit unpublished-retarget recovery is required."
               exit 1
             fi
-            echo "Verified existing tag ${tag} points to this release commit."
           else
+            if [[ "$RETARGET_UNPUBLISHED" == "true" ]]; then
+              echo "::error::Retarget recovery was requested, but the existing tag is missing."
+              exit 1
+            fi
             git config user.name "Audio-Go Release Bot"
             git config user.email "audio-go-release-bot@users.noreply.github.com"
             git tag -a "${tag}" "${GITHUB_SHA}" -m "Audio-Go ${VERSION}"
@@ -118,4 +170,4 @@ jobs:
 
           # GITHUB_TOKEN pushes do not start a second workflow; dispatch it explicitly.
           gh workflow run release.yml --ref main -f tag="${tag}" -f tag_created="${tag_created}"
-          echo "Dispatched signed builds, Windows MSI and Android emulator installer tests for ${tag}."
+          echo "Dispatched signed builds and installer verification for ${tag}."

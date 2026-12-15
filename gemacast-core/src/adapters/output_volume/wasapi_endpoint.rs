@@ -179,6 +179,18 @@ pub fn read_master_volume_scalar() -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn read_master_volume_state_with_timeout() -> Option<OutputVolumeState> {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(read_master_volume_state());
+        });
+        receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("WASAPI endpoint read exceeded the 5-second hardware-test limit")
+    }
 
     #[test]
     fn app_and_endpoint_gains_are_multiplied_without_conflating_zero_with_mute() {
@@ -204,8 +216,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a physical Windows audio endpoint; run .github/scripts/test-windows-volume-hardware.ps1"]
     fn default_render_endpoint_reports_a_unit_range_level_or_nothing() {
-        if let Some(state) = read_master_volume_state() {
+        if let Some(state) = read_master_volume_state_with_timeout() {
             assert!(state.level.is_finite());
             assert!((0.0..=1.0).contains(&state.level));
         }
@@ -250,10 +263,24 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a physical Windows audio endpoint; run .github/scripts/test-windows-volume-hardware.ps1"]
     fn repeated_com_initialization_leaves_later_reads_working() {
-        let answers = read_master_volume_state().is_some();
-        for _ in 0..4 {
-            assert_eq!(read_master_volume_state().is_some(), answers);
-        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let answers = read_master_volume_state().is_some();
+            for _ in 0..4 {
+                if read_master_volume_state().is_some() != answers {
+                    let _ = sender.send(Err(
+                        "WASAPI availability changed between repeated reads".to_string()
+                    ));
+                    return;
+                }
+            }
+            let _ = sender.send(Ok(()));
+        });
+        receiver
+            .recv_timeout(Duration::from_secs(15))
+            .expect("repeated WASAPI COM initialization exceeded the 15-second hardware-test limit")
+            .expect("repeated WASAPI reads returned inconsistent availability");
     }
 }
