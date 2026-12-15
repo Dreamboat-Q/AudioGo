@@ -38,3 +38,9 @@ Record each materially different attempt with exact SHA, command/test, result an
 ## Other resolved source fixes
 - **#20 PC restart reconnect:** PR #13 merged as `ab7f85122d82b6f6ad8c2ae884435d7e0a235500`. Root cause: volatile active-session Presence was misused as durable pairing trust. Paired-ID allowlist and authenticated certificate/trust handshake remain; physical reboot/session-expiry proof pending.
 - **#1 PC volume default:** PR #14 merged as `9143cf26a727b3eb529a869827371f5a1e8b14e3`. New installs/missing settings default matchPcVolume=true; saved explicit OFF remains OFF. Physical volume/mute matrix pending.
+
+
+## 2026-12-15 — Hosted Windows WASAPI hardware probes
+- On main SHA `785703d5104671f845b8efb08329648963973a53` and PR #23 SHA `8877790a818630c9f2ebf0423874ffe472f7712e`, the Windows backend CI reached `Windows Volume Reader Tests` and remained there; both runs showed the same step in progress. The ordinary workspace tests had passed on main. The focused CI step includes tests that call the real Windows WASAPI default endpoint, which is not a reliable dependency on hosted runners.
+- Fix in progress: keep deterministic volume logic tests in CI; mark only the two real-endpoint probes opt-in, add 5s/15s time bounds, and provide a PowerShell script for a physical Windows PC. This does not count as real-device acceptance.
+- Remaining acceptance: run the optional WASAPI probes and full Audio-Go playback/volume checks on a real Windows PC.

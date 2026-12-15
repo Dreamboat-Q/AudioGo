@@ -168,7 +168,7 @@ jobs:
       - name: Cargo Test (Windows)
         if: matrix.target == 'pc'
         run: cargo test --workspace
-      - name: Windows Volume Reader Tests
+      - name: Windows Volume Reader Unit Tests (physical WASAPI probes are opt-in)
         if: matrix.target == 'pc'
         run: |
           cargo test -p gemacast-core output_volume -- --nocapture
