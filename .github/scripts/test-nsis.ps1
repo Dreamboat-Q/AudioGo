@@ -141,17 +141,24 @@ if (($tcpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw
 if (($udpRanges -join [Environment]::NewLine) -notmatch '23555\s+23559') { throw "UDP port range 23555-23559 was not reserved" }
 
 $userRuleName = "Audio-Go User-Owned Test Rule"
-# Create the independent, user-owned fixture through netsh. Direct COM
-# Rules.Add and New-NetFirewallRule both returned E_INVALIDARG on the hosted
-# Windows runner, while netsh is already used by this test for port reservations.
-& $netsh advfirewall firewall delete rule "name=$userRuleName" | Out-Null
-& $netsh advfirewall firewall add rule "name=$userRuleName" dir=in action=allow "program=$exe" protocol=TCP enable=yes profile=any | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Unable to create the user-owned firewall fixture (netsh exit $LASTEXITCODE)" }
+# The hosted Windows runner rejects attempts to add a second firewall rule,
+# but the installer-created TCP rule is already present and fully configured.
+# Rename that existing INetFwRule to simulate a separately user-owned rule.
+# INetFwRule.Name is read/write; the uninstall helper must leave unknown names
+# alone even when they point to the Audio-Go executable.
+$tcpRule.Description = "User-owned rule used to verify Audio-Go uninstall safety"
+$tcpRule.Name = $userRuleName
 $userRuleBeforeUninstall = $null
 foreach ($rule in $firewallPolicy.Rules) {
   if ($rule.Name -eq $userRuleName) { $userRuleBeforeUninstall = $rule; break }
 }
-if ($null -eq $userRuleBeforeUninstall) { throw "The user-owned firewall fixture was not created" }
+if ($null -eq $userRuleBeforeUninstall) { throw "The renamed user-owned firewall fixture was not found" }
+if (
+  [string]$userRuleBeforeUninstall.ApplicationName -ine $exe -or
+  [int]$userRuleBeforeUninstall.Protocol -ne 6 -or
+  [int]$userRuleBeforeUninstall.Action -ne 1 -or
+  [string]$userRuleBeforeUninstall.Description -ne "User-owned rule used to verify Audio-Go uninstall safety"
+) { throw "The renamed user-owned firewall fixture did not retain its expected properties" }
 Set-ItemProperty -Path $runKey -Name "Gemacast" -Value $exe
 $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
 if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed: $($uninstall.ExitCode)" }
@@ -177,11 +184,20 @@ foreach ($rule in $firewallPolicy.Rules) {
   if ($rule.Name -eq $userRuleName) { $userRuleAfterUninstall = $rule; break }
 }
 if ($null -eq $userRuleAfterUninstall) { throw "The user-owned firewall rule was removed by Audio-Go uninstall" }
-if ([System.IO.Path]::GetFileName([string]$userRuleAfterUninstall.ApplicationName) -ine "Audio-Go.exe" -or [int]$userRuleAfterUninstall.Protocol -ne 6 -or [int]$userRuleAfterUninstall.Action -ne 1) {
-  throw "The user-owned firewall rule was modified"
+if (
+  [string]$userRuleAfterUninstall.ApplicationName -ine $exe -or
+  [int]$userRuleAfterUninstall.Protocol -ne 6 -or
+  [int]$userRuleAfterUninstall.Direction -ne 1 -or
+  [int]$userRuleAfterUninstall.Action -ne 1 -or
+  -not $userRuleAfterUninstall.Enabled -or
+  [string]$userRuleAfterUninstall.Description -ne "User-owned rule used to verify Audio-Go uninstall safety"
+) { throw "The user-owned firewall rule was removed or modified by Audio-Go uninstall" }
+$firewallPolicy.Rules.Remove($userRuleName)
+$userRuleCleanup = $null
+foreach ($rule in $firewallPolicy.Rules) {
+  if ($rule.Name -eq $userRuleName) { $userRuleCleanup = $rule; break }
 }
-& $netsh advfirewall firewall delete rule "name=$userRuleName" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Unable to remove the user-owned firewall fixture (netsh exit $LASTEXITCODE)" }
+if ($null -ne $userRuleCleanup) { throw "The test-only user-owned firewall fixture could not be cleaned up" }
 $tcpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=tcp
 $udpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=udp
 if (($tcpRangesAfter -join [Environment]::NewLine) -match '23555\s+23559') { throw "TCP port reservation remains after uninstall" }
