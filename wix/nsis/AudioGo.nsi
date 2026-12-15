@@ -94,6 +94,12 @@ Section "Uninstall"
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
   FileWrite $9 "Firewall removal exit code: $0$\r$\n"
   FileClose $9
+  ${If} $0 != 0
+    IfSilent firewall_remove_failed
+    MessageBox MB_ICONSTOP "无法移除 Audio-Go 的局域网防火墙规则。卸载已中止，请检查 Windows 防火墙服务后重试。"
+    firewall_remove_failed:
+    Abort
+  ${EndIf}
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 delete excludedportrange protocol=tcp startport=23555 numberofports=5 store=persistent' $0
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 delete excludedportrange protocol=udp startport=23555 numberofports=5 store=persistent' $0
   Delete "$DESKTOP\Audio-Go.lnk"
