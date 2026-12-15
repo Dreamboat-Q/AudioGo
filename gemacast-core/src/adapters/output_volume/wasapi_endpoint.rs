@@ -270,7 +270,9 @@ mod tests {
             let answers = read_master_volume_state().is_some();
             for _ in 0..4 {
                 if read_master_volume_state().is_some() != answers {
-                    let _ = sender.send(Err("WASAPI availability changed between repeated reads".to_string()));
+                    let _ = sender.send(Err(
+                        "WASAPI availability changed between repeated reads".to_string()
+                    ));
                     return;
                 }
             }
