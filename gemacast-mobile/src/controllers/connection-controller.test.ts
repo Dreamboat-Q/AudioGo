@@ -13,7 +13,6 @@ import {
   isTerminalConnectError,
 } from './connection-controller';
 import { ErrorCode } from '../core/error';
-import { useToastStore } from '../stores/toast-store';
 import { manualConnectionController } from './manual-connection-controller';
 
 const connectToStreamer = connectionController.connect.bind(connectionController);
@@ -43,7 +42,6 @@ beforeEach(() => {
   });
   useAppStore.getState().init(makeDeviceInfo());
   useAppStore.getState().setStatus(Status.Listening);
-  useToastStore.setState({ toasts: [] });
 });
 
 function setupPairedProbe(deviceId: string) {
@@ -170,7 +168,7 @@ describe('connectToStreamer', () => {
     expect(attempts).toBe(1);
   });
 
-  it('shows a warning instead of a playback error when the PC rejects pairing', async () => {
+  it('stores the PC pairing rejection as an error', async () => {
     setupInvokeMock({
       connect_to_streamer: () => {
         throw new Error('streamer rejected the request (pairing_rejected)');
@@ -180,15 +178,10 @@ describe('connectToStreamer', () => {
     const result = await connectToStreamer(makeDiscoveredStreamer());
 
     expect(result.ok).toBe(false);
-    expect(useAppStore.getState().error).toBeNull();
-    expect(useToastStore.getState().toasts).toHaveLength(1);
-    expect(useToastStore.getState().toasts[0]).toMatchObject({
-      type: 'warning',
-      message: '电脑端已拒绝配对请求',
-    });
+    expect(useAppStore.getState().error?.userMessage).toBe('电脑端已拒绝配对请求');
   });
 
-  it('shows a warning instead of a playback error when pairing is cancelled on the phone', async () => {
+  it('stores phone-side pairing cancellation as an error', async () => {
     setupInvokeMock({
       connect_to_streamer: () => {
         throw new Error('PC identity confirmation was cancelled on the phone');
@@ -198,12 +191,7 @@ describe('connectToStreamer', () => {
     const result = await connectToStreamer(makeDiscoveredStreamer());
 
     expect(result.ok).toBe(false);
-    expect(useAppStore.getState().error).toBeNull();
-    expect(useToastStore.getState().toasts).toHaveLength(1);
-    expect(useToastStore.getState().toasts[0]).toMatchObject({
-      type: 'warning',
-      message: '手机端已取消配对',
-    });
+    expect(useAppStore.getState().error?.userMessage).toBe('手机端已取消配对');
   });
 
   it('resets reconnectAttempts to 0 on connect', async () => {
