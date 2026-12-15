@@ -1,5 +1,4 @@
 import { useAppStore } from '../stores/app-store';
-import { useToastStore } from '../stores/toast-store';
 import { tauriBridge } from '../core/tauri-bridge';
 import { GemaCastError } from '../core/error';
 import { getPresetConfig } from '../core/presets';
@@ -9,7 +8,6 @@ import type { AudioSource, DiscoveredStreamer, Result } from '../core/types';
 import { ok, err } from '../core/types';
 
 const store = useAppStore;
-const toast = useToastStore;
 
 const AUTO_RECONNECT_DISCOVERY_SETTLE_MS = 1800;
 
@@ -331,7 +329,6 @@ export class ConnectionController {
         });
         store.getState().resetMetrics();
         tauriBridge.notifyStreamingStopped().catch(console.warn);
-        if (forgetStreamer) toast.getState().show('info', '已断开连接');
         return ok(true);
       }
 
@@ -366,7 +363,6 @@ export class ConnectionController {
         pcOutputMuted: null,
       });
       store.getState().resetMetrics();
-      if (forgetStreamer) toast.getState().show('info', '已断开连接');
       return ok(true);
     } finally {
       this.disconnecting = false;
@@ -521,7 +517,6 @@ export class ConnectionController {
         source,
       });
       store.getState().setCurrentAudioSource(source);
-      toast.getState().show('success', '音频来源已切换');
       return ok(true);
     } catch (e) {
       console.error('Failed to change source:', e);
