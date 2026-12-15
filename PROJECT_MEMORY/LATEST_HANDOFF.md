@@ -1,32 +1,36 @@
 # Audio-Go — Latest Handoff
 
-Updated: 2026-12-13
-Repo: `Dreamboat-Q/AudioGo`
-Live refs, PR HEADs, CI runs, artifacts and release state must be queried from GitHub; do not store self-invalidating run IDs as current truth.
+Updated: 2026-12-16
+Repository: `Dreamboat-Q/AudioGo`
+Formal branch: `main`
+Live GitHub refs, PRs, checks, artifacts and release state must be queried before each handoff.
 
 ## Verified main and release state
-- Protected `main`: `d843feed6837fac6fc758d3f33bf5460c60b11d6`; tree: `7b94b5e36589c1e5f844fe0c1f91caa8910866ce`.
-- PR #18 merged by protected Squash. It pins future GPG asset signing to the Audio-Go fingerprint via `--local-user`, immediately verifies each detached signature, and requires `VALIDSIG` to match the pinned signing/primary fingerprint.
-- PR #18 exact HEAD `2b1273fabf4cf5ec5652c056dcb3f52201157570`: CI Validation run `49061805560` SUCCESS (9 jobs); Test Builds run `49061805564` SUCCESS (4 jobs). Both `head_sha` values matched exactly. Disposable-key test forced an unrelated default GPG key, verified MSI/ZIP/APK signatures with the pinned key, rejected tampered content and rejected an unavailable fingerprint.
-- Post-merge main CI run `49062660770`: SUCCESS, 9 jobs on exact main SHA `d843feed6837fac6fc758d3f33bf5460c60b11d6`.
-- PR #18 changed code only for future release signing; it did not re-sign or mutate v1.0.0 assets. Main README, signing docs, acceptance provenance, roadmap and compact project memory were reconciled.
-- Release ID `476258595`, tag `v1.0.0` remains public, not prerelease; 15 published assets. Annotated tag peels to the earlier release source `4b6531fde33e76338eb3de66212a35e9bcf21728`. Do not retag or mutate published v1.0.0.
-- Main ruleset `28804009` remains active: PR required, squash only, required CI + Website Checks, review-thread resolution, no bypass actors.
+- Protected `main`: `05f78692af0c735a64fab5acbae3d9a6ac7c3e7f`; tree: `d2d34b4b03d99cd87f6a09442c71a19377e68018`.
+- PR #23 is merged. Its final tested head `689672423dfdb17b33f1a509d080aa7f14a8e557` has the **same tree** as merged main.
+- Exact PR #23 head: CI Validation `49472340702` SUCCESS (9 jobs); Test Builds `49472340723` SUCCESS (4 jobs). Main push CI `49473861560` SUCCESS (10 jobs) on exact main SHA `05f7869...`.
+- PR #23 corrects cargo-dist 0.32 configuration, adds exact release-plan validation and guarded recovery for the known failed unpublished v1.1.0 tag, and removes real WASAPI endpoint probes from hosted CI. The two hardware probes are opt-in and time-bounded; `.github/scripts/test-windows-volume-hardware.ps1` runs them on a physical Windows PC.
+- Exact PR #23 artifacts: Windows portable `16846609449`; Windows EXE install-test `16847144022`; Android ARM64 `16847633646`; Android Universal `16847718475`; Opus benchmark `16848046014`. All were produced from the tested tree above. The Windows install-test artifact expires 2026-12-18; these are test artifacts, not signed release assets.
+- v1.0.0 remains public and unchanged (15 assets); never retag or mutate it.
+- Repository version is `1.1.0`. Annotated tag `v1.1.0` currently has tag-object SHA `eaf703dbc74745afa36d0913a66c208884271836` and still peels to the known failed unpublished source `785703d5104671f845b8efb08329648963973a53`. GitHub Releases lookup for v1.1.0 returns 404; no Draft or public v1.1.0 Release exists.
+- The guarded recovery is ready on main. Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_unpublished=true` and `expected_tag_object_sha=eaf703dbc74745afa36d0913a66c208884271836`. The workflow must confirm the exact old tag object, known failed peeled commit, and absence of a Release/Draft before its compare-and-swap retarget and release dispatch. Do not manually force-push the tag or bypass these guards.
+- `dist-workspace.toml` now uses `allow-dirty = ["ci"]`; the exact cargo-dist 0.32 release-plan check passed in CI.
 
-## Current product and acceptance state
-- Source capability checklist remains 15/15 for first-release tasks #1–#7, #18–#20, #22–#26. This is not a weighted completion percentage. #18 production remains at the required 10 ms frame contract pending end-to-end field evidence; #24 API37+ same-config route callback remains parked.
-- Physical Windows + Android acceptance remains **0/15**. CI, MSI install tests, emulator lifecycle, GPG tests and signed release assets do not prove real-device audio, Wi-Fi/DHCP recovery, OEM screen-off behavior, output-route changes or calibrated ear-to-ear latency.
-- Product contract unchanged: Windows + Android only; wireless Wi-Fi/LAN/hotspot only; no USB/ADB/RNDIS/wired phone transport; paired-device identity required; no app-authored status/mute flashes or toasts; microphone #8–#17 and #21 deferred; production Opus frames remain 10 ms.
-- No local repository/worktree was mounted in this session. Do not claim local status or clean working tree.
+## Product and acceptance state
+- v1.1.0 product work merged in PR #21 includes the Chinese-first Android UI, Windows NSIS EXE installer, GO icon cleanup, updater feed alignment and version 1.1.0 / Android versionCode 1001000. PR #23 is release/CI hardening, not a new playback feature.
+- Windows + Android only; wireless Wi-Fi/LAN or phone hotspot only. No USB, ADB, RNDIS or wired phone transport.
+- Automatic reconnect is limited to already paired identities; unknown devices still require explicit approval.
+- No app-authored Toast, mute flash, status lamp or extra prompt. Microphone remains deferred. Production Opus frames remain exactly 10 ms.
+- Do not label control RTT as ear-to-ear latency.
+- First-release source capability map remains 15/15 groups; physical Windows + Android acceptance remains **0/15**. CI, installers and emulators are not physical acceptance.
 
-## Open PR and route audit
-- PR #4 is the only open PR and remains Draft: head `87e3e6eaa8265c080b788fda25ca04dabbd82cb0`, base `6f49a5b5686f00f4af9000dff4280dee07767bea`, 220 commits ahead / 12 behind current main, 57 files changed, not mergeable. It contains microphone permissions/code, USB/ADB TCP transport and a keepalive patch restoring a 20 Hz tone instead of main's digital silence. Do not merge wholesale.
-- PR #4's `cpu_sampler.rs` and `udp_audio_sender.rs` blobs already match main; its adaptive.rs and engine/keepalive changes differ. Avoid duplicate porting and any mic/USB/tone regressions.
-- PRs #13–#18 are merged. PR #12/#6/#3/#1 closed unmerged. No other open PR was returned by the latest PR listing.
-- Resolved release blockers: apksigner path and bounded release-resume route (PR #17); GPG signer selection and per-asset verification (PR #18). See TEST_RESULTS for exact evidence.
-- Parked, not blocking v1.0.0: Android API 37+ same-config output-route callback; revisit only after a reproduced physical gap or explicit requirement.
+## Open PRs and exclusions
+- PR #24 is a documentation-only correction to the Chinese README's release status and is being used to carry this memory refresh.
+- PR #4 remains Draft and must not be merged wholesale: it includes microphone and USB/ADB paths and restores a pilot tone; some of its files already match main.
+- PR #22 is closed as superseded by PR #23.
+- No local repository/worktree was mounted in this session; local uncommitted changes cannot be claimed or verified.
 
 ## Next executable work
-1. Continue independent non-microphone audit of #18/#19/#22–#26, beginning with adaptive/jitter policy and latency measurement boundaries; do not merge PR #4 wholesale.
-2. Prepare a practical physical acceptance run from the signed v1.0.0 assets, but keep all 15 results NOT TESTED until the user runs actual Windows + Android devices.
-3. Keep memory concise and dynamic GitHub status queried live; do not create docs-only commits merely to record new run IDs.
+1. Run the guarded v1.1.0 tag-recovery workflow with the exact inputs above; inspect its result and the subsequent signed Release workflow.
+2. Fix only demonstrated release/build failures, with at most three materially different attempts per blocker. Keep exact-SHA evidence and memory current.
+3. Prepare physical Windows + Android acceptance. Keep every item NOT TESTED until real devices are exercised; the user owns final listening/acceptance, while engineering can continue independently.

@@ -912,3 +912,21 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 - PR #23 created from main to set `allow-dirty = ["ci"]`, add an exact cargo-dist plan check to CI, and provide fail-closed recovery for the known failed unpublished tag. Retag recovery requires the exact old annotated tag-object SHA, the exact known failed source commit, a 404 for the release lookup (no draft/public release), and `git push --force-with-lease`.
 - On PR #23 SHA `8877790a818630c9f2ebf0423874ffe472f7712e`, CI release-plan validation passed; Windows build/install/migration/uninstall passed; Android APK builds and API 31/36 emulator lifecycle tests passed. Windows backend CI stalled in the focused WASAPI volume test step on both main and PR runs. Source inspection identified two tests that query a real Windows audio endpoint; these are being made opt-in and time-bounded, with a physical-PC PowerShell diagnostic script.
 - Do not claim release completion or physical-device acceptance. Next: validate the WASAPI CI isolation fix on its exact SHA, merge PR #23, safely retarget the unpublished v1.1.0 tag, and continue the signed release workflow.
+
+
+## 2026-12-16 — v1.1.0 release recovery and Windows CI isolation
+
+### Work completed
+- Recovered current repository state from all eight requested project-memory files and re-queried GitHub. Main is `05f78692af0c735a64fab5acbae3d9a6ac7c3e7f`; PR #23 merged.
+- Verified PR #23 final head `689672423dfdb17b33f1a509d080aa7f14a8e557` has the same Git tree as main. Exact-head CI `49472340702` passed 9/9; Test Builds `49472340723` passed 4/4. Main CI `49473861560` passed 10/10 on exact main SHA.
+- Confirmed Windows hosted CI no longer depends on a real default WASAPI endpoint: only hardware probes are ignored and bounded, with a dedicated physical-PC PowerShell diagnostic. Windows installer tests and Android API31/API36 emulator lifecycle passed on the same tested tree.
+- Confirmed v1.0.0 remains public and unchanged. v1.1.0 tag exists but still points to the known failed unpublished source; no v1.1.0 Release/Draft exists. The guarded recovery workflow is ready with the exact expected tag-object SHA.
+
+### Not done / evidence boundaries
+- No local repository/worktree was mounted; local dirty state is unknown.
+- No physical Windows/Android device acceptance was performed; remains 0/15.
+- The v1.1.0 tag-recovery workflow has not been dispatched. Do not bypass its tag-object compare-and-swap, known-source and no-Release checks.
+- No signed v1.1.0 assets or public v1.1.0 release are claimed.
+
+### Next action
+Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_unpublished=true` and `expected_tag_object_sha=eaf703dbc74745afa36d0913a66c208884271836`. Then inspect the resulting tag and exact-source signed Release workflow; continue fixing only demonstrated failures.
