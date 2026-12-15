@@ -24,6 +24,9 @@ require 'RETARGET_UNPUBLISHED:'
 require 'EXPECTED_TAG_OBJECT_SHA:'
 require 'known_failed_source="785703d5104671f845b8efb08329648963973a53"'
 require 'git push --force-with-lease='
+require 'remote_tag_object'
+require 'git tag -fa "$tag" "$GITHUB_SHA" -m "Audio-Go $VERSION"'
+require 'if [[ "$http_code" != "404" ]]'
 require 'releases/tags/$tag'
 if grep -Fq 'git push --force origin' "$workflow"; then
   fail "unconditional force-push must never be used for tag recovery"
