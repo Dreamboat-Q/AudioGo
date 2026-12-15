@@ -64,7 +64,9 @@ export class ManualConnectionController {
       if (previousStreamer) {
         const restored = await connectionController.connect(previousStreamer);
         if (!restored.ok) {
-          console.warn('Failed to restore the previous audio stream after a manual connection failure.');
+          console.warn(
+            'Failed to restore the previous audio stream after a manual connection failure.',
+          );
         }
       }
       return false;
