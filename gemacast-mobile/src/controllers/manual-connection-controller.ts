@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useAppStore } from '../stores/app-store';
-import { useToastStore } from '../stores/toast-store';
 import { tauriBridge } from '../core/tauri-bridge';
 import { connectionController } from './connection-controller';
 import { Ports } from '../core/constants';
@@ -30,7 +29,7 @@ export class ManualConnectionController {
 
   async connect(address: string): Promise<boolean> {
     if (!this.isValidAddress(address)) {
-      useToastStore.getState().show('warning', 'IP 地址无效');
+      console.warn('Rejected invalid manual IPv4 address:', address);
       return false;
     }
 
@@ -65,12 +64,14 @@ export class ManualConnectionController {
       if (previousStreamer) {
         const restored = await connectionController.connect(previousStreamer);
         if (!restored.ok) {
-          useToastStore.getState().show('warning', '无法恢复上一次的音频传输');
+          console.warn(
+            'Failed to restore the previous audio stream after a manual connection failure.',
+          );
         }
       }
       return false;
     } catch {
-      useToastStore.getState().show('warning', '无法连接到此 IP 地址');
+      console.warn('Failed to connect to the manually entered IP address:', address);
       useAppStore.getState().patch({ isLoading: false });
       return false;
     }

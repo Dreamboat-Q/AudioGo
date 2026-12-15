@@ -2,7 +2,6 @@ import { DeviceInfo } from '../device/DeviceInfo';
 import { StreamerList } from '../streamers/StreamerList';
 import { ManualConnect } from '../streamers/ManualConnect';
 import { ConnectionReadout } from '../latency/ConnectionReadout';
-import { ToastContainer } from '../feedback/ToastContainer';
 import { SettingsDrawer } from '../settings/SettingsDrawer';
 import { useWakeLock } from '../../hooks/use-wake-lock';
 import { useAppStore } from '../../stores/app-store';
@@ -13,7 +12,6 @@ export function AppShell() {
 
   return (
     <>
-      <ToastContainer />
       <SettingsDrawer />
 
       <main

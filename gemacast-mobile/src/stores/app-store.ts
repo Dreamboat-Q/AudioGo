@@ -14,7 +14,6 @@ import type {
 import { Status } from '../core/types';
 import { GemaCastError } from '../core/error';
 import { loadLastStreamer, loadSettings, rememberPcName, saveSettings } from '../core/persistence';
-import { useToastStore } from './toast-store';
 
 const EMPTY_METRICS: Metrics = {
   bufferMs: null,
@@ -169,18 +168,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
   displayError: (error) => {
     const gemacastError = error instanceof GemaCastError ? error : GemaCastError.from(error);
     set({ error: gemacastError });
-    useToastStore
-      .getState()
-      .show(
-        'error',
-        gemacastError.userMessage,
-        `Code: ${gemacastError.code}\nMessage: ${gemacastError.message}\nCause: ${String(gemacastError.cause ?? 'Unknown')}`,
-      );
   },
 
   dismissError: () => {
     set({ error: null });
-    useToastStore.getState().clearError();
   },
 
   updateMetrics: (patch) => set((state) => ({ metrics: { ...state.metrics, ...patch } })),

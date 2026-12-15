@@ -1,6 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
 import { tauriBridge } from '../core/tauri-bridge';
-import { useToastStore } from '../stores/toast-store';
 import { useUpdateStore } from '../stores/update-store';
 
 export class UpdateController {
@@ -77,8 +76,7 @@ export class UpdateController {
 
   private reportError(summary: string, error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
-    useUpdateStore.getState().setError(message);
-    useToastStore.getState().show('error', summary, message);
+    useUpdateStore.getState().setError(`${summary}：${message}`);
   }
 }
 
