@@ -76,7 +76,6 @@ export class UpdateController {
 
   private reportError(summary: string, error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
-    useUpdateStore.getState().setError(message);
     useUpdateStore.getState().setError(`${summary}：${message}`);
   }
 }
