@@ -29,6 +29,7 @@ export class ManualConnectionController {
 
   async connect(address: string): Promise<boolean> {
     if (!this.isValidAddress(address)) {
+      console.warn('Rejected invalid manual IPv4 address:', address);
       return false;
     }
 
