@@ -289,3 +289,11 @@ When a reported defect is fixed, record the fix and matching regression test and
 - Release config correction and tag-recovery PR #23 is open. Its release-plan validation passed and its Windows/Android builds plus Android API 31/36 emulator lifecycle tests passed.
 - Windows CI is blocked by the real WASAPI endpoint probes in `Windows Volume Reader Tests`; those tests are being separated from hosted CI and kept as opt-in physical-PC diagnostics. Do not claim Windows hardware acceptance from CI or emulator results.
 - After the test isolation fix: require exact-head CI success, merge PR #23, safely retarget the unpublished v1.1.0 annotated tag using the guarded workflow input, then resume the signed release pipeline.
+
+
+## 2026-12-16 — v1.1.0 release pipeline recovery checkpoint
+- PR #23 merged to main `05f78692af0c735a64fab5acbae3d9a6ac7c3e7f`; tested PR head `689672423dfdb17b33f1a509d080aa7f14a8e557` has the same tree `d2d34b4b03d99cd87f6a09442c71a19377e68018`.
+- PR #23 CI `49472340702` passed 9/9 and Test Builds `49472340723` passed 4/4. Main CI `49473861560` passed 10/10 on exact main SHA. Windows EXE installer migration/install/uninstall and Android API31/API36 emulator install/launch/uninstall passed on the tested tree.
+- Windows real-endpoint WASAPI probes are now opt-in diagnostics; deterministic volume logic remains in hosted CI. This is not physical audio acceptance.
+- v1.1.0 tag recovery remains pending: existing annotated tag object `eaf703dbc74745afa36d0913a66c208884271836` points to failed unpublished source `785703d5104671f845b8efb08329648963973a53`; no v1.1.0 Release/Draft exists. Current version is 1.1.0 and main target is `05f7869...`. Use the guarded publish-tag workflow with the exact expected tag-object SHA.
+- First-release source denominator remains 15 groups; physical Windows + Android acceptance remains 0/15. No new playback feature was completed in PR #23.

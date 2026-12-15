@@ -1,6 +1,6 @@
 # Audio-Go — Active Blocker / Trial Ledger
 
-Updated: 2026-12-13
+Updated: 2026-12-16
 Authority: GitHub is authoritative for live refs, PRs, checks, artifacts and release state. This file records durable causes, trials and next proof.
 
 ## Trial rules
@@ -44,3 +44,10 @@ Record each materially different attempt with exact SHA, command/test, result an
 - On main SHA `785703d5104671f845b8efb08329648963973a53` and PR #23 SHA `8877790a818630c9f2ebf0423874ffe472f7712e`, the Windows backend CI reached `Windows Volume Reader Tests` and remained there; both runs showed the same step in progress. The ordinary workspace tests had passed on main. The focused CI step includes tests that call the real Windows WASAPI default endpoint, which is not a reliable dependency on hosted runners.
 - Fix in progress: keep deterministic volume logic tests in CI; mark only the two real-endpoint probes opt-in, add 5s/15s time bounds, and provide a PowerShell script for a physical Windows PC. This does not count as real-device acceptance.
 - Remaining acceptance: run the optional WASAPI probes and full Audio-Go playback/volume checks on a real Windows PC.
+
+
+## 2026-12-16 — Hosted Windows WASAPI CI dependency resolved; v1.1.0 retarget pending
+- Root cause: two Windows volume tests queried the real default WASAPI endpoint and could hang on hosted runners. PR #23 marks only those probes opt-in, adds 5s/15s bounds, and adds `.github/scripts/test-windows-volume-hardware.ps1` for a physical Windows PC. Deterministic gain/mute tests remain in CI.
+- Final PR #23 head `689672423dfdb17b33f1a509d080aa7f14a8e557`: CI `49472340702` SUCCESS 9/9; Test Builds `49472340723` SUCCESS 4/4. Its tree `d2d34b4b03d99cd87f6a09442c71a19377e68018` is identical to merged main `05f78692af0c735a64fab5acbae3d9a6ac7c3e7f`. Main CI `49473861560` SUCCESS 10/10 on that exact SHA.
+- This closes the hosted-CI WASAPI hang; it does **not** count as physical Windows audio acceptance. Run the opt-in script on the actual PC during device acceptance.
+- Release continuation: tag object `eaf703dbc74745afa36d0913a66c208884271836` still points to the known failed unpublished source `785703d5104671f845b8efb08329648963973a53`; v1.1.0 has no Release/Draft (tag lookup 404). Current main is `05f78692af0c735a64fab5acbae3d9a6ac7c3e7f`. Use the guarded `publish-release-tag.yml` dispatch with `retarget_unpublished=true` and the exact expected tag-object SHA above. Do not manually force-push or bypass its checks.
