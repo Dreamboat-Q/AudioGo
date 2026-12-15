@@ -18,6 +18,16 @@ require 'bash .github/scripts/preflight-release-signing.sh'
 require 'tag="v${VERSION}"'
 require 'refs/tags/${tag}^{}'
 require 'gh workflow run release.yml --ref main'
+require 'retarget_unpublished:'
+require 'expected_tag_object_sha:'
+require 'RETARGET_UNPUBLISHED:'
+require 'EXPECTED_TAG_OBJECT_SHA:'
+require 'known_failed_source="785703d5104671f845b8efb08329648963973a53"'
+require 'git push --force-with-lease='
+require 'releases/tags/$tag'
+if grep -Fq 'git push --force origin' "$workflow"; then
+  fail "unconditional force-push must never be used for tag recovery"
+fi
 
 python3 - "$version" <<'PY'
 import json
