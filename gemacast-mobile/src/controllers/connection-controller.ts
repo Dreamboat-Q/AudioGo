@@ -274,13 +274,10 @@ export class ConnectionController {
       return ok(true);
     } catch (e) {
       const pairingWarning = getPairingDecisionWarning(e);
-      const error = pairingWarning ? GemaCastError.from(e) : GemaCastError.failedToStartPlayback(e);
-      if (pairingWarning) {
-        store.getState().dismissError();
-        if (!options.silent) toast.getState().show('warning', pairingWarning);
-      } else if (!options.silent) {
-        store.getState().displayError(error);
-      }
+      const error = pairingWarning
+        ? GemaCastError.from(pairingWarning)
+        : GemaCastError.failedToStartPlayback(e);
+      if (!options.silent) store.getState().displayError(error);
       store.getState().patch({
         isLoading: false,
         status: Status.Listening,
