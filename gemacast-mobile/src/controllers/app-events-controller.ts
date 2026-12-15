@@ -1,6 +1,5 @@
 import { listen, type Event as TauriEvent, type UnlistenFn } from '@tauri-apps/api/event';
 import { useAppStore } from '../stores/app-store';
-import { useToastStore } from '../stores/toast-store';
 import { connectionController } from './connection-controller';
 import { playbackController } from './playback-controller';
 import { GemaCastError } from '../core/error';
@@ -124,9 +123,7 @@ export class AppEventsController {
 
     unlisteners.push(
       this.listenEvent<string>('ws-error', (event) => {
-        useToastStore
-          .getState()
-          .show('warning', GemaCastError.from(event.payload).userMessage, event.payload);
+        console.warn('WebSocket control error:', event.payload);
       }),
     );
 
