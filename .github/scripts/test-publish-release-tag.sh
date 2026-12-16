@@ -20,8 +20,10 @@ require 'refs/tags/${tag}^{}'
 require 'gh workflow run release.yml --ref main'
 require 'retarget_unpublished:'
 require 'expected_tag_object_sha:'
+require 'expected_tag_commit_sha:'
 require 'RETARGET_UNPUBLISHED:'
 require 'EXPECTED_TAG_OBJECT_SHA:'
+require 'EXPECTED_TAG_COMMIT_SHA:'
 require 'known_failed_source="785703d5104671f845b8efb08329648963973a53"'
 require 'git push --force-with-lease='
 require 'remote_tag_object'
@@ -29,8 +31,11 @@ require 'git tag -fa "$tag" "$GITHUB_SHA" -m "Audio-Go $VERSION"'
 require 'if [[ "$http_code" != "404" ]]'
 require 'releases/tags/$tag'
 require '.github/release/v1.1.0-retarget-authorization.txt'
+require '.github/release/v1.1.0-retry-authorization.txt'
 require 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then'
-require 'changed_paths="$(git diff --name-only "$before" "$GITHUB_SHA" -- "$authorization_file")"'
+require 'initial_changed="$(git diff --name-only'
+require 'retry_changed="$(git diff --name-only'
+require 'read -r EXPECTED_TAG_OBJECT_SHA EXPECTED_TAG_COMMIT_SHA < "$retry_authorization_file"'
 require 'RETARGET_UNPUBLISHED=true'
 require 'if [[ "$VERSION" != "1.1.0" ]]; then'
 require 'EXPECTED_TAG_OBJECT_SHA="$(tr -d'
@@ -39,6 +44,14 @@ authorization_file=".github/release/v1.1.0-retarget-authorization.txt"
 expected_tag_object_sha="eaf703dbc74745afa36d0913a66c208884271836"
 actual_tag_object_sha="$(tr -d '[:space:]' < "$authorization_file")"
 [[ "$actual_tag_object_sha" == "$expected_tag_object_sha" ]] || fail "one-shot recovery authorization does not match the known current annotated tag object"
+retry_authorization_file=".github/release/v1.1.0-retry-authorization.txt"
+[[ -f "$retry_authorization_file" ]] || fail "v1.1.0 retry authorization file is missing"
+read -r actual_retry_tag_object_sha actual_retry_tag_commit_sha < "$retry_authorization_file"
+[[ "$actual_retry_tag_object_sha" == "9bf540530ace1c6a63e724ac3468220574487ab6" ]] || fail "retry marker tag-object SHA does not match the exact recovered tag"
+[[ "$actual_retry_tag_commit_sha" == "fee41771550e9f547ab2a4788a21e58c4d48fc4b" ]] || fail "retry marker peeled commit SHA does not match the exact recovered commit"
+require 'retry_tag_object="9bf540530ace1c6a63e724ac3468220574487ab6"'
+require 'retry_tag_commit="fee41771550e9f547ab2a4788a21e58c4d48fc4b"'
+require 'ensure_release_absent'
 if grep -Fq 'git push --force origin' "$workflow"; then
   fail "unconditional force-push must never be used for tag recovery"
 fi
