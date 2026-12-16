@@ -28,13 +28,19 @@ run_case() {
 #!/usr/bin/env bash
 set -euo pipefail
 output_file=""
+request_url=""
 while (($#)); do
   case "$1" in
     -o) output_file="$2"; shift 2 ;;
-    -w) shift 2 ;;
-    *) shift ;;
+    -w|-H) shift 2 ;;
+    *) request_url="$1"; shift ;;
   esac
 done
+expected_url="$GITHUB_API_URL/repos/$REPO/releases?per_page=100"
+if [[ "$request_url" != "$expected_url" ]]; then
+  echo "unexpected rollback API URL: $request_url" >&2
+  exit 2
+fi
 cat "$MOCK_RELEASE_STATE" > "$output_file"
 printf '%s' "$MOCK_HTTP_CODE"
 CURL
