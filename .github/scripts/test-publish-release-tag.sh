@@ -52,6 +52,17 @@ read -r actual_retry_tag_object_sha actual_retry_tag_commit_sha < "$retry_author
 require 'retry_tag_object="9bf540530ace1c6a63e724ac3468220574487ab6"'
 require 'retry_tag_commit="fee41771550e9f547ab2a4788a21e58c4d48fc4b"'
 require 'ensure_release_absent'
+
+release_workflow=".github/workflows/release.yml"
+require_release() {
+  grep -Fq -- "$1" "$release_workflow" || fail "missing release build parity contract: $1"
+}
+require_release "if: ${{ startsWith(matrix.runner, 'windows-') }}"
+require_release "bun run icons:generate"
+require_release "python .github/scripts/verify-png-assets.py"
+if grep -Fq "if: ${{ matrix.runner == 'windows-latest' }}" "$release_workflow"; then
+  fail "Windows icon generation must not depend on the obsolete windows-latest runner label"
+fi
 if grep -Fq 'git push --force origin' "$workflow"; then
   fail "unconditional force-push must never be used for tag recovery"
 fi
