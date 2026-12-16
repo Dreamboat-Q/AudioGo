@@ -69,7 +69,9 @@ if [[ "$TAG_CREATED" == "true" ]]; then
   tag_object_sha="$(awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }' <<< "$tag_refs")"
   tag_commit_sha="$(awk -v ref="refs/tags/$TAG^{}" '$2 == ref { print $1 }' <<< "$tag_refs")"
 
-  if [[ -z "$tag_object_sha" || "$tag_commit_sha" != "$TAG_TARGET_SHA" ]]; then
+  if [[ -z "$tag_object_sha" ]]; then
+    echo "Tag $TAG is already absent; the Draft can still be safely removed."
+  elif [[ "$tag_commit_sha" != "$TAG_TARGET_SHA" ]]; then
     echo "::error::The remote tag does not peel to this run's exact release commit. Preserving Draft and tag."
     printf '%s\n' "$tag_refs"
     exit 1
@@ -98,14 +100,18 @@ echo "Draft GitHub Release deleted and verified."
 if [[ "$TAG_CREATED" != "true" ]]; then
   echo "Tag $TAG was not created by this run; preserving it for a safe retry."
 else
-  git push --force-with-lease="refs/tags/$TAG:$tag_object_sha" origin ":refs/tags/$TAG"
-  remaining_tag="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
-  if [[ -n "$remaining_tag" ]]; then
-    echo "::error::Tag $TAG still exists after compare-and-swap deletion."
-    printf '%s\n' "$remaining_tag"
-    exit 1
+  if [[ -z "$tag_object_sha" ]]; then
+    echo "Tag $TAG was already absent; no tag deletion was needed."
+  else
+    git push --force-with-lease="refs/tags/$TAG:$tag_object_sha" origin ":refs/tags/$TAG"
+    remaining_tag="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+    if [[ -n "$remaining_tag" ]]; then
+      echo "::error::Tag $TAG still exists after compare-and-swap deletion."
+      printf '%s\n' "$remaining_tag"
+      exit 1
+    fi
+    echo "Tag created by this run was deleted with an exact tag-object lease."
   fi
-  echo "Tag created by this run was deleted with an exact tag-object lease."
 fi
 
 echo "=== CLEANUP COMPLETE ==="
