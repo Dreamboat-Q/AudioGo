@@ -114,6 +114,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           RETARGET_UNPUBLISHED: ${{ github.event_name == 'workflow_dispatch' && inputs.retarget_unpublished || false }}
           EXPECTED_TAG_OBJECT_SHA: ${{ inputs.expected_tag_object_sha }}
+          EXPECTED_TAG_COMMIT_SHA: ${{ inputs.expected_tag_commit_sha }}
         shell: bash
         run: |
           set -euo pipefail
