@@ -57,10 +57,10 @@ release_workflow=".github/workflows/release.yml"
 require_release() {
   grep -Fq -- "$1" "$release_workflow" || fail "missing release build parity contract: $1"
 }
-require_release "if: ${{ startsWith(matrix.runner, 'windows-') }}"
+require_release "startsWith(matrix.runner, 'windows-')"
 require_release "bun run icons:generate"
 require_release "python .github/scripts/verify-png-assets.py"
-if grep -Fq "if: ${{ matrix.runner == 'windows-latest' }}" "$release_workflow"; then
+if grep -Fq "matrix.runner == 'windows-latest'" "$release_workflow"; then
   fail "Windows icon generation must not depend on the obsolete windows-latest runner label"
 fi
 if grep -Fq 'git push --force origin' "$workflow"; then
