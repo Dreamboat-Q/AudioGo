@@ -32,6 +32,7 @@ require '.github/release/v1.1.0-retarget-authorization.txt'
 require 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then'
 require 'changed_paths="$(git diff --name-only "$before" "$GITHUB_SHA" -- "$authorization_file")"'
 require 'RETARGET_UNPUBLISHED=true'
+require 'if [[ "$VERSION" != "1.1.0" ]]; then'
 require 'EXPECTED_TAG_OBJECT_SHA="$(tr -d'
 authorization_file=".github/release/v1.1.0-retarget-authorization.txt"
 [[ -f "$authorization_file" ]] || fail "one-shot v1.1.0 recovery authorization file is missing"
