@@ -92,12 +92,53 @@ if (-not (Test-Path $sentinelPath) -or (Get-Content -Raw $sentinelPath) -ne "pre
   throw "Existing app data was not preserved during MSI-to-NSIS migration"
 }
 
+function Get-StartupErrorDetails([IntPtr]$windowHandle) {
+  $details = [System.Collections.Generic.List[string]]::new()
+  try {
+    Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($windowHandle)
+    $elements = $root.FindAll(
+      [System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.Condition]::TrueCondition
+    )
+    foreach ($element in $elements) {
+      try {
+        $name = [string]$element.Current.Name
+        if (-not [string]::IsNullOrWhiteSpace($name)) {
+          $value = $name.Trim()
+          if (-not $details.Contains($value)) { $details.Add($value) }
+        }
+      } catch {
+        # A disappearing native child control must not hide the startup error.
+      }
+    }
+  } catch {
+    $details.Add("UI Automation extraction failed: $($_.Exception.Message)")
+  }
+
+  $crashLogPath = Join-Path $env:APPDATA "gemacast\crash.log"
+  if (Test-Path $crashLogPath) {
+    try {
+      $crashLog = Get-Content -Raw $crashLogPath
+      if (-not [string]::IsNullOrWhiteSpace($crashLog)) {
+        $details.Add("crash.log: $($crashLog.Substring(0, [Math]::Min(4000, $crashLog.Length)))")
+      }
+    } catch {
+      $details.Add("crash.log read failed: $($_.Exception.Message)")
+    }
+  }
+
+  return [string]::Join(" | ", $details)
+}
+
 $app = Start-Process -FilePath $exe -PassThru
 Start-Sleep -Seconds 5
 $app.Refresh()
 if ($app.HasExited) { throw "Audio-Go exited during the 5-second startup smoke test (exit code $($app.ExitCode))" }
 if ($app.MainWindowTitle -match "Audio-Go 错误|Error") {
-  throw "Audio-Go displayed a startup error dialog: $($app.MainWindowTitle)"
+  $details = Get-StartupErrorDetails -windowHandle $app.MainWindowHandle
+  if ([string]::IsNullOrWhiteSpace($details)) { $details = "No dialog text or crash log was available" }
+  throw "Audio-Go displayed a startup error dialog: $($app.MainWindowTitle). Details: $details"
 }
 Write-Host "PASS: Audio-Go stayed running for the 5-second startup smoke test"
 Stop-Process -Id $app.Id -Force
