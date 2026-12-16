@@ -125,6 +125,10 @@ jobs:
             fi
             changed_paths="$(git diff --name-only "$before" "$GITHUB_SHA" -- "$authorization_file")"
             if [[ "$changed_paths" == "$authorization_file" ]]; then
+              if [[ "$VERSION" != "1.1.0" ]]; then
+                echo "::error::The one-shot recovery marker is valid only for v1.1.0."
+                exit 1
+              fi
               RETARGET_UNPUBLISHED=true
               EXPECTED_TAG_OBJECT_SHA="$(tr -d '[:space:]' < "$authorization_file")"
               echo "One-shot tag recovery authorized by this protected-main commit."
