@@ -51,7 +51,7 @@ read -r actual_retry_tag_object_sha actual_retry_tag_commit_sha < "$retry_author
 [[ "$actual_retry_tag_commit_sha" == "fee41771550e9f547ab2a4788a21e58c4d48fc4b" ]] || fail "retry marker peeled commit SHA does not match the exact recovered commit"
 require 'retry_tag_object="9bf540530ace1c6a63e724ac3468220574487ab6"'
 require 'retry_tag_commit="fee41771550e9f547ab2a4788a21e58c4d48fc4b"'
-require 'ensure_release_absent'
+require 'ensure_no_public_release'
 
 release_workflow=".github/workflows/release.yml"
 require_release() {
