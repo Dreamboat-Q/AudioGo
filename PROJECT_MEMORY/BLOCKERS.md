@@ -1,3 +1,13 @@
+## 2026-12-16 current checkpoint — supersedes stale release state below
+
+- **v1.1.0 tag recovery is complete.** Protected-push fallback PR #26 is merged. Tag object `9bf540530ace1c6a63e724ac3468220574487ab6` points to current main `fee41771550e9f547ab2a4788a21e58c4d48fc4b`. Tag workflow run `49711818966` succeeded and its log confirms exact-object `--force-with-lease` recovery after Release 404.
+- **v1.1.0 publication is still in progress.** Release run `49711846421`: plan succeeded; Production signing-material preflight succeeded; Windows cargo-dist build was in progress at this checkpoint. No Draft/public Release yet. Continue this run; do not create a second release path unless it fails.
+- Main CI `49711824088` passed 9/9 on exact main SHA. PR #26 CI `49710978351` passed 9/9. PR #26 Test Builds Windows EXE install/migration/launch/firewall/uninstall passed; Android build still in progress. Previous exact application-source tree passed Android API 31/36 emulator tests.
+- **Physical acceptance remains 0/15.** Emulator, CI and installer tests do not prove actual audio playback, real Windows WASAPI device behavior, phone OEM background survival, reconnect recovery or calibrated ear-to-ear latency. Keep these NOT TESTED until the user exercises real devices.
+- **PR #4 remains unsafe to merge wholesale** because it contains USB/ADB and microphone scope contrary to the product constraints.
+- Manual `workflow_dispatch` was unavailable through the connected GitHub interface; PR #26 supplies a protected-main, exact-SHA one-shot trigger. Keep the original dispatch path and all fail-closed guards. Do not manually force-push tags.
+- TinyFish wallet was negative. Free Search/Fetch remained available; no paid browser automation, auto-reload or payment binding was used.
+
 # Audio-Go — Active Blocker / Trial Ledger
 
 Updated: 2026-12-16
