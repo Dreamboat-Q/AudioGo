@@ -113,7 +113,47 @@ function Get-StartupErrorDetails([IntPtr]$windowHandle) {
       }
     }
   } catch {
-    $details.Add("UI Automation extraction failed: $($_.Exception.Message)")
+    $uiAutomationError = $_.Exception.Message
+  }
+
+  # Native TaskDialog controls are also readable through user32 if UI Automation
+  # is unavailable in the runner's PowerShell host.
+  if ($details.Count -eq 0) {
+    try {
+      Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class AudioGoWindowTextReader {
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int maxCount);
+    [DllImport("user32.dll")]
+    public static extern int GetWindowTextLength(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc callback, IntPtr lParam);
+}
+'@ -ErrorAction Stop
+      $callback = [AudioGoWindowTextReader+EnumWindowsProc]{
+        param([IntPtr]$child, [IntPtr]$lParam)
+        $length = [AudioGoWindowTextReader]::GetWindowTextLength($child)
+        if ($length -gt 0) {
+          $buffer = [System.Text.StringBuilder]::new($length + 1)
+          [void][AudioGoWindowTextReader]::GetWindowText($child, $buffer, $buffer.Capacity)
+          $value = $buffer.ToString().Trim()
+          if (-not [string]::IsNullOrWhiteSpace($value) -and -not $details.Contains($value)) {
+            $details.Add($value)
+          }
+        }
+        return $true
+      }
+      [void][AudioGoWindowTextReader]::EnumChildWindows($windowHandle, $callback, [IntPtr]::Zero)
+    } catch {
+      $details.Add("Win32 dialog-text extraction failed: $($_.Exception.Message)")
+    }
+  }
+  if ($details.Count -eq 0 -and $uiAutomationError) {
+    $details.Add("UI Automation extraction failed: $uiAutomationError")
   }
 
   $crashLogPath = Join-Path $env:APPDATA "gemacast\crash.log"
