@@ -1,3 +1,13 @@
+## 2026-12-16 — PR #26 merged; v1.1.0 tag safely recovered; Release building
+
+- Current main: `fee41771550e9f547ab2a4788a21e58c4d48fc4b`; tree `3e51ad53e3a1ed1bb2ed176c97810f2f672149b8`.
+- PR #26 merged by protected squash merge. Its one-shot marker contains the exact old annotated tag-object SHA and can activate recovery only when that marker changes on protected main and version is exactly 1.1.0. Original `workflow_dispatch` remains intact.
+- Tag recovery run `49711818966` SUCCESS; new annotated tag object `9bf540530ace1c6a63e724ac3468220574487ab6` points exactly to main SHA above. v1.0.0 unchanged.
+- Main CI `49711824088` SUCCESS 9/9. PR #26 CI `49710978351` SUCCESS 9/9. PR #26 Windows Test Builds passed EXE install, legacy v1.0.0 MSI migration, launch, firewall setup and uninstall. Android build still in progress at this checkpoint. Previous PR #25 Test Builds passed 4/4 including API31/API36 emulator lifecycle.
+- Release run `49711846421`: cargo-dist plan and Production signing-material preflight passed; Windows cargo-dist local artifact build in progress. Release 404/no Draft at checkpoint.
+- Next: finish run `49711846421`; verify Windows ZIP, NSIS EXE, Android universal APK, GPG detached signatures, checksums, updater metadata and public Release. Then update README and this tracker with final assets/run IDs.
+- Physical Windows + Android acceptance is still 0/15 and remains a user-owned real-device gate. No CI/emulator result counts as physical acceptance.
+
 ## 2026-12-13 — PR #18 merged; release-signing hardening complete
 
 - Protected main now points to `d843feed6837fac6fc758d3f33bf5460c60b11d6`; tree `7b94b5e36589c1e5f844fe0c1f91caa8910866ce`.
