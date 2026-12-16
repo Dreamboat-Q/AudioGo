@@ -28,6 +28,16 @@ require 'remote_tag_object'
 require 'git tag -fa "$tag" "$GITHUB_SHA" -m "Audio-Go $VERSION"'
 require 'if [[ "$http_code" != "404" ]]'
 require 'releases/tags/$tag'
+require '.github/release/v1.1.0-retarget-authorization.txt'
+require 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then'
+require 'changed_paths="$(git diff --name-only "$before" "$GITHUB_SHA" -- "$authorization_file")"'
+require 'RETARGET_UNPUBLISHED=true'
+require 'EXPECTED_TAG_OBJECT_SHA="$(tr -d'
+authorization_file=".github/release/v1.1.0-retarget-authorization.txt"
+[[ -f "$authorization_file" ]] || fail "one-shot v1.1.0 recovery authorization file is missing"
+expected_tag_object_sha="eaf703dbc74745afa36d0913a66c208884271836"
+actual_tag_object_sha="$(tr -d '[:space:]' < "$authorization_file")"
+[[ "$actual_tag_object_sha" == "$expected_tag_object_sha" ]] || fail "one-shot recovery authorization does not match the known current annotated tag object"
 if grep -Fq 'git push --force origin' "$workflow"; then
   fail "unconditional force-push must never be used for tag recovery"
 fi
