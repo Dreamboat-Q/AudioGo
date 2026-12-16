@@ -964,4 +964,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_CREATED: ${{ needs.plan.outputs.tag_created }}
+          TAG_TARGET_SHA: ${{ github.sha }}
         run: bash .github/scripts/rollback-release.sh
