@@ -1,3 +1,14 @@
+## 2026-12-16 — Exact release recovery and current build checkpoint
+
+- PR #26 head `76963c9d4d029debc24f26082f4c89d0a2c87091`: CI Validation run `49710978351` SUCCESS 9/9. This includes Release Signing Preflight Tests, Release Resume Safety, Release Rollback Safety, frontend, Android backend, Windows backend, dependency audit and website checks.
+- PR #26 Test Builds run `49710978301`: Windows desktop job SUCCESS. Logs explicitly confirm the v1.0.0 MSI fixture installed, app startup smoke test passed, firewall rules were enabled and scoped to LocalSubnet, and NSIS install/migration/app-data preservation/launch/firewall/uninstall passed. Android Universal APK job remained in progress at this checkpoint.
+- Previous app-source tree: Test Builds run `49592908257` SUCCESS 4/4; Windows desktop, Android arm64 APK, Android API 31 emulator lifecycle and Android API 36 emulator lifecycle. PR #26 changes release workflow/tests/authorization only, not application source.
+- Protected-main commit `fee41771550e9f547ab2a4788a21e58c4d48fc4b`: main CI run `49711824088` SUCCESS 9/9.
+- Tag recovery run `49711818966` SUCCESS. New annotated tag object `9bf540530ace1c6a63e724ac3468220574487ab6` points to exact main commit `fee41771550e9f547ab2a4788a21e58c4d48fc4b`. Log confirms marker detection, exact old object lease, Release HTTP 404, and successful retarget.
+- Release workflow run `49711846421`: `plan` SUCCESS; `Verify production signing materials` SUCCESS. Its log confirms Android keystore, alias, passwords, pinned GPG fingerprint `2F524D87BE62002ECC64F3B191328E45634037AA` and GPG passphrase are valid; no signing material was printed or uploaded by preflight. Windows `build-local-artifacts` was in progress at this checkpoint.
+- v1.1.0 Release lookup still returned 404 at this checkpoint; no public release/assets are claimed. v1.0.0 remains unchanged.
+- Physical Windows + Android acceptance remains NOT TESTED (0/15).
+
 # Test and build evidence
 
 ## Current post-merge checkpoint — main 5814b66 (2026-12-10)
