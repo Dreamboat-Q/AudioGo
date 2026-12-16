@@ -117,7 +117,7 @@ run_case "public-release-is-never-deleted" 200 "$PUBLIC" true true "$TARGET_SHA"
 run_case "missing-draft-fails-closed" 200 '[]' true true "$TARGET_SHA" false 1 false false
 run_case "unverifiable-api-state-fails-closed" 500 '[]' true true "$TARGET_SHA" false 1 false false
 run_case "tag-target-mismatch-preserves-draft-and-tag" 200 "$DRAFT" true true "$OTHER_SHA" false 1 false false
-run_case "missing-tag-fails-closed-before-draft-deletion" 200 "$DRAFT" true false "$TARGET_SHA" false 1 false false
+run_case "missing-tag-cleans-draft-without-tag-delete" 200 "$DRAFT" true false "$TARGET_SHA" false 0 true false
 run_case "tag-lease-rejects-concurrent-change" 200 "$DRAFT" true true "$TARGET_SHA" true 1 true true
 
 echo "All release rollback safety tests passed."
