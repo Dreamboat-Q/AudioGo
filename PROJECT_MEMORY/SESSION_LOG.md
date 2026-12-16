@@ -930,3 +930,15 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 
 ### Next action
 Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_unpublished=true` and `expected_tag_object_sha=eaf703dbc74745afa36d0913a66c208884271836`. Then inspect the resulting tag and exact-source signed Release workflow; continue fixing only demonstrated failures.
+
+
+## 2026-12-16 — One-shot v1.1.0 recovery route and release continuation
+
+- Re-read the repository handoff and reconciled the stale release instructions with live GitHub state. Main was `f5f89f8...`; PR #24/#25 were merged; v1.1.0 tag object `eaf703dbc74745afa36d0913a66c208884271836` still pointed to the known failed unpublished commit and no Release/Draft existed.
+- The connected GitHub interface exposed no workflow-dispatch action. TinyFish wallet was negative, so no paid browser automation or recharge was attempted.
+- Created PR #26, a guarded fallback trigger: one exact-SHA marker file, activated only when the protected-main push diff shows that file changed and version is exactly 1.1.0. Existing Production signing preflight, old peeled-commit validation, Release 404 guard and exact `--force-with-lease` remain. PR #26 CI passed 9/9 and it was squash-merged.
+- New main: `fee41771550e9f547ab2a4788a21e58c4d48fc4b`. Main CI run `49711824088` passed 9/9.
+- Tag recovery run `49711818966` succeeded. The new annotated tag object `9bf540530ace1c6a63e724ac3468220574487ab6` targets the exact new main SHA. The workflow log confirms the one-shot marker was detected and exact-object lease succeeded. v1.0.0 was not changed.
+- Release run `49711846421` started via workflow_dispatch. cargo-dist plan and Production signing-material preflight passed. Windows cargo-dist local build was in progress at the time of this entry; no v1.1.0 Draft/public Release existed yet.
+- PR #26 Test Builds Windows job passed NSIS install, legacy MSI migration, startup, firewall, app-data preservation and uninstall. Android build was still running. The previous app-source tree already had Test Builds 4/4, including Android API31/API36 emulator lifecycle.
+- Physical Windows + Android acceptance remains 0/15. Next: finish the release run, verify public assets/signatures/checksums/updater metadata, then update README and project memory with final release proof.
