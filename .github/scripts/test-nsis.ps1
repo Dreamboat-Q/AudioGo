@@ -92,12 +92,93 @@ if (-not (Test-Path $sentinelPath) -or (Get-Content -Raw $sentinelPath) -ne "pre
   throw "Existing app data was not preserved during MSI-to-NSIS migration"
 }
 
+function Get-StartupErrorDetails([IntPtr]$windowHandle) {
+  $details = [System.Collections.Generic.List[string]]::new()
+  try {
+    Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($windowHandle)
+    $elements = $root.FindAll(
+      [System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.Condition]::TrueCondition
+    )
+    foreach ($element in $elements) {
+      try {
+        $name = [string]$element.Current.Name
+        if (-not [string]::IsNullOrWhiteSpace($name)) {
+          $value = $name.Trim()
+          if (-not $details.Contains($value)) { $details.Add($value) }
+        }
+      } catch {
+        # A disappearing native child control must not hide the startup error.
+      }
+    }
+  } catch {
+    $uiAutomationError = $_.Exception.Message
+  }
+
+  # Native TaskDialog controls are also readable through user32 if UI Automation
+  # is unavailable in the runner's PowerShell host.
+  if ($details.Count -eq 0) {
+    try {
+      Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class AudioGoWindowTextReader {
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int maxCount);
+    [DllImport("user32.dll")]
+    public static extern int GetWindowTextLength(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc callback, IntPtr lParam);
+}
+'@ -ErrorAction Stop
+      $callback = [AudioGoWindowTextReader+EnumWindowsProc]{
+        param([IntPtr]$child, [IntPtr]$lParam)
+        $length = [AudioGoWindowTextReader]::GetWindowTextLength($child)
+        if ($length -gt 0) {
+          $buffer = [System.Text.StringBuilder]::new($length + 1)
+          [void][AudioGoWindowTextReader]::GetWindowText($child, $buffer, $buffer.Capacity)
+          $value = $buffer.ToString().Trim()
+          if (-not [string]::IsNullOrWhiteSpace($value) -and -not $details.Contains($value)) {
+            $details.Add($value)
+          }
+        }
+        return $true
+      }
+      [void][AudioGoWindowTextReader]::EnumChildWindows($windowHandle, $callback, [IntPtr]::Zero)
+    } catch {
+      $details.Add("Win32 dialog-text extraction failed: $($_.Exception.Message)")
+    }
+  }
+  if ($details.Count -eq 0 -and $uiAutomationError) {
+    $details.Add("UI Automation extraction failed: $uiAutomationError")
+  }
+
+  $crashLogPath = Join-Path $env:APPDATA "gemacast\crash.log"
+  if (Test-Path $crashLogPath) {
+    try {
+      $crashLog = Get-Content -Raw $crashLogPath
+      if (-not [string]::IsNullOrWhiteSpace($crashLog)) {
+        $details.Add("crash.log: $($crashLog.Substring(0, [Math]::Min(4000, $crashLog.Length)))")
+      }
+    } catch {
+      $details.Add("crash.log read failed: $($_.Exception.Message)")
+    }
+  }
+
+  return [string]::Join(" | ", $details)
+}
+
 $app = Start-Process -FilePath $exe -PassThru
 Start-Sleep -Seconds 5
 $app.Refresh()
 if ($app.HasExited) { throw "Audio-Go exited during the 5-second startup smoke test (exit code $($app.ExitCode))" }
 if ($app.MainWindowTitle -match "Audio-Go 错误|Error") {
-  throw "Audio-Go displayed a startup error dialog: $($app.MainWindowTitle)"
+  $details = Get-StartupErrorDetails -windowHandle $app.MainWindowHandle
+  if ([string]::IsNullOrWhiteSpace($details)) { $details = "No dialog text or crash log was available" }
+  throw "Audio-Go displayed a startup error dialog: $($app.MainWindowTitle). Details: $details"
 }
 Write-Host "PASS: Audio-Go stayed running for the 5-second startup smoke test"
 Stop-Process -Id $app.Id -Force

@@ -194,15 +194,15 @@ jobs:
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
       - uses: oven-sh/setup-bun@v2
-        if: ${{ matrix.runner == 'windows-latest' }}
+        if: ${{ startsWith(matrix.runner, 'windows-') }}
         with:
           bun-version: 1.3.14
       - name: Install icon-generation dependencies
-        if: ${{ matrix.runner == 'windows-latest' }}
+        if: ${{ startsWith(matrix.runner, 'windows-') }}
         working-directory: ./gemacast-mobile
         run: bun install --frozen-lockfile
       - name: Regenerate and validate square launcher icons
-        if: ${{ matrix.runner == 'windows-latest' }}
+        if: ${{ startsWith(matrix.runner, 'windows-') }}
         working-directory: ./gemacast-mobile
         run: |
           bun run icons:generate
@@ -964,4 +964,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_CREATED: ${{ needs.plan.outputs.tag_created }}
+          TAG_TARGET_SHA: ${{ github.sha }}
         run: bash .github/scripts/rollback-release.sh

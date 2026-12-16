@@ -44,6 +44,13 @@ jobs:
           bun run icons:generate
           cd ..
           python .github/scripts/verify-png-assets.py
+      - name: Upload regenerated Tauri icon set for release parity
+        uses: actions/upload-artifact@v7
+        with:
+          name: Audio-Go-Generated-Tauri-Icons
+          path: gemacast-mobile/src-tauri/icons/*
+          if-no-files-found: error
+          retention-days: 3
       - name: Build Windows desktop app
         run: cargo build --release -p gemacast-pc
       - name: Stage Windows executable for EXE installer
