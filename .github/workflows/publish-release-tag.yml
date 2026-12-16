@@ -12,6 +12,8 @@ on:
       - .release-please-manifest.json
       # Retain the one-shot first-release marker for recovery/compatibility.
       - .github/release/first-production-release.ready
+      # One-time, exact-tag-object authorization for the known unpublished v1.1.0 recovery.
+      - .github/release/v1.1.0-retarget-authorization.txt
   workflow_dispatch:
     inputs:
       retarget_unpublished:
@@ -109,6 +111,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # A protected-main commit may carry a one-shot authorization marker
+          # when workflow_dispatch is unavailable. Only a commit that changes
+          # this exact file can activate recovery; the marker contains the
+          # expected current annotated tag-object SHA and all existing guards
+          # below remain mandatory.
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            authorization_file=".github/release/v1.1.0-retarget-authorization.txt"
+            before="$(jq -r '.before // empty' "$GITHUB_EVENT_PATH")"
+            if [[ ! "$before" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Push event is missing a valid before SHA; refusing marker-based recovery."
+              exit 1
+            fi
+            changed_paths="$(git diff --name-only "$before" "$GITHUB_SHA" -- "$authorization_file")"
+            if [[ "$changed_paths" == "$authorization_file" ]]; then
+              RETARGET_UNPUBLISHED=true
+              EXPECTED_TAG_OBJECT_SHA="$(tr -d '[:space:]' < "$authorization_file")"
+              echo "One-shot tag recovery authorized by this protected-main commit."
+            fi
+          fi
           tag="v${VERSION}"
           tag_created=false
           remote_tag_object="$(git ls-remote origin "refs/tags/${tag}" | awk -v ref="refs/tags/${tag}" '$2 == ref { print $1 }')"
