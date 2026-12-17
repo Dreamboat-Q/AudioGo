@@ -1,27 +1,45 @@
 # Audio-Go — Start Here
 
-Updated: 2026-12-12
+Updated: 2026-12-17
 Repository: `Dreamboat-Q/AudioGo`
-Main checkpoint: always resolve the live `main` SHA from GitHub; never rely on a stored SHA here.
+Formal branch: `main`
 
-## Fast recovery
-1. Read `PROJECT_MEMORY/LATEST_HANDOFF.md` for live state and the next executable action.
-2. Read `PROJECT_MEMORY/WORKING_SET.md` for durable product constraints and the implemented capability map.
-3. Read `PROJECT_MEMORY/BLOCKERS.md` before attempting any unresolved issue; do not repeat a recorded failed route.
-4. Verify current GitHub main, PR heads, rules, CI, artifacts and Release state. Memory is a compact checkpoint, not live evidence.
+## Mandatory takeover procedure
+1. Read the complete contents of all eight project-memory files before changing code:
+   - `START_HERE.md`, `LATEST_HANDOFF.md`, `WORKING_SET.md`, `BLOCKERS.md`
+   - `TASK_TRACKER.md`, `TEST_RESULTS.md`, `DECISIONS.md`, `SESSION_LOG.md`
+2. Verify live GitHub main SHA, open/closed PRs and heads, latest CI/Test Builds/Release runs, artifacts, tags and public Release state. GitHub is authoritative for live refs.
+3. Inspect the actual latest failure logs and determine whether they are source, workflow, infrastructure or physical-device issues. Never transfer green results across SHAs.
+4. Continue the highest-priority unfinished engineering task unless the user explicitly asks for a report or to stop. If asked for a report, stop investigation/development and report the evidence already gathered.
+5. Do not claim a local checkout or clean working tree unless a local repository was actually mounted and inspected.
 
-## Do not read history by default
-- Do not read `SESSION_LOG.md`, old `CURRENT_STATUS.md`, all of `TEST_RESULTS.md`, or the entire historical tail of `TASK_TRACKER.md` at startup.
-- Search/fetch only the exact historical incident or evidence required.
-- Read `DECISIONS.md` only when a durable decision is being changed or questioned.
-- Read `docs/FIRST_RELEASE_ACCEPTANCE.md` only when preparing or recording physical acceptance.
+## Current handoff
+- Read `LATEST_HANDOFF.md` for current release/PR/test state and next action.
+- Read `WORKING_SET.md` for product constraints and capability map.
+- Read `BLOCKERS.md` before trying a known issue; maximum three materially different attempts per blocker.
+- Read exact-SHA evidence in `TEST_RESULTS.md`; chronology and prior failed approaches are in `SESSION_LOG.md`.
 
-## Mandatory ongoing upkeep
-After every meaningful code change, experiment, decision, test milestone or merge:
-1. Record the outcome, exact SHA and test result in the correct file while evidence is fresh.
-2. Update the relevant blocker/trial immediately, including failed attempts and the next untried path.
-3. Refresh `LATEST_HANDOFF.md` whenever live state or the next action changes.
-4. Update `WORKING_SET.md` only when durable capabilities, constraints or decisions change.
-5. Before handoff, independently audit commits/diffs, task state, PR dependencies, tests, risks and memory for omissions, duplication, contradictions and stale claims.
+## Fixed product constraints
+- Windows PC + Android only.
+- Phone-to-PC audio transport is wireless Wi-Fi/LAN or phone hotspot only. No USB, ADB, RNDIS, Ethernet tether or other wired phone transport.
+- Auto-connect only to already paired device identities; unknown devices require explicit approval.
+- No app-authored Toast, mute flash, status lamp or extra prompts. Keep only the mandatory Android foreground-service notification.
+- Microphone and reverse-microphone work remains deferred.
+- Production Opus frame duration is exactly 10 ms.
+- Control/discovery RTT is not ear-to-ear audio latency.
+- CI, installers and emulators are not physical-device acceptance.
 
-Keep each update concise. Do not duplicate large status blocks across files. Close resolved blockers and retain their durable conclusion in the task row or working set; keep detailed proof in `TEST_RESULTS.md` and concise chronology in `SESSION_LOG.md`.
+## Ongoing memory maintenance
+After each meaningful change, failure, test, PR merge or release milestone:
+1. Update the relevant memory file with exact SHA, run ID, result and evidence.
+2. Close resolved blockers and preserve the root cause/fix in `TEST_RESULTS.md` or `DECISIONS.md`.
+3. Refresh `LATEST_HANDOFF.md` whenever live state or next action changes.
+4. Keep chronology concise in `SESSION_LOG.md`; do not duplicate long reports across files.
+5. Before handoff, audit diffs, exact-SHA checks, scope, permissions, release assets and all unverified physical acceptance items.
+
+## Working rules
+- Three materially different attempts maximum per blocker, then record and switch routes.
+- Do not poll CI indefinitely; check once, then return to other useful work.
+- Batch coherent changes to avoid invalidating in-flight CI.
+- Do not ask the user for information already present in project records.
+- Do not merge PR #4 wholesale; it contains deferred microphone and prohibited USB/ADB paths.
