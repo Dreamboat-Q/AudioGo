@@ -1,10 +1,12 @@
+> **v1.1.0 release provenance — passed:** Public release [v1.1.0](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.1.0) was built from exact main SHA `1961c241503e107f8e0ded42d412deac2d3fbca7`. CI `49718914454` and formal Release `49718938846` passed on that exact SHA. Windows NSIS install, v1.0.0 MSI migration, startup, firewall and uninstall checks passed; Android signed APK metadata/signature/no-microphone checks and emulator install/launch/uninstall passed; pinned GPG signatures and updater generation passed before publication. **This is not physical playback acceptance: the real Windows + Android matrix remains 0/15.** Use the signed public v1.1.0 installers for the physical pass, not temporary debug artifacts.
+
 > **v1.0.0 release provenance — passed:** The published `v1.0.0` annotated tag peels to source commit `4b6531fde33e76338eb3de66212a35e9bcf21728`, which is the protected-main merge commit used by Release workflow run `48987366888` (`head_sha` matches exactly). The Production signing preflight, Windows MSI checks, Android APK signing/metadata/permission checks, API 31 emulator install/launch/uninstall, GPG asset signing, updater generation and final announce all succeeded before publication. The one-time recovery path is closed for this published tag. Never retag or mutate a published release. For future versions, require the same exact-source provenance and fail-closed gates before publication.
 
 # Audio-Go first-release physical acceptance
 
 Scope: **15 tasks** — #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are excluded.
 
-Run as one coordinated Windows + Android acceptance pass using artifacts built from the same application SHA. CI and package generation alone are not physical acceptance.
+Run as one coordinated Windows + Android acceptance pass using the signed public v1.1.0 installers built from the same application SHA (`1961c241503e107f8e0ded42d412deac2d3fbca7`). CI and package generation alone are not physical acceptance. Before testing Windows endpoint behavior, run `.github/scripts/test-windows-volume-hardware.ps1` from a local project checkout on the physical PC; this opt-in probe is intentionally excluded from hosted CI.
 
 ## Xiaomi 13 Ultra / HyperOS 3 notes
 
