@@ -930,3 +930,31 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 
 ### Next action
 Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_unpublished=true` and `expected_tag_object_sha=eaf703dbc74745afa36d0913a66c208884271836`. Then inspect the resulting tag and exact-source signed Release workflow; continue fixing only demonstrated failures.
+
+
+## 2026-12-17 — takeover, v1.1.0 release completion and memory reconciliation
+
+### Full memory recovery
+- Read all eight required project-memory files in full from the repository's `main` branch: START_HERE, LATEST_HANDOFF, WORKING_SET, BLOCKERS, TASK_TRACKER, TEST_RESULTS, DECISIONS and SESSION_LOG.
+- Reconciled historical handoff state with live GitHub. The 2026-12-16 memory checkpoint predated PRs #25–#27 and final Release completion.
+
+### Live GitHub changes discovered
+- PR #25 removed app-authored Toast components/calls while preserving underlying error state and the mandatory Android foreground-service notification; merged.
+- PR #26 added the protected-main, exact-SHA retry authorization path after a failed Draft rollback; merged.
+- PR #27 added Windows startup-dialog diagnostics, fixed icon-generation step conditions for the actual `windows-2022` Release runner, and hardened retry/rollback; merged.
+- PR #21, #23, #24, #25, #26 and #27 are merged; #22 is closed/superseded. PR #4 remains open Draft and out of scope.
+- Latest main SHA is `1961c241503e107f8e0ded42d412deac2d3fbca7`; exact-SHA CI run `49718914454` passed.
+
+### Release recovery and exact evidence
+- The initial retry Release run `49711846421` failed closed because the Windows installer test detected an `Audio-Go 错误` dialog. The prior log exposed only its title. The PR #27 fix added dialog text and crash-log capture and corrected Windows icon regeneration for the `windows-2022` runner.
+- PR #27 Test Builds run `49715698424` passed the full Windows NSIS install, v1.0.0 MSI migration, startup, app-data preservation, firewall and uninstall gate.
+- Guarded tag workflow run `49718914449` passed. Its log confirms exact previously authorized tag object and peeled commit checks, then `git push --force-with-lease` safely retargeted `v1.1.0` to main SHA `1961c241503e107f8e0ded42d412deac2d3fbca7`.
+- Formal Release run `49718938846` passed on that exact SHA. Windows installer smoke test, Android signed APK checks + emulator install/launch/uninstall, pinned GPG signatures, public key export, updater generation and final public announce all passed.
+- v1.1.0 is public at https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.1.0. Exactly six primary assets remain: Windows EXE + signature, Android APK + signature, public key and updater metadata. v1.0.0 remains unchanged.
+- No real Windows PC + Android handset playback acceptance was performed. Physical acceptance remains 0/15.
+
+### Next
+1. Do not repeat release work; v1.1.0 publication is complete.
+2. Prepare and execute the coordinated physical acceptance when devices are available; run the opt-in WASAPI hardware probes on the real Windows PC.
+3. Keep API37+ same-config routing callback parked pending evidence; microphone remains deferred.
+4. No local repo/worktree was mounted; local uncommitted state is unknown.
