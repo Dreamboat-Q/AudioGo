@@ -23,6 +23,7 @@ Live GitHub refs, PRs, checks, artifacts, tags and Releases are authoritative an
 - Release workflow artifacts (temporary build evidence, not the public downloads): Windows installer `16963497380`; Android `16963494353`; Windows local build `16963876237`. Artifact archive digests and run details are in `TEST_RESULTS.md`.
 
 ## PR state confirmed in this handoff
+- PR #28 is the documentation-only refresh of these eight memory files; it is open and awaiting exact-head CI before merge.
 - PRs #21, #23, #24, #25, #26 and #27 are merged.
 - PR #22 is closed/superseded.
 - PR #4 remains open Draft and must not be merged wholesale: it contains microphone and USB/ADB paths and restores a pilot-tone keepalive.
