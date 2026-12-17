@@ -106,3 +106,9 @@ Last reconciled: 2026-12-05
 - Every future GPG release asset signature must select `SIGNING_KEY_FINGERPRINT` explicitly as `gpg --local-user`; relying on GPG's default secret key is not sufficient when more than one key may be imported.
 - Immediately verify each detached signature and require the GPG `VALIDSIG` signer or primary-key fingerprint to equal the pinned Audio-Go fingerprint before uploading signatures.
 - Rationale: a successful signing command alone does not prove which imported key signed the file or that the resulting signature verifies against the intended asset. The v1.0.0 signatures were created and published successfully; this is hardening for future releases, not a claim of invalid historical signatures.
+
+
+## 2026-12-17 — v1.1.0 UI and release completion
+- App-authored Toast components and routine Toast calls are removed. Keep actual error state in the app's existing state/banner/log channels; do not replace removed Toasts with another unsolicited prompt.
+- The Android media-playback foreground-service notification remains as the OS-required service mechanism. It is not an app-authored Toast or status lamp.
+- v1.1.0 was published only after the Windows EXE migration/startup/uninstall gate, Android signed APK checks and emulator install/launch/uninstall, pinned GPG asset signatures and updater generation passed on exact main SHA `1961c241503e107f8e0ded42d412deac2d3fbca7`.

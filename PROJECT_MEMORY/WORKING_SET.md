@@ -1,9 +1,14 @@
 # Audio-Go — Compact Working Set
 
-Updated: 2026-12-13
+Updated: 2026-12-17
 Repo: `Dreamboat-Q/AudioGo`
 
 This is the durable capability and constraint map. Live SHA, PR state, run IDs and release state belong in `LATEST_HANDOFF.md` / GitHub, not duplicated here.
+
+## v1.1.0 product milestone
+- v1.1.0 is publicly released from exact main SHA `1961c241503e107f8e0ded42d412deac2d3fbca7` after successful Windows EXE migration/install/startup/uninstall tests, signed Android APK verification and emulator install/launch/uninstall, pinned GPG asset signatures and updater generation.
+- PR #25 removed app-authored Toast UI/calls; persistent failure state remains in the app, and the OS-required Android media-playback foreground-service notification remains.
+- Release publication does not count as physical Windows/Android playback acceptance; the physical matrix remains 0/15.
 
 ## Product contract
 - First release supports Windows PC + Android only.
