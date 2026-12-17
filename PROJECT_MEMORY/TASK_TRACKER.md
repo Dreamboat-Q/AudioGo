@@ -1,3 +1,11 @@
+## 2026-12-17 — v1.1.0 published; physical acceptance remains open
+
+- Latest main/source SHA: `1961c241503e107f8e0ded42d412deac2d3fbca7`; exact-SHA CI `49718914454` SUCCESS.
+- Guarded v1.1.0 tag recovery `49718914449` SUCCESS; formal Release `49718938846` SUCCESS on the same SHA. Windows NSIS migration/startup/firewall/uninstall, signed Android APK verification + emulator install/launch/uninstall, pinned GPG asset signatures, updater generation and public announce passed.
+- PR #25 removed app-authored Toast components/calls; PR #26 added exact-SHA retry authorization; PR #27 fixed Windows Release runner icon generation and added startup-dialog diagnostics. All merged. PR #4 remains Draft/out of scope.
+- Public release: https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.1.0. Exactly six primary release assets remain. v1.0.0 unchanged.
+- Source capability groups remain 15/15; physical Windows + Android acceptance remains 0/15. Do not mark CI/emulator results as physical acceptance.
+
 ## 2026-12-13 — PR #18 merged; release-signing hardening complete
 
 - Protected main now points to `d843feed6837fac6fc758d3f33bf5460c60b11d6`; tree `7b94b5e36589c1e5f844fe0c1f91caa8910866ce`.
