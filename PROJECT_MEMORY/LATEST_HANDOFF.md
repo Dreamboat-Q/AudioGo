@@ -211,3 +211,26 @@ Live GitHub refs, PRs, checks, artifacts and release state must be queried befor
 - 暂停 10 分钟后眼镜双击必唤醒（share 可以，我们已对齐）；
 - 电脑音量调整 ≤150ms 内手机跟随，且不再出现莫名变小（已修）。
 达不到这三条不算做完，不许发版。
+
+### 3c. "音频闪烁"排查结论（12-18 夜）
+
+用户说的"音频闪烁"，本质是 **Windows 音频会话/端点被挂起**：进程没有活跃渲染流时，
+音量混合器里的会话会消失，端点可能进空闲，串流恢复时表现为断一下、音量跳一下。
+
+已核查现状：
+- AudioGo PC 端**已内置** `gemacast-core/src/adapters/output_volume/session_keepalive.rs`
+  的 `SessionKeepalive`：CPAL 常驻渲染流只写"格式正确的数字静音"，
+  目的是占住一个真实渲染会话（这样进程能在音量混合器里出现、可按进程观测音量），
+  且明确"绝不引入可听保活音"（`gemacast-pc/src/main.rs:83`）。
+  → 不是 pilot tone 方案，不会污染采集。这点比老的 AudioKeepAlive 更干净。
+- 用户启动项里的 `C:\dist\AudioKeepAlive_v4.exe`（14MB，2026-07-19）经查是
+  **PyInstaller 打包的 Python 程序**（命中 `_MEIPASS`/`PyInstaller`/`python3`），
+  即之前 GPT 写的通用补丁，功能与上面内置机制重叠。
+
+结论与明天要做的：
+1. 保活**只能放 PC 端**：要保的是 WASAPI 端点/渲染会话；APP 端播静音保不了 PC 端点。
+   APP 端对应的问题是 AudioTrack 通道被回收，那由前台服务 + 常驻媒体会话负责（已做）。
+2. 老 `AudioKeepAlive_v4.exe` 对 AudioGo 是冗余的，但它对其他软件仍生效；
+   明天先"停用不删"（移出启动文件夹、备份到 `Downloads\_tools\`），并对比开关它是否影响延迟/音量。
+3. 现在的内置实现不够最优：它是**常驻**的，没有连接时也一直开流（每 10ms 一次回调）。
+   明天改成"有设备连接时才启用、无连接 N 秒后暂停"，并在延迟诊断页显示 keepalive 是否在跑。
