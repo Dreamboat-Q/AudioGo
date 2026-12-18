@@ -95,3 +95,29 @@ Live GitHub refs, PRs, checks, artifacts and release state must be queried befor
 1. Run the guarded v1.1.0 tag-recovery workflow with the exact inputs above; inspect its result and the subsequent signed Release workflow.
 2. Fix only demonstrated release/build failures, with at most three materially different attempts per blocker. Keep exact-SHA evidence and memory current.
 3. Prepare physical Windows + Android acceptance. Keep every item NOT TESTED until real devices are exercised; the user owns final listening/acceptance, while engineering can continue independently.
+
+## 2026-12-18（第三轮）— 音质下限 + 低延迟档锁 20ms，APK 已含新代码
+
+分支 `release/1.2.0`，HEAD `9bea44a`（远端已同步）。`main` 仍 v1.1.0。
+
+### 本轮完成
+- `b0427ca` **#15 音质下限**：`ChangeBitrateReq.minBitrate` → 控制链一路透传到编码策略，
+  `AdaptiveEncoderProfile::for_tier_with_floor` 保证降档不跌破下限且不超过用户选的码率上限；
+  手机端 `settings.minBitrateKbps`（0=不限）+ 连接后自动补发；设置页新增下拉。
+- `9bea44a` **#9/#12 吞字与叠字**：低延迟档由 `12–25ms` 自适应改为**固定 20ms（两帧）**，
+  快速档下限 18→20。理由：10–12ms 只够一帧，晚一包就 PLC 丢音（吞字）；窗口浮动时
+  WSOLA 反复加速/扩张（叠字）。窗口固定 = 探针失效 = 时间伸缩器空闲。
+  仍未做：把 `JitterStats` 暴露到设置页（诊断真机长跑数据），以及真机长跑验收。
+- `CHANGELOG.md` 顶部补了 1.2.0 完整草稿（含 16 条需求的落地说明与"已知未完成"）。
+
+### 本机打包 recipe（第三轮实测有效）
+`tauri android build` 仍然只会死在给 `.so` 建符号链接那一步（360 安全卫士拦），
+但它**已经把 crate 编出来了**，所以：
+1. `cmd /c _tools\build-android.bat`（等它打到 symlink 失败，`EXIT=1` 属预期）
+2. 删掉 `gen/android/app/src/main/jniLibs/arm64-v8a/libgemacast_mobile_lib.so`
+   这条**悬空符号链接**（否则 `Copy-Item` 会报 "Cannot overwrite the item ... with itself"）
+3. `Copy-Item target\aarch64-linux-android\debug\libgemacast_mobile_lib.so` 到位
+4. `cmd /c _tools\build-gradle.bat` → `gradle assembleArm64Debug` → APK
+5. 想要"小体积 + 正式性能"的测试包：`_tools\build-android-release-so.bat` 先编
+   release `.so`（`target\aarch64-linux-android\release\`），再重复 2–4 步。
+   debug 内核的 `.so` 有 311MB，release 只有十几 MB，务必走这条路给真机装。
