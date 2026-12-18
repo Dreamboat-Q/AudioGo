@@ -142,3 +142,45 @@ Live GitHub refs, PRs, checks, artifacts and release state must be queried befor
      "伸缩 加速 N / 补偿 M"，用来判断吞字（加速多）还是叠字（补偿多）。
 
 - 未做：NSIS 安装包实编（本机无 makensis，winget 拉 NSIS 超时）；真机验收。
+
+## 明天开工清单（2026-12-19 起，用户说"开始"后执行）
+
+用户 12-18 关机前补的四条要求，**优先级从上到下**，别跑偏：
+
+### 1. 所有设置必须实时生效（不是重连才生效）
+已核查，现状：
+- 增益 dB：`settings-controller.ts:64` → `setAudioGain`，已实时
+- 码率 / 自定义 / 音质下限：`settings-controller.ts:52` → `changeAudioBitrate`，已实时
+- 延迟档：已实时（`update_jitter_config` 走 `reload_config_if_changed`，≤1s 生效）
+- 输出声道/采样等播放参数：`connection-controller.ts:293` `applyPlaybackSettings`
+  —— **这条只在连接成功后调用，改设置不会立即重发**，是唯一缺口，明天补。
+- 遗留字段 `settings.matchPcVolume`：UI 已删，字段还在下发，清掉。
+
+### 2. 自动模式"找最优"必须按这个定义做（用户原话：不要"给个低延迟，卡了切中延迟，过一会又切回"）
+设计（还没实现，明天写）：
+- 打分选档，不做"卡了再切"：每个候选档用近期实测（丢包率、jitter p95、RTT 方差、
+  链路类型 Ethernet/5G/2.4G）算『预计卡顿概率』，再叠『延迟成本』，
+  选 **满足 卡顿概率 < 阈值 的最低延迟档**。
+- 迟滞 + 冷却：往更低延迟晋级要连续 N 次采样达标且距上次切换 ≥ 5 分钟；
+  往高延迟降级立即生效（宁可慢一点也不要断音）。
+- 复测时机（关键，用户点名"闲时/每日/每周"）：连接建立时一次、每 5 分钟轻量采样、
+  音频静默 30s 时一次完整探测、每日首次连接一次完整探测。
+- 首页必须显示：自动选中的档位 + 依据（链路类型 + 判据数值），
+  即 `NetworkLinkBadge` 里已有的 `autoPreset` 展示位，补上"为什么"。
+
+### 3. 传输方案/延迟再压（用户要求"看看有没有更好的"）
+已确认的事实：编码器已是 `Application::LowDelay`（CELT-only），算法延迟已到底；
+现在延迟构成 = 20ms 抖动缓冲 + 输出端 AudioTrack 缓冲 + UDP 单跳。候选方向（按性价比）：
+1. **输出端缓冲**：Android `AudioTrack` 的 buffer size / performance mode 现在是默认值，
+   改成 `PERFORMANCE_MODE_LOW_LATENCY` + 显式小 buffer，可能直接省 20–40ms（最大头）。
+2. **帧长 10ms → 5ms**：抖动粒度减半，PLC 最坏只丢 5ms，代价是包率翻倍、头开销上升。
+3. 发送端 pacing / 批量发送，减少 Wi-Fi 聚合与 DTIM 等待造成的成簇到达（这是"叠字"的物理源头）。
+4. 参考对象：audio-share 用 Opus + 极小缓冲；AudioRelay 主打 30ms 级。目标稳态 < 40ms。
+
+### 4. NSIS 安装包（用户问要不要他帮忙）
+本机 winget 拉 NSIS 超时。明天的备选顺序：
+1. 直接用 `Steamcommunity_302` 已修好的 hosts 直连 github，下 NSIS 官方 zip（`nsis-3.11.zip`），
+   解压到 `C:\Android\nsis`，用其 `makensis.exe` 编 `wix/nsis/AudioGo.nsi`。
+2. 不行走 `choco install nsis -y`。
+3. 再不行才让用户帮忙（他愿意帮，但先自己试完这两条）。
+编出来必须验证：中文界面不乱码、`DisplayName` 是 AudioGo、升级覆盖旧 `Audio-Go` 目录不产生双份。
