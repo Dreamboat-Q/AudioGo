@@ -184,3 +184,30 @@ Live GitHub refs, PRs, checks, artifacts and release state must be queried befor
 2. 不行走 `choco install nsis -y`。
 3. 再不行才让用户帮忙（他愿意帮，但先自己试完这两条）。
 编出来必须验证：中文界面不乱码、`DisplayName` 是 AudioGo、升级覆盖旧 `Audio-Go` 目录不产生双份。
+
+### 3b. 对标同类后的技术结论（12-18 夜，查证过，明天照这个方向走）
+
+**已查证，别再重复试**：
+- libopus 的延迟三档：默认(VoIP/Audio) lookahead 26.5ms；CELT-only 时 2.5ms；
+  但 **CELT 路径在编码器里额外带 4ms，只有 `OPUS_APPLICATION_RESTRICTED_LOWDELAY` 才去掉**。
+  我们用的 `opus::Application::LowDelay` 就是这个宏 → 编码器侧已经没有空间了。
+  依据：Opus 官方 CTL 文档 + arXiv《High-Quality, Low-Delay Music Coding in the Opus Codec》。
+- 帧长可选 2.5/5/10/20ms；现在是 10ms（480）。改 5ms 只影响**包化粒度**与 PLC 最坏长度，
+  不影响算法延迟 —— 所以它不是首选。
+
+**真正的三个抓手（按收益排序）**：
+1. **Android 输出端缓冲**（最大头，可能 20–40ms）：`AudioTrack` 现在没设
+   `PERFORMANCE_MODE_LOW_LATENCY`、buffer 用默认值。改成低延迟模式 + 显式小 buffer
+   （按 2×最小缓冲估算），并把 `outputBufferMs` 如实显示到延迟读数里。
+2. **发送端带捕获时间戳 + 接收端按时间戳排程播放**（RTP 式）：现在缓冲要同时覆盖
+   『网络抖动』和『两端时钟漂移』，所以只能稳在 20ms 以上。加了时间戳排程后，
+   目标深度只需覆盖真实网络抖动（同网段 5GHz 一般 3–8ms），低延迟档才有资格往 10–12ms 走，
+   而且不会像 share 那样一抖就爆。这是"同等稳定下比 share 更低、同等延迟下比 share 更稳"的关键。
+3. **帧长 10ms → 5ms 作为可选档**（"极低延迟"档），配 2 帧 = 10ms 缓冲。
+
+**验收线（用户原话：不能跟 share 差不多或更差）**：
+- 稳态延迟读数 < 40ms（5GHz，静止），比 share 现值更低；
+- 连续播放 30 分钟 0 次吞字、0 次叠字（share 会叠字，这就是差异点）；
+- 暂停 10 分钟后眼镜双击必唤醒（share 可以，我们已对齐）；
+- 电脑音量调整 ≤150ms 内手机跟随，且不再出现莫名变小（已修）。
+达不到这三条不算做完，不许发版。
