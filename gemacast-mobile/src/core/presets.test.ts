@@ -15,10 +15,30 @@ describe('getPresetConfig', () => {
     expect(config.comfortCapMs).toBe(1000);
   });
 
-  it('returns wired preset config with static target', () => {
+  it('returns an adaptive bounded window for the low-latency preset', () => {
     const config = getPresetConfig('wired', fallback);
-    expect(config.minDepthMs).toBe(0);
-    expect(config.staticTargetMs).toBe(10);
+    // No fixed target: a static 10 ms target is a single Opus frame and starves.
+    expect(config.staticTargetMs).toBeUndefined();
+    expect(config.minDepthMs).toBe(12);
+    expect(config.comfortCapMs).toBe(25);
+  });
+
+  it('keeps every latency tier ordered from tight to loose', () => {
+    const tiers = ['wired', 'fast', 'balanced', 'stable', 'resilient'] as const;
+    const caps = tiers.map((id) => getPresetConfig(id, fallback).comfortCapMs);
+    const floors = tiers.map((id) => getPresetConfig(id, fallback).minDepthMs);
+    for (let i = 1; i < tiers.length; i++) {
+      expect(caps[i]).toBeGreaterThan(caps[i - 1]);
+      expect(floors[i]).toBeGreaterThan(floors[i - 1]);
+    }
+  });
+
+  it('never sets a floor below one Opus frame', () => {
+    for (const preset of JITTER_PRESETS) {
+      if (!preset.config || preset.id === 'nobuffer') continue;
+      expect(preset.config.minDepthMs).toBeGreaterThanOrEqual(10);
+      expect(preset.config.comfortCapMs).toBeGreaterThanOrEqual(preset.config.minDepthMs);
+    }
   });
 
   it('returns custom config for "custom" preset', () => {
