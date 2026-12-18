@@ -70,7 +70,7 @@ pub fn run() {
             });
 
             app.manage(state::AppState {
-                audio: audio_service,
+                audio: audio_service.clone(),
                 notifier: notifier.clone(),
                 network,
                 platform,

@@ -47,7 +47,43 @@ fn build_opus(is_static: bool) {
     );
 
     println!("cargo:info=Building Opus via CMake.");
-    let opus_build_dir = cmake::build(opus_path);
+    let mut cfg = cmake::Config::new(opus_path);
+    // Android cross-builds need the NDK toolchain file *and* an explicit ABI.
+    // Without `ANDROID_ABI` the NDK toolchain silently falls back to
+    // armeabi-v7a, which then collides with the `--target=aarch64-linux-android`
+    // flags rustc's cmake wrapper injects (`-march=armv7-a` is not a valid
+    // aarch64 argument). Pass both through as cache variables.
+    let target = env::var("TARGET").unwrap_or_default();
+    if target.contains("android") {
+        let abi = if target.starts_with("aarch64") {
+            "arm64-v8a"
+        } else if target.starts_with("armv7") {
+            "armeabi-v7a"
+        } else if target.starts_with("x86_64") {
+            "x86_64"
+        } else {
+            "x86"
+        };
+        let ndk = env::var("ANDROID_NDK_HOME")
+            .or_else(|_| env::var("ANDROID_NDK_ROOT"))
+            .or_else(|_| env::var("ANDROID_NDK"))
+            .ok();
+        if let Some(ndk) = ndk {
+            let toolchain = Path::new(&ndk)
+                .join("build")
+                .join("cmake")
+                .join("android.toolchain.cmake");
+            if toolchain.exists() {
+                cfg.define("CMAKE_TOOLCHAIN_FILE", &toolchain);
+            }
+            cfg.define("CMAKE_ANDROID_NDK", ndk);
+        }
+        cfg.define("ANDROID_ABI", abi);
+        cfg.define("CMAKE_ANDROID_ARCH_ABI", abi);
+        cfg.define("ANDROID_PLATFORM", "android-26");
+        cfg.define("ANDROID_STL", "c++_static");
+    }
+    let opus_build_dir = cfg.build();
     link_opus(is_static, opus_build_dir.display())
 }
 
