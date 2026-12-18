@@ -175,7 +175,7 @@ $app = Start-Process -FilePath $exe -PassThru
 Start-Sleep -Seconds 5
 $app.Refresh()
 if ($app.HasExited) { throw "Audio-Go exited during the 5-second startup smoke test (exit code $($app.ExitCode))" }
-if ($app.MainWindowTitle -match "Audio-Go 错误|Error") {
+if ($app.MainWindowTitle -match "AudioGo 错误|Error") {
   $details = Get-StartupErrorDetails -windowHandle $app.MainWindowHandle
   if ([string]::IsNullOrWhiteSpace($details)) { $details = "No dialog text or crash log was available" }
   throw "Audio-Go displayed a startup error dialog: $($app.MainWindowTitle). Details: $details"
@@ -295,8 +295,8 @@ $udpRangesAfter = & $netsh int ipv4 show excludedportrange protocol=udp
 if (($tcpRangesAfter -join [Environment]::NewLine) -match '23555\s+23559') { throw "TCP port reservation remains after uninstall" }
 if (($udpRangesAfter -join [Environment]::NewLine) -match '23555\s+23559') { throw "UDP port reservation remains after uninstall" }
 
-$desktopShortcut = Join-Path $env:USERPROFILE "Desktop\Audio-Go.lnk"
-$startMenuShortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Audio-Go\Audio-Go.lnk"
+$desktopShortcut = Join-Path $env:USERPROFILE "Desktop\AudioGo.lnk"
+$startMenuShortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\AudioGo\AudioGo.lnk"
 if (Test-Path $desktopShortcut) { throw "Desktop shortcut remains after uninstall" }
 if (Test-Path $startMenuShortcut) { throw "Start Menu shortcut remains after uninstall" }
 

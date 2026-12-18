@@ -3,7 +3,7 @@ RequestExecutionLevel admin
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 Name "AudioGo"
-OutFile "Audio-Go-Setup.exe"
+OutFile "AudioGo-Setup.exe"
 Icon "gemacast-mobile\src-tauri\icons\icon.ico"
 UninstallIcon "gemacast-mobile\src-tauri\icons\icon.ico"
 InstallDir "$PROGRAMFILES64\Audio-Go"

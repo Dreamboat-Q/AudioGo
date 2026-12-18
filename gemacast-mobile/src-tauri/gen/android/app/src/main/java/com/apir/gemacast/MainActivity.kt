@@ -299,7 +299,7 @@ class MainActivity : TauriActivity() {
                         val shortFingerprint = key.fingerprint.take(16).chunked(4).joinToString(" ")
                         val dialog =
                                 AlertDialog.Builder(this)
-                                        .setTitle("验证 Audio-Go 电脑")
+                                        .setTitle("验证 AudioGo 电脑")
                                         .setMessage(
                                                 "是否连接到 $pcName？\n\n" +
                                                         "配对码：${key.pairingCode}\n\n" +
@@ -571,7 +571,7 @@ class MainActivity : TauriActivity() {
             AlertDialog.Builder(this)
                     .setTitle("后台播放设置")
                     .setMessage(
-                            "Android 的电池管理可能限制应用在后台播放。你可以前往系统设置，将 Audio-Go 设为不受电池优化限制。选择“暂不设置”不会影响当前播放，也不会再次显示此提示。"
+                            "Android 的电池管理可能限制应用在后台播放。你可以前往系统设置，将 AudioGo 设为不受电池优化限制。选择“暂不设置”不会影响当前播放，也不会再次显示此提示。"
                     )
                     .setPositiveButton("打开设置") { _, _ ->
                         try {

@@ -15,7 +15,7 @@ use tray_icon::menu::MenuEvent;
 fn display_error_dialog(message: String) {
     tracing::error!("FATAL ERROR: {}", message);
     rfd::MessageDialog::new()
-        .set_title("Audio-Go 错误")
+        .set_title("AudioGo 错误")
         .set_description(message)
         .set_level(rfd::MessageLevel::Error)
         .show();
@@ -185,9 +185,9 @@ fn handle_tray_event(
             response_tx,
         } => {
             let title = if replaces_existing_identity {
-                "Audio-Go 设备身份已更改"
+                "AudioGo 设备身份已更改"
             } else {
-                "Audio-Go 连接请求"
+                "AudioGo 连接请求"
             };
             let identity_warning = if replaces_existing_identity {
                 "\n\n此设备保存的密钥已更改，通常是重新安装或重置手机导致的。批准后将替换旧密钥。"
@@ -294,9 +294,9 @@ fn handle_menu_event(
     {
         if let Some(installer_path) = pending_installer.as_ref() {
             let confirmed = rfd::MessageDialog::new()
-                .set_title("Audio-Go 更新")
+                .set_title("AudioGo 更新")
                 .set_description(
-                    "Audio-Go 新版本已下载完成。\n\n\
+                    "AudioGo 新版本已下载完成。\n\n\
                      点击“确定”立即安装更新。",
                 )
                 .set_level(rfd::MessageLevel::Info)

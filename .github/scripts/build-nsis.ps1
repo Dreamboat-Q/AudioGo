@@ -40,7 +40,7 @@ foreach ($requiredPath in @(
 & $nsisPath /NOCD /INPUTCHARSET UTF8 "wix\nsis\AudioGo.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
 
-$installer = Join-Path $PWD "Audio-Go-Setup.exe"
-if (-not (Test-Path $installer)) { throw "Audio-Go-Setup.exe was not produced" }
+$installer = Join-Path $PWD "AudioGo-Setup.exe"
+if (-not (Test-Path $installer)) { throw "AudioGo-Setup.exe was not produced" }
 "INSTALLER_PATH=$installer" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 Write-Host "Built $installer ($([math]::Round((Get-Item $installer).Length / 1MB,2)) MB)"
