@@ -346,6 +346,32 @@ pub fn get_network_link_pair(state: State<'_, AppState>) -> Option<NetworkLinkPa
     })
 }
 
+/// Re-measures the phone link and, in Auto, re-derives the jitter window.
+///
+/// `get_network_link_pair` only replays the connect-time cache; this one is the
+/// timer-driven path that lets Auto follow the network instead of freezing it.
+#[tauri::command]
+pub async fn refresh_network_link_pair(
+    state: State<'_, AppState>,
+) -> Result<Option<NetworkLinkPairInfo>, String> {
+    let phone_link = crate::services::discovery::DiscoveryService::new(
+        state.network.as_ref(),
+        state.platform.as_ref(),
+    )
+    .phone_link();
+
+    let Some(pair) = state.audio.refresh_network_link_pair(phone_link).await else {
+        return Ok(None);
+    };
+    let effective = pair.effective_link();
+    Ok(Some(NetworkLinkPairInfo {
+        phone: pair.phone,
+        pc: pair.pc,
+        effective,
+        effective_label: network_link_label(effective),
+    }))
+}
+
 #[cfg(test)]
 mod playback_gain_tests {
     use super::{MAX_GAIN_DB, MIN_GAIN_DB, playback_gain_linear};

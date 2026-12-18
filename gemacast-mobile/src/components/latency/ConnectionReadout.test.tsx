@@ -108,8 +108,11 @@ describe('ConnectionReadout', () => {
     expect(container.textContent).not.toContain(absent);
 
     // The dropped side stays reachable by assistive tech, and naming both sides
-    // explicitly is what keeps the rule-4 pair correct.
-    expect(container.querySelector('#network-link-badge')?.getAttribute('title')).toBe(title);
+    // explicitly is what keeps the rule-4 pair correct. The Auto preset appends
+    // the resolved window to this tooltip, so only the leading sentence is
+    // pinned here.
+    const titleAttr = container.querySelector('#network-link-badge')?.getAttribute('title') ?? '';
+    expect(titleAttr.startsWith(title)).toBe(true);
   });
 
   it('explains the metrics on demand, since nothing on the row says what they are', async () => {

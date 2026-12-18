@@ -11,6 +11,13 @@ const store = useAppStore;
 
 const AUTO_RECONNECT_DISCOVERY_SETTLE_MS = 1800;
 
+/**
+ * How often Auto re-measures the link while connected. Long enough to cost
+ * nothing (one local Wi-Fi band read, no traffic), short enough to catch a
+ * band change while the user is still watching the same video.
+ */
+const LINK_REFRESH_INTERVAL_MS = 120_000;
+
 const TERMINAL_CONNECT_ERROR_CODES = [
   'pairing_cancelled',
   'pairing_rejected',
@@ -64,6 +71,51 @@ async function connectWithRetry(
 
 export class ConnectionController {
   private disconnecting = false;
+
+  /**
+   * Auto preset re-evaluation timer.
+   *
+   * "Auto" used to be resolved once, from the link pair cached at connect time,
+   * so a phone that moved onto a worse band kept the old window forever. While
+   * connected we keep asking the backend to re-measure; a non-Auto preset is a
+   * no-op on the Rust side, so this is safe to run unconditionally.
+   */
+  private linkRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private linkRefreshInFlight = false;
+
+  private startLinkRefresh() {
+    this.stopLinkRefresh();
+    this.linkRefreshTimer = setInterval(() => {
+      void this.refreshLinkPair();
+    }, LINK_REFRESH_INTERVAL_MS);
+  }
+
+  private stopLinkRefresh() {
+    if (this.linkRefreshTimer !== null) {
+      clearInterval(this.linkRefreshTimer);
+      this.linkRefreshTimer = null;
+    }
+    this.linkRefreshInFlight = false;
+  }
+
+  private async refreshLinkPair() {
+    const state = store.getState();
+    if (
+      this.linkRefreshInFlight ||
+      ![Status.Connected, Status.Playing, Status.Paused].includes(state.status)
+    ) {
+      return;
+    }
+    this.linkRefreshInFlight = true;
+    try {
+      const pair = await tauriBridge.refreshNetworkLinkPair();
+      if (pair) store.getState().setNetworkLinkPair(pair);
+    } catch (e) {
+      console.warn('Failed to refresh network link pair:', e);
+    } finally {
+      this.linkRefreshInFlight = false;
+    }
+  }
   private autoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private autoReconnectInProgress = false;
   private autoReconnectGeneration = 0;
@@ -271,6 +323,8 @@ export class ConnectionController {
         .then((pair) => store.getState().setNetworkLinkPair(pair))
         .catch((e) => console.warn('Failed to fetch network link pair:', e));
 
+      this.startLinkRefresh();
+
       return ok(true);
     } catch (e) {
       const pairingWarning = getPairingDecisionWarning(e);
@@ -299,6 +353,7 @@ export class ConnectionController {
     }
 
     this.disconnecting = true;
+    this.stopLinkRefresh();
 
     const streamer = state.connectedStreamer;
     const retainedStreamer = streamer ?? state.lastConnectedStreamer;

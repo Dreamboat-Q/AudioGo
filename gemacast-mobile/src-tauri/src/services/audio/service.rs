@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gemacast_core::control::types::ConnectReq;
-use gemacast_core::domain::types::{AudioSource, DeviceId, JitterConfig, LinkPair};
+use gemacast_core::domain::types::{AudioSource, DeviceId, JitterConfig, LinkPair, NetworkLink};
 #[cfg(target_os = "android")]
 use gemacast_core::network::NetworkInterfaces;
 
@@ -520,6 +520,54 @@ impl AudioService {
 
         self.session.update_jitter_config(effective_config).await;
         Ok(())
+    }
+
+    /// Re-measures the phone-side link and, while the session runs in Auto,
+    /// re-applies the network-aware override.
+    ///
+    /// Auto used to be resolved exactly once, from the pair cached at connect
+    /// time, so a phone that slid from a clean 5 GHz channel onto 2.4 GHz kept
+    /// the 5 GHz window for the whole session — the buffer stayed too shallow
+    /// for the new band and the audio starved. The UI calls this on a timer
+    /// (and on Wi-Fi changes); a non-Auto preset is left untouched.
+    pub async fn refresh_network_link_pair(&self, phone: NetworkLink) -> Option<LinkPair> {
+        let pair = {
+            let mut cached = self.cached_link_pair.lock().unwrap();
+            let current = (*cached)?;
+            if current.phone == phone {
+                current
+            } else {
+                let updated = LinkPair {
+                    phone,
+                    pc: current.pc,
+                };
+                *cached = Some(updated);
+                tracing::info!(
+                    "[AudioService] Phone link changed: {:?} → {:?}",
+                    current.phone,
+                    phone,
+                );
+                updated
+            }
+        };
+
+        let auto = self
+            .session
+            .session_info()
+            .await
+            .is_some_and(|info| info.jitter_config.is_auto_sentinel());
+        if auto {
+            let effective = JitterConfig::for_link_pair(pair);
+            tracing::info!(
+                "[AudioService] Auto re-evaluated on link refresh: {:?} → min={}ms cap={}ms",
+                pair.effective_link(),
+                effective.min_depth_ms,
+                effective.comfort_cap_ms,
+            );
+            self.session.update_jitter_config(effective).await;
+        }
+
+        Some(pair)
     }
 
     pub async fn set_volume(&self, linear: f32) -> Result<(), String> {

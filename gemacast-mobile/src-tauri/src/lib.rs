@@ -120,6 +120,7 @@ pub fn run() {
             services::audio::commands::set_match_pc_volume,
             services::audio::commands::apply_playback_settings,
             services::audio::commands::get_network_link_pair,
+            services::audio::commands::refresh_network_link_pair,
             services::audio::commands::restart_session,
             services::audio::commands::check_exclusive_support,
         ])

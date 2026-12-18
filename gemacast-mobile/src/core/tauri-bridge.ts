@@ -135,5 +135,12 @@ export const tauriBridge = {
 
   getNetworkLinkPair: () => invoke<NetworkLinkPairInfo | null>('get_network_link_pair'),
 
+  /**
+   * Re-measures the phone link and, in Auto, re-derives the jitter window.
+   * Unlike `getNetworkLinkPair` this is not a cache read.
+   */
+  refreshNetworkLinkPair: () =>
+    invoke<NetworkLinkPairInfo | null>('refresh_network_link_pair'),
+
   checkExclusiveSupport: () => invoke<boolean>('check_exclusive_support'),
 };
