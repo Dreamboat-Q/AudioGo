@@ -7,7 +7,6 @@ import { connectionController } from './connection-controller';
 import { discoveryController } from './discovery-controller';
 import { networkController } from './network-controller';
 import { settingsController } from './settings-controller';
-import { updateController } from './update-controller';
 
 const EXIT_CONFIRMATION_WINDOW_MS = 2000;
 
@@ -57,7 +56,9 @@ export class ApplicationController {
         console.warn('Failed to initialize app event listeners:', error);
       });
 
-    const stopUpdater = updateController.start();
+    // 1.2.0: the in-app update check is gone. It used to poll GitHub on every
+    // launch and could start a background download the user never asked for.
+    // Updates are now manual only (download from Releases).
 
     window.history.pushState(null, '', '#root');
     window.addEventListener('popstate', this.handleBackButton);
@@ -67,7 +68,6 @@ export class ApplicationController {
       stopped = true;
       stopEvents();
       stopNetwork();
-      stopUpdater();
       window.removeEventListener('popstate', this.handleBackButton);
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     };
