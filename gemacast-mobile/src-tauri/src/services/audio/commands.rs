@@ -3,6 +3,11 @@ use crate::traits::{ConnectParams, ResumeParams};
 use gemacast_core::domain::types::DeviceId;
 use tauri::State;
 
+/// Playback gain limits. Mirrored by the frontend (`MIN_GAIN_DB` / `MAX_GAIN_DB`
+/// in `gemacast-mobile/src/core/persistence.ts`) and by `GainSlider`.
+pub const MIN_GAIN_DB: f32 = -5.0;
+pub const MAX_GAIN_DB: f32 = 24.0;
+
 #[tauri::command]
 pub async fn notify_streaming_stopped(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.notify_streaming_stopped().await;
@@ -278,7 +283,7 @@ fn playback_gain_linear(gain_db: f32) -> Result<f32, String> {
     if !gain_db.is_finite() {
         return Err("Playback gain dB must be finite".to_string());
     }
-    let clamped_db = gain_db.clamp(-24.0, 12.0);
+    let clamped_db = gain_db.clamp(MIN_GAIN_DB, MAX_GAIN_DB);
     Ok(10f32.powf(clamped_db / 20.0))
 }
 
@@ -343,12 +348,20 @@ pub fn get_network_link_pair(state: State<'_, AppState>) -> Option<NetworkLinkPa
 
 #[cfg(test)]
 mod playback_gain_tests {
-    use super::playback_gain_linear;
+    use super::{MAX_GAIN_DB, MIN_GAIN_DB, playback_gain_linear};
 
     #[test]
     fn playback_gain_clamps_to_the_supported_db_range() {
-        assert!((playback_gain_linear(-30.0).unwrap() - 10f32.powf(-24.0 / 20.0)).abs() < 1e-6);
-        assert!((playback_gain_linear(20.0).unwrap() - 10f32.powf(12.0 / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(-30.0).unwrap() - 10f32.powf(MIN_GAIN_DB / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(40.0).unwrap() - 10f32.powf(MAX_GAIN_DB / 20.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn playback_gain_supports_the_full_new_range() {
+        assert_eq!(MIN_GAIN_DB, -5.0);
+        assert_eq!(MAX_GAIN_DB, 24.0);
+        assert!((playback_gain_linear(24.0).unwrap() - 10f32.powf(24.0 / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(12.0).unwrap() - 10f32.powf(12.0 / 20.0)).abs() < 1e-6);
     }
 
     #[test]
