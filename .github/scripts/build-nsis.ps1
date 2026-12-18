@@ -34,7 +34,10 @@ foreach ($requiredPath in @(
     }
 }
 
-& $nsisPath /NOCD "wix\nsis\AudioGo.nsi"
+# The installer script contains Chinese UI strings stored as UTF-8 without a
+# BOM. Without an explicit input charset makensis decodes them with the local
+# ANSI code page, which produced mojibake installer text on Chinese Windows.
+& $nsisPath /NOCD /INPUTCHARSET UTF8 "wix\nsis\AudioGo.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
 
 $installer = Join-Path $PWD "Audio-Go-Setup.exe"
