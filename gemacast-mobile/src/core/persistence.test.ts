@@ -59,14 +59,25 @@ describe('settings persistence', () => {
     const loaded = loadSettings();
     expect(loaded.theme).toBe('light');
     expect(loaded.exclusiveMode).toBe(DEFAULT_SETTINGS.exclusiveMode);
+    expect(loaded.keepScreenOn).toBe(false);
   });
 
   it('clamps persisted gain to the supported range', () => {
-    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: 24 }));
-    expect(loadSettings().gainDb).toBe(12);
+    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: 40 }));
+    expect(loadSettings().gainDb).toBe(24);
 
     localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: -30 }));
-    expect(loadSettings().gainDb).toBe(-24);
+    expect(loadSettings().gainDb).toBe(-5);
+  });
+
+  it('forces the removed exclusive and screen-on switches off for old installs', () => {
+    localStorage.setItem(
+      'gemacast_settings',
+      JSON.stringify({ exclusiveMode: true, keepScreenOn: true }),
+    );
+    const loaded = loadSettings();
+    expect(loaded.exclusiveMode).toBe(false);
+    expect(loaded.keepScreenOn).toBe(false);
   });
 
   it('replaces invalid persisted gain and PC-volume matching values with defaults', () => {
@@ -80,9 +91,9 @@ describe('settings persistence', () => {
   });
 
   it('preserves valid persisted PC-volume matching preference', () => {
-    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: -6, matchPcVolume: true }));
+    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: -5, matchPcVolume: true }));
     const loaded = loadSettings();
-    expect(loaded.gainDb).toBe(-6);
+    expect(loaded.gainDb).toBe(-5);
     expect(loaded.matchPcVolume).toBe(true);
   });
 
