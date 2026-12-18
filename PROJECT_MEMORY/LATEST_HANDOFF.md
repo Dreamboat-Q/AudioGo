@@ -121,3 +121,24 @@ Live GitHub refs, PRs, checks, artifacts and release state must be queried befor
 5. 想要"小体积 + 正式性能"的测试包：`_tools\build-android-release-so.bat` 先编
    release `.so`（`target\aarch64-linux-android\release\`），再重复 2–4 步。
    debug 内核的 `.so` 有 311MB，release 只有十几 MB，务必走这条路给真机装。
+
+### 第四轮（同日晚）— 音量抖读修复，以及下一轮的直接入口
+
+- `dc11261`：PC 音量单次抖读不再直接下发（`volume_watcher::limit_downward_step`），
+  单次下调最多一半，真实下调 ~300ms 收敛；静音与上调直通。12 个测试通过。
+  → 用户说的"声音莫名降低"这一半已处理；"滞后"那一半靠 100ms 轮询。
+
+- 下一轮要做的 `JitterStats` 暴露，链路已勘察清楚，直接从这里接：
+  1. `gemacast-core/src/jitter/manager.rs:1221` —— 已有 `ema_jitter` 写进
+     `jitter_metric`（`AtomicU32`）。同样的写法再加两个 atomic：
+     `declined_cooldown`（拒绝伸缩的次数）与 `splices`（已做伸缩的次数），
+     数据源在 `stats.rs` 的 `JitterStats`（字段齐全，只是没出口）。
+  2. `gemacast-core/src/stream/player/packet_receiver.rs:199` —— 现在是
+     `tx.try_send((buffer_delay_ms, rms, jitter_ms))` 三元组，扩成带 counters 的
+     结构体，别继续加元组位。
+  3. 手机端事件：`gemacast-mobile/src/controllers/app-events-controller.ts:26`
+     把 payload 映射进 `metrics`；`core/types.ts:59` 的 `jitterMs` 旁边加同名字段。
+  4. UI：`components/latency/ConnectionMetrics.tsx` 的"抖动"那行下面加一行
+     "伸缩 加速 N / 补偿 M"，用来判断吞字（加速多）还是叠字（补偿多）。
+
+- 未做：NSIS 安装包实编（本机无 makensis，winget 拉 NSIS 超时）；真机验收。
