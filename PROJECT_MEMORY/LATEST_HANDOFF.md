@@ -1,5 +1,33 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-18（第二轮）— 本地 Android 构建链路打通，APK 已能出包
+
+分支 `release/1.2.0`，HEAD `b06a6d5`（远端已同步）。`main` 仍 v1.1.0。
+
+### 本轮唯一目标：让"Kotlin/Android 从未编译过"这件事消失
+结果是**成了**：本机可以完整编出 arm64 APK，`Kotlin`（QS 磁贴 `AudioGoTileService`、`GemaCastService` 媒体会话常驻）与 Rust 库都进了包。产物示例：
+`gemacast-mobile/src-tauri/gen/android/app/build/outputs/apk/arm64/debug/app-arm64-debug.apk`
+（含 `lib/arm64-v8a/libgemacast_mobile_lib.so`，versionName 1.2.0 / versionCode 1002000）。
+
+### 本机工具链（全部已装、已进用户环境变量）
+`JAVA_HOME=C:\Android\jdk-17.0.2`、`ANDROID_HOME=C:\Android\sdk`（platform-36 / build-tools 36.0.0 / ndk 27.0.12077973 / cmdline-tools latest）、`C:\Android\gradle-8.14.3`、`%USERPROFILE%\.rustup\toolchains\1.97.1-x86_64-pc-windows-msvc\bin`（注意 `.cargo\bin` 里只有 rustup.exe，**没有** cargo shim，PATH 必须指到 toolchain 的 bin）、`C:\Android\shims\bun.bat`（gradle 的 Exec 只会找 `bun.bat`，`.bun\bin` 里只有 `bun.exe`）。
+
+### 三个关键坑（都已修在仓库里）
+1. **NDK ABI 冲突**：`vendor/audiopus_sys/build.rs` 原先只调 `cmake::build()`，Android 目标下 NDK toolchain 默认回落到 `armeabi-v7a` 生成 `-march=armv7-a`，与 rustc 注入的 `--target=aarch64-linux-android26` 打架 → `unsupported argument 'armv7-a'`。现在显式 `define(ANDROID_ABI / CMAKE_ANDROID_ARCH_ABI / CMAKE_TOOLCHAIN_FILE / ANDROID_PLATFORM=android-26 / CMAKE_ANDROID_NDK)`。
+2. **本机无法创建符号链接**（管理员令牌里 `SeCreateSymbolicLinkPrivilege` 是 Disabled，`mklink` 直接 `The handle is invalid`，注册表 Developer Mode 也不生效）。`tauri android build` 会给 `.so` 建符号链接所以必失败。绕过办法：先把 `target/aarch64-linux-android/debug/libgemacast_mobile_lib.so` 复制到 `gen/android/app/src/main/jniLibs/arm64-v8a/`，在 `~/.gradle/init.gradle` 里把 `:app` 的 `rustBuild*` 任务 `enabled = false`，然后直接跑 gradle `assembleArm64Debug`（脚本 `C:\Users\Administrator\Downloads\_tools\build-gradle.bat`，日志 `gradle-build.log`）。
+3. **gradle 解析插件挂死**：`gen/android/settings.gradle` 里 `maven-central.storage-download.googleapis.com` 本机不可达，会把构建卡在 TCP 超时上十几分钟不出任何输出。已删掉并前置阿里云镜像（commit `b06a6d5`）。
+
+### 本轮其它修复
+- `lib.rs`：`AppState { audio: audio_service }` 之后再 `.clone()` 导致 E0382（只在 aarch64 目标暴露），改 `audio_service.clone()`。
+- 关闭自动更新后留下的 `handle_check_for_updates` 等死代码仍在，未清。
+
+### 仍未完成（按优先级）
+1. **#6 音质下限 / 延迟上限双约束**：已确认必须走协议字段。链路是 `ChangeBitrateReq`（`control/types.rs`）→ `ControlCommand::ChangeBitrate`（`control/commands.rs:33`）→ `handle_change_bitrate`（`control/handlers.rs:284`）→ `StreamerControl::change_bitrate` → `AudioStreamCommand::ChangeBitrate`（`stream/streamer/command.rs:33`）→ `capture_pool::change_bitrate`（`capture_pool.rs:110`）→ `CaptureInstance::spawn_target_encoder`（`capture_instance.rs:82`）→ `UdpAudioSender::run`（`udp_audio_sender.rs:153`）→ `AdaptiveEncoderProfile::for_tier`（`adaptive.rs:51`，Yellow 封 96k / Red 封 64k）。做法：给该链路加 `min_bitrate: Option<i32>`，在 `for_tier` 里 `requested.min(cap).max(floor).min(requested)`。手机端同步改 `traits/streamer_control.rs`、`adapters/streamer_control.rs`、`services/audio/{commands,service}.rs`、前端 `BitrateSelect` + `resolveBitrate`。
+2. **#9/#12 吞字/叠字**：`gemacast-core/src/jitter/` 是 NetEQ 式重实现（`manager.rs` 118KB、`timescale.rs` 112KB、`stats.rs` 71KB，`JitterStats` 已很完整但只进日志）。可行第一步是把 `JitterStats`（`ema_jitter`、`iat_histogram`、burst/gap、`declined_cooldown` vs splices）暴露到手机端设置页，让用户复现时直接读数值定位"加速丢音 vs 扩张重复"。
+3. 真机验证（本地 APK 可 adb install；无真机时先用云真机）、1.2.0 Release（等用户"可以了"）。
+
+---
+
 ## 2026-12-18 — v1.2.0 工作分支交接（未发布，等用户拍板）
 
 分支 `release/1.2.0`（本地 `C:\Users\Administrator\Downloads\audiogo-git`，HEAD `e1cff20`）。`main` 仍是 v1.1.0 状态，未合并、未打 tag、无 Release。
