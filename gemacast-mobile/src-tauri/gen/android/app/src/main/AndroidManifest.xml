@@ -24,6 +24,18 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"
             android:stopWithTask="false" />
+
+        <!-- Quick Settings toggle: one tap opens the app, the next stops the stream. -->
+        <service
+            android:name=".AudioGoTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="AudioGo"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
             
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"

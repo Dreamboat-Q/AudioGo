@@ -8,7 +8,15 @@ use tokio::task::JoinSet;
 use crate::adapters::device::WsConnectionMap;
 use crate::traits::DeviceRegistry;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// How often the PC endpoint volume is read.
+///
+/// This is a local WASAPI endpoint read (no network, microseconds), and it is
+/// the dominant part of the delay the user feels between moving the PC slider
+/// and hearing the phone follow: the change cannot be published until a poll
+/// notices it, so the average added latency was half the old 250 ms interval —
+/// ~125 ms on top of the WebSocket hop. At 100 ms that drops to ~50 ms, while
+/// still costing only ten cheap reads a second.
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const RESYNC_INTERVAL: Duration = Duration::from_secs(2);
 const EPSILON: f32 = 0.004;
 

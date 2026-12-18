@@ -40,6 +40,21 @@ class GemaCastService : Service() {
         @Volatile
         var isRunning = false
             private set
+
+        /**
+         * How long a stopped stream keeps its MediaSession and notification.
+         *
+         * The glasses send play/pause as media keys, so a wake-up only exists
+         * while a *live* session is registered: a released MediaSessionCompat
+         * cannot come back, and the media panel disappears with it. audio-share
+         * keeps its session for exactly this reason. Half an hour covers "I
+         * paused to answer someone and want it back"; after that the notification
+         * goes away rather than squatting in the shade forever.
+         */
+        private const val IDLE_RETENTION_MS = 30 * 60 * 1000L
+
+        /** Explicit stop from the notification/tray, as opposed to an idle stop. */
+        private const val EXTRA_FINAL = "FINAL_STOP"
     }
 
     inner class LocalBinder : Binder() {
@@ -69,6 +84,12 @@ class GemaCastService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO)
 
     private var isPlayingState = true
+
+    /** True once the user hits Disconnect; then a stop really releases everything. */
+    private var disconnectRequested = false
+
+    /** Fires [IDLE_RETENTION_MS] after the stream went dormant. */
+    private var idleStopRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -183,7 +204,7 @@ class GemaCastService : Service() {
         session.setMetadata(
             MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "来自电脑的实时音频")
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Audio-Go 实时音频")
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "AudioGo 实时音频")
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L)
                 .build()
         )
@@ -324,7 +345,7 @@ class GemaCastService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Audio-Go 后台音频",
+                "AudioGo 后台音频",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "保持音频在后台持续传输"
@@ -386,11 +407,14 @@ class GemaCastService : Service() {
         val pendingPlayPauseIntent = PendingIntent.getService(this, 4, playPauseIntent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Audio-Go")
-            .setContentText(if (isPlayingState) "正在接收电脑音频…" else "已暂停")
+            .setContentTitle("AudioGo")
+            .setContentText(if (isPlayingState) "正在接收电脑音频…" else "已暂停（点播放或双击眼镜继续）")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(pendingOpenIntent)
-            .setOngoing(isPlayingState)
+            // Always ongoing: a swipeable notification lets Android drop the
+            // MediaStyle panel, and a dropped panel is exactly the state where
+            // the glasses have nothing to send play/pause to.
+            .setOngoing(true)
             .setSilent(true)
             .addAction(playPauseIcon, playPauseActionText, pendingPlayPauseIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "断开连接", pendingDisconnectIntent)
@@ -423,6 +447,18 @@ class GemaCastService : Service() {
         }
         val transition = PlaybackStateReducer.reduce(currentState, intent?.action)
 
+        val finalStop = intent?.getBooleanExtra(EXTRA_FINAL, false) == true
+        if (intent?.action == "USER_DISCONNECT") {
+            disconnectRequested = true
+        }
+        if (transition.state != PlaybackState.STOPPED) {
+            cancelIdleStop()
+            if (intent?.action == "SYNC_PLAYING" || intent?.action == "SYNC_PAUSED") {
+                // Rust answered; whatever the user asked for is now settled.
+                disconnectRequested = false
+            }
+        }
+
         transition.command?.let { command ->
             sendUdpCommand(command)
             // Rust owns authoritative state. Keep the current MediaSession state
@@ -431,7 +467,15 @@ class GemaCastService : Service() {
         }
 
         if (transition.cleanup) {
-            stopStreaming()
+            // A stop is not always "done with this app". Pausing, Rust-side
+            // teardown, and an idle drop all land here; only an explicit
+            // Disconnect (or the retention timer) may release the MediaSession,
+            // because the glasses can only wake a session that still exists.
+            if (disconnectRequested || finalStop) {
+                stopStreaming()
+            } else {
+                enterDormant()
+            }
             return START_NOT_STICKY
         }
 
@@ -442,6 +486,7 @@ class GemaCastService : Service() {
                 releasePlaybackLocks()
                 if (isRunning) acquireMulticastLock()
                 updatePlaybackState(false)
+                scheduleIdleStop()
             }
             PlaybackState.PLAYING -> {
                 val isExclusive = intent?.getBooleanExtra("EXCLUSIVE_MODE", false) ?: false
@@ -470,7 +515,72 @@ class GemaCastService : Service() {
         return START_NOT_STICKY
     }
 
+    /**
+     * Keeps the panel alive after the stream stops, without keeping audio alive.
+     *
+     * The MediaSession stays registered and the notification stays up (paused),
+     * so a glasses double-tap still reaches [ensureMediaSession]'s `onPlay` and
+     * sends RESUME. Playback locks are dropped — nothing is streaming, so the
+     * Wi-Fi locks and wake lock would only drain the battery.
+     */
+    private fun enterDormant() {
+        val session = mediaSession
+        if (session == null) {
+            // Nothing worth keeping — fall through to a real teardown.
+            stopStreaming()
+            return
+        }
+        isRunning = false
+        releasePlaybackLocks()
+        releaseMulticastLock()
+        isPlayingState = false
+        session.isActive = true
+        session.setPlaybackState(
+            PlaybackStateCompat.Builder()
+                .setState(
+                    PlaybackStateCompat.STATE_PAUSED,
+                    PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN,
+                    0f
+                )
+                .setActions(
+                    PlaybackStateCompat.ACTION_PLAY or
+                    PlaybackStateCompat.ACTION_PAUSE or
+                    PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                    PlaybackStateCompat.ACTION_STOP
+                )
+                .build()
+        )
+        session.setMetadata(
+            MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "来自电脑的实时音频")
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "AudioGo 实时音频")
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L)
+                .build()
+        )
+        buildAndShowNotification()
+        scheduleIdleStop()
+        android.util.Log.i("AudioGoLockTest", "SERVICE event=dormant retentionMs=$IDLE_RETENTION_MS")
+    }
+
+    private fun scheduleIdleStop() {
+        cancelIdleStop()
+        val runnable = Runnable {
+            idleStopRunnable = null
+            android.util.Log.i("AudioGoLockTest", "SERVICE event=idle-stop after retention")
+            stopStreaming()
+        }
+        idleStopRunnable = runnable
+        outputRouteHandler.postDelayed(runnable, IDLE_RETENTION_MS)
+    }
+
+    private fun cancelIdleStop() {
+        idleStopRunnable?.let(outputRouteHandler::removeCallbacks)
+        idleStopRunnable = null
+    }
+
     private fun stopStreaming() {
+        cancelIdleStop()
+        disconnectRequested = false
         isRunning = false
         // Post the terminal state first so any attached controller observes
         // STATE_STOPPED, then drop the session entirely. Deactivating alone is
@@ -528,6 +638,7 @@ class GemaCastService : Service() {
         outputDeviceCallback = null
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
         outputDeviceCheck = null
+        cancelIdleStop()
         super.onDestroy()
         isRunning = false
         releasePlaybackLocks()

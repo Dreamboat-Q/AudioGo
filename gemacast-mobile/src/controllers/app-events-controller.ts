@@ -4,6 +4,7 @@ import { connectionController } from './connection-controller';
 import { playbackController } from './playback-controller';
 import { GemaCastError } from '../core/error';
 import type { DiscoveredStreamer } from '../core/types';
+import { Status } from '../core/types';
 
 export type AppEventListen = <T>(
   eventName: string,
@@ -137,6 +138,17 @@ export class AppEventsController {
         } else if (cmd === 'RESUME') {
           await playbackController.start();
         }
+      }),
+    );
+
+    // Emitted by the Rust fallback when it had to run a media-key command
+    // itself because no WebView existed. The store is the only thing that needs
+    // updating here — calling the backend again would resume/stop a second time.
+    unlisteners.push(
+      this.listenEvent<{ playing: boolean }>('backend-playback-state', (event) => {
+        useAppStore
+          .getState()
+          .setStatus(event.payload.playing ? Status.Playing : Status.Paused);
       }),
     );
 

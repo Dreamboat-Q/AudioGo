@@ -79,9 +79,17 @@ pub fn run() {
             });
 
             let cache_dir = handle.path().app_cache_dir().ok();
+            let ipc_audio = audio_service.clone();
+            let ipc_handle = handle.clone();
             tauri::async_runtime::spawn(
-                services::ipc::ServiceCommandListener::new(notifier, cache_dir, route_restart_tx)
-                    .run(),
+                services::ipc::ServiceCommandListener::new(
+                    notifier,
+                    cache_dir,
+                    route_restart_tx,
+                    ipc_handle,
+                    ipc_audio,
+                )
+                .run(),
             );
 
             Ok(())

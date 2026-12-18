@@ -470,7 +470,11 @@ impl EngineReady {
             engine_shutdown_tx,
         );
 
-        crate::tasks::updater::spawn_update_checker(&mut set, self.tray.clone());
+        // Update checks are gone: no periodic GitHub release poll, no download, no
+        // tray "install update" state. Shipping a background network task that the
+        // user explicitly asked to remove would also keep the app waking up every
+        // four hours for nothing.
+        crate::tasks::updater::cleanup_stale_update_files();
 
         loop {
             tokio::select! {
