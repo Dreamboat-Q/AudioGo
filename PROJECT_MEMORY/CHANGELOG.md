@@ -1,5 +1,22 @@
 # Project memory changelog
 
+## 2026-12-18 — 1.2.0 工作分支（未发布）
+
+- 分支 `release/1.2.0`。本地 git 仓库 `C:\Users\Administrator\Downloads\audiogo-git`，提交序列：
+  `34f15fd`(改名/NSIS UTF-8/1.2.0) → `e07505e`(去静音联动、保留叠加调音量) → `9e28969`(删三个开关) →
+  `bf3ecb7`(Android 去自动更新) → `4d33df9`(档位自适应重做) → `778ce0f`(增益 -5..+24) →
+  `1367e66`(增益测试) → `b0b87df`(自动档定时重测+首页显示) → `46c9a5c`(媒体会话常驻/磁贴/后端兜底/PC 音量轮询/PC 去更新/托盘) →
+  `e1cff20`(安装包改名 AudioGo-Setup.exe、清最后一批 Audio-Go 字符串)。
+- 2026-12-18 本地验证：`cargo check -p gemacast-pc --all-targets` 通过（唯一 warning 是 core 里 `fetch_update` deprecated）；
+  `cargo test -p gemacast-core -p gemacast-pc` = 479 passed / 78 passed / 0 failed；前端 `bun test` = 341 pass / 0 fail，`tsc --noEmit` 零错误。
+- 工具链自举：git 2.56.1、Rust 1.100.1 MSVC（MSI 安装版）、cargo（rsproxy 稀疏镜像）、VS BuildTools MSVC + 其自带 cmake 3.31.6、bun 1.4.5。
+  JDK / Android SDK / NDK 仍未安装，Kotlin 侧只做了静态审查。
+- 新增/改写源码：`core/auto-tier.ts`(+test)、`services/audio/service.rs::refresh_network_link_pair`、
+  `services/audio/commands.rs::refresh_network_link_pair`、`services/ipc/server.rs`（整文件重写，含 `CommandRoute` + 4 个路由测试）、
+  `AudioGoTileService.kt`、`GemaCastService.kt`（dormant 会话 / 30 分钟保活 / ongoing 通知）、
+  `tasks/volume_watcher.rs`（轮询 250ms→100ms）、`tasks/updater.rs`（只剩残留文件清理）、`tray.rs`（版本说明行 + 手机子菜单）。
+- 未做/待办：吞字叠字根因（#9）、音质/延迟双约束（#6）、Android 真机与打包验证、1.2.0 Release 发布（用户拍板后才发）。
+
 ## 2026-12-04 — Initial persistent project-memory system
 
 - Commit: `227d64e51f48b6f1ca7b8e5d3567bdf5b3c61114` on `work/audio-go-integration` (PR #2 head).

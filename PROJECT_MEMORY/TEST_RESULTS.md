@@ -457,3 +457,11 @@ Artifact links:
 - Current release state: `version.txt=1.1.0`; annotated `v1.1.0` tag object `eaf703dbc74745afa36d0913a66c208884271836` still peels to known failed unpublished SHA `785703d5104671f845b8efb08329648963973a53`; Releases lookup for v1.1.0 returns 404 and release list contains only public v1.0.0. Guarded retarget dispatch must use `retarget_unpublished=true` and `expected_tag_object_sha=eaf703dbc74745afa36d0913a66c208884271836` from main. No v1.1.0 release assets are claimed.
 - Physical Windows + Android acceptance remains NOT TESTED (0/15). Emulator and installer tests do not prove real audio, network recovery, OEM background behavior or calibrated ear-to-ear latency.
 
+
+## 2026-12-18 — 1.2.0 工作分支本地验证
+- `cargo check -p gemacast-pc --all-targets`：Finished，1 warning（core `fetch_update` deprecated，历史遗留）。
+- `cargo test -p gemacast-core -p gemacast-pc`：gemacast-core 479 passed / 0 failed / 2 ignored；gemacast-pc 78 passed / 0 failed。
+- `bun test`（gemacast-mobile）：341 pass / 0 fail / 676 expect。
+- `bun run typecheck`：无错误。
+- 日志：`C:\Users\Administrator\Downloads\_tools\check-pc2.log`、`test-rust.log`。
+- NOT TESTED：Kotlin 编译、NSIS 构建、物理 Windows+Android 听感与延迟测量。
