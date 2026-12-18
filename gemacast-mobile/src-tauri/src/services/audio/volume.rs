@@ -37,12 +37,20 @@ impl VolumeMix {
         }
     }
 
+    /// Effective phone output gain.
+    ///
+    /// Windows volume is folded in *multiplicatively* (`user_gain * pc_level`),
+    /// which is what users expect from a local listening device: turning the PC
+    /// down makes the phone quieter, and the phone slider still scales on top.
+    ///
+    /// The PC **mute** flag is deliberately ignored. It used to force `0.0`, which
+    /// silently killed playback whenever Windows was muted — while the phone was
+    /// perfectly capable of playing. A mute is a PC-side playback decision, not a
+    /// statement about the phone's speaker. It stays tracked in `pc_muted` for
+    /// diagnostics only.
     pub fn effective(&self) -> f32 {
         if !self.match_pc {
             return self.user_gain;
-        }
-        if self.pc_muted {
-            return 0.0;
         }
         match self.pc_level {
             Some(level) => self.user_gain * level.clamp(0.0, 1.0),
@@ -141,19 +149,19 @@ mod tests {
     }
 
     #[test]
-    fn mute_silences_without_erasing_pc_level() {
+    fn pc_mute_keeps_the_multiplicative_level_instead_of_silencing() {
         let mix = VolumeMix {
             user_gain: 4.0,
             match_pc: true,
             pc_level: Some(0.7),
             pc_muted: true,
         };
-        assert_eq!(mix.effective(), 0.0);
+        assert_eq!(mix.effective(), 2.8);
         assert_eq!(mix.pc_level, Some(0.7));
     }
 
     #[test]
-    fn zero_level_and_system_mute_are_distinct() {
+    fn zero_pc_level_still_silences_while_mute_alone_does_not() {
         let zero = VolumeMix {
             user_gain: 0.8,
             match_pc: true,
@@ -166,7 +174,7 @@ mod tests {
             ..zero
         };
         assert_eq!(zero.effective(), 0.0);
-        assert_eq!(muted.effective(), 0.0);
+        assert_eq!(muted.effective(), 0.56);
         assert!(!zero.pc_muted);
         assert!(muted.pc_muted);
     }
@@ -200,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn non_finite_pc_level_still_preserves_a_real_pc_mute() {
+    fn non_finite_pc_level_with_a_mute_still_keeps_user_gain() {
         let mut mix = VolumeMix {
             user_gain: 0.8,
             match_pc: true,
@@ -211,7 +219,7 @@ mod tests {
         mix.update_pc_state(Some((f32::NAN, true)));
 
         assert_eq!(mix.pc_level, None);
-        assert_eq!(mix.effective(), 0.0);
+        assert_eq!(mix.effective(), 0.8);
         assert!(mix.pc_muted);
     }
 
@@ -259,7 +267,7 @@ mod tests {
             pc_level: Some(0.1),
             pc_muted: true,
         };
-        assert_eq!(mix.effective(), 0.0);
+        assert_eq!(mix.effective(), 0.1);
         mix.match_pc = false;
         assert_eq!(mix.effective(), 1.0);
     }
