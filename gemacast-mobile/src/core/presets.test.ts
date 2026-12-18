@@ -15,12 +15,14 @@ describe('getPresetConfig', () => {
     expect(config.comfortCapMs).toBe(1000);
   });
 
-  it('returns an adaptive bounded window for the low-latency preset', () => {
+  it('keeps the low-latency preset pinned at two Opus frames', () => {
     const config = getPresetConfig('wired', fallback);
-    // No fixed target: a static 10 ms target is a single Opus frame and starves.
+    // No fixed target and no moving window: a static 10 ms target is a single
+    // Opus frame and starves (吞字), while a *moving* window makes WSOLA
+    // stretch/compress back and forth (叠字). Pin both ends at 20 ms.
     expect(config.staticTargetMs).toBeUndefined();
-    expect(config.minDepthMs).toBe(12);
-    expect(config.comfortCapMs).toBe(25);
+    expect(config.minDepthMs).toBe(20);
+    expect(config.comfortCapMs).toBe(20);
   });
 
   it('keeps every latency tier ordered from tight to loose', () => {
@@ -29,7 +31,9 @@ describe('getPresetConfig', () => {
     const floors = tiers.map((id) => getPresetConfig(id, fallback).minDepthMs);
     for (let i = 1; i < tiers.length; i++) {
       expect(caps[i]).toBeGreaterThan(caps[i - 1]);
-      expect(floors[i]).toBeGreaterThan(floors[i - 1]);
+      // Floors are allowed to tie (wired and fast both protect two frames);
+      // they must never go backwards.
+      expect(floors[i]).toBeGreaterThanOrEqual(floors[i - 1]);
     }
   });
 

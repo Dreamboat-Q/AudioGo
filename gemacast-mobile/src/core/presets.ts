@@ -15,7 +15,7 @@ export type PresetDefinition = {
  * single 10 ms Opus frame — less than one packet of headroom. On any real Wi-Fi
  * link that guarantees intermittent starvation, and starvation is exactly what
  * the user hears as a swallowed syllable (PLC drop) followed by overlapping
- * audio while WSOLA catches up. The floor now sits at 12 ms (~1.2 frames) so the
+ * audio while WSOLA catches up. The floor now sits at 20 ms (two frames) so the
  * probe can still get very close to the wire latency without ever sitting at a
  * depth that cannot survive one late packet.
  */
@@ -34,10 +34,15 @@ export const JITTER_PRESETS: PresetDefinition[] = [
   {
     id: 'wired',
     name: '低延迟',
-    description: '自适应 12–25 ms：尽可能贴着下限跑，但不低于一帧半的安全线。',
+    // 20 ms = two Opus frames. Everything below that is a guaranteed PLC drop on
+    // any real link (that is the "吞字" the user hears), and any *moving* target
+    // makes WSOLA stretch/compress back and forth (that is the "叠字"). Pinning
+    // the window to a single value keeps the pipeline at 20 ms and leaves the
+    // time-scaler idle: lowest latency that still survives one late packet.
+    description: '固定 20 ms（2 帧）：不探测、不伸缩，能保证的最低延迟档。',
     config: {
-      minDepthMs: 12,
-      comfortCapMs: 25,
+      minDepthMs: 20,
+      comfortCapMs: 20,
       peakDecayHalflifeMs: 800,
       resumeThresholdPct: 0.5,
     },
@@ -45,9 +50,9 @@ export const JITTER_PRESETS: PresetDefinition[] = [
   {
     id: 'fast',
     name: '快速',
-    description: '自适应 18–40 ms：5 GHz Wi-Fi 的均衡选择。',
+    description: '自适应 20–40 ms：5 GHz Wi-Fi 的均衡选择。',
     config: {
-      minDepthMs: 18,
+      minDepthMs: 20,
       comfortCapMs: 40,
       peakDecayHalflifeMs: 800,
       resumeThresholdPct: 0.5,
