@@ -301,6 +301,7 @@ pub(crate) async fn handle_change_bitrate<P: ProcessLister + 'static>(
         .send(ControlCommand::ChangeBitrate {
             device_id: req.device_id,
             bitrate: req.bitrate,
+            min_bitrate: req.min_bitrate,
             response_tx,
         })
         .await

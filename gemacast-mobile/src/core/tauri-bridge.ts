@@ -103,8 +103,12 @@ export const tauriBridge = {
   updateJitterConfig: (args: { jitterConfig: JitterConfig }) =>
     invoke('update_jitter_config', args),
 
-  changeAudioBitrate: (args: { ip: string; deviceId: string; bitrate: number | null }) =>
-    invoke('change_audio_bitrate', args),
+  changeAudioBitrate: (args: {
+    ip: string;
+    deviceId: string;
+    bitrate: number | null;
+    minBitrate: number | null;
+  }) => invoke('change_audio_bitrate', args),
 
   probeStreamer: (args: { ip: string; deviceId: string }) =>
     invoke<{

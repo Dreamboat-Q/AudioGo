@@ -1,5 +1,5 @@
 import { useAppStore } from '../stores/app-store';
-import { tauriBridge } from '../core/tauri-bridge';
+import { tauriBridge, resolveBitrate } from '../core/tauri-bridge';
 import { GemaCastError } from '../core/error';
 import { getPresetConfig } from '../core/presets';
 import { loadLastStreamer, rememberPcName, saveLastStreamer } from '../core/persistence';
@@ -296,6 +296,21 @@ export class ConnectionController {
       });
 
       await connectWithRetry(args, 0, 300);
+
+      // Apply the saved quality floor right after the session exists. The floor
+      // is not part of the connect payload (it belongs to the bitrate control
+      // path), so a fresh session would otherwise run unfloored until the user
+      // touched the bitrate setting.
+      if (settings.minBitrateKbps > 0) {
+        tauriBridge
+          .changeAudioBitrate({
+            ip,
+            deviceId: state.deviceInfo.deviceId,
+            bitrate: resolveBitrate(settings.bitratePreset, settings.customBitrateKbps),
+            minBitrate: settings.minBitrateKbps * 1000,
+          })
+          .catch((e) => console.warn('Failed to apply quality floor:', e));
+      }
 
       tauriBridge
         .establishWebsocket({ streamerIp: ip, deviceId: state.deviceInfo.deviceId })

@@ -220,20 +220,22 @@ pub async fn change_audio_bitrate(
     ip: String,
     device_id: DeviceId,
     bitrate: Option<i32>,
+    min_bitrate: Option<i32>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     tracing::info!(
-        "[Cmd] change_audio_bitrate: ip={}, device={:?}, bitrate={:?}",
+        "[Cmd] change_audio_bitrate: ip={}, device={:?}, bitrate={:?}, min={:?}",
         ip,
         device_id,
-        bitrate
+        bitrate,
+        min_bitrate
     );
     let ip_addr = ip
         .parse()
         .map_err(|e: std::net::AddrParseError| e.to_string())?;
     state
         .audio
-        .change_audio_bitrate(ip_addr, device_id, bitrate)
+        .change_audio_bitrate(ip_addr, device_id, bitrate, min_bitrate)
         .await
 }
 

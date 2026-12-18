@@ -37,6 +37,8 @@ pub enum ControlCommand {
     ChangeBitrate {
         device_id: DeviceId,
         bitrate: Option<i32>,
+        /// Optional quality floor in bits/s, forwarded to the PC streamer.
+        min_bitrate: Option<i32>,
         response_tx: oneshot::Sender<Result<(), String>>,
     },
     SessionHeartbeat {

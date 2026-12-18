@@ -261,6 +261,7 @@ mod tests {
         let (base_url, mut command_rx, authorizer) = spawn_test_server().await;
         let client = reqwest::Client::new();
         let req_body = ChangeBitrateReq {
+            min_bitrate: Some(96000),
             device_id: DeviceId("test-device-3".to_string()),
             bitrate: Some(192000),
         };
@@ -280,10 +281,12 @@ mod tests {
             ControlCommand::ChangeBitrate {
                 device_id,
                 bitrate,
+                min_bitrate,
                 response_tx,
             } => {
                 assert_eq!(device_id.0, "test-device-3");
                 assert_eq!(bitrate, Some(192000));
+                assert_eq!(min_bitrate, Some(96000));
                 let _ = response_tx.send(Ok(()));
             }
             _ => panic!("Expected ControlCommand::ChangeBitrate"),

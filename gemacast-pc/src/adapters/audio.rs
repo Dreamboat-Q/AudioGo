@@ -34,6 +34,10 @@ impl AudioController for ChannelAudioController {
                 target_addr,
                 source,
                 bitrate,
+                // The floor only travels with an explicit bitrate change, so a
+                // fresh subscribe starts unfloored and the phone applies its
+                // saved floor right after connecting.
+                floor_bps: None,
                 reply,
             })
             .await
@@ -76,12 +80,14 @@ impl AudioController for ChannelAudioController {
         &self,
         device_id: DeviceId,
         bitrate: Option<i32>,
+        min_bitrate: Option<i32>,
     ) -> Result<(), String> {
         let (reply, response) = tokio::sync::oneshot::channel();
         self.tx
             .send(AudioStreamCommand::ChangeBitrate {
                 device_id,
                 bitrate,
+                floor_bps: min_bitrate,
                 reply,
             })
             .await

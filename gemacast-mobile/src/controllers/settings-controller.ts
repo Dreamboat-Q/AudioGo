@@ -41,13 +41,20 @@ export class SettingsController {
       }
 
       if (
-        (patch.bitratePreset !== undefined || patch.customBitrateKbps !== undefined) &&
+        (patch.bitratePreset !== undefined ||
+          patch.customBitrateKbps !== undefined ||
+          patch.minBitrateKbps !== undefined) &&
         connectedStreamer
       ) {
         const ip = connectedStreamer.addr.split(':')[0];
         const deviceId = state.deviceInfo.deviceId;
         const bitrate = resolveBitrate(nextSettings.bitratePreset, nextSettings.customBitrateKbps);
-        await tauriBridge.changeAudioBitrate({ ip, deviceId, bitrate });
+        await tauriBridge.changeAudioBitrate({
+          ip,
+          deviceId,
+          bitrate,
+          minBitrate: nextSettings.minBitrateKbps > 0 ? nextSettings.minBitrateKbps * 1000 : null,
+        });
       }
 
       if (patch.exclusiveMode !== undefined && connectedStreamer) {

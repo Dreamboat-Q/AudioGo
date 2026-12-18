@@ -31,6 +31,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   savedPresets: [],
   bitratePreset: '128',
   customBitrateKbps: 128,
+  // Quality floor in Kbps (0 = no floor). Sent to the PC so its adaptive
+  // encoder never drops below this under CPU pressure.
+  minBitrateKbps: 0,
   gainDb: 0,
   // Windows volume is still folded into the phone volume (multiplicative), which
   // is what the user actually wants. Only the mute-following behaviour is gone.
@@ -59,6 +62,12 @@ function sanitizeSettings(value: unknown): AppSettings {
     incoming.customBitrateKbps! <= 512
       ? incoming.customBitrateKbps!
       : DEFAULT_SETTINGS.customBitrateKbps;
+  const minBitrateKbps =
+    Number.isInteger(incoming.minBitrateKbps) &&
+    incoming.minBitrateKbps! >= 0 &&
+    incoming.minBitrateKbps! <= 512
+      ? incoming.minBitrateKbps!
+      : DEFAULT_SETTINGS.minBitrateKbps;
   const gainDb =
     typeof incoming.gainDb === 'number' && Number.isFinite(incoming.gainDb)
       ? Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, incoming.gainDb))
@@ -85,6 +94,7 @@ function sanitizeSettings(value: unknown): AppSettings {
     exclusiveMode: false,
     keepScreenOn: false,
     customBitrateKbps,
+    minBitrateKbps,
     gainDb,
     matchPcVolume,
     customJitterConfig: sanitizeJitterConfig(incoming.customJitterConfig, DEFAULT_AUTO_CONFIG),

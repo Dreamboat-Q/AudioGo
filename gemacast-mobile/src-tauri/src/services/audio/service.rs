@@ -667,9 +667,10 @@ impl AudioService {
         ip: IpAddr,
         device_id: DeviceId,
         bitrate: Option<i32>,
+        min_bitrate: Option<i32>,
     ) -> Result<(), String> {
         let client = self.client_factory.create(ip);
-        client.change_bitrate(device_id, bitrate).await?;
+        client.change_bitrate(device_id, bitrate, min_bitrate).await?;
         self.session.update_bitrate(bitrate).await;
         Ok(())
     }
@@ -1320,6 +1321,7 @@ mod tests {
                 "192.168.1.5".parse().unwrap(),
                 DeviceId("phone-1".into()),
                 Some(256000),
+                None,
             )
             .await
             .unwrap();
@@ -1355,6 +1357,7 @@ mod tests {
                 "192.168.1.5".parse().unwrap(),
                 DeviceId("phone-1".into()),
                 Some(256000),
+                None,
             )
             .await;
 
@@ -1735,14 +1738,21 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn mute_unmute_preserves_pc_level_and_user_gain_ratio() {
+        async fn pc_mute_does_not_silence_the_phone_but_keeps_the_reported_level() {
             let (session, service) = service();
             service.set_volume(0.8).await.unwrap();
             apply_pc_state(&service, 0.5, false).await;
             service.set_match_pc_volume(true).await.unwrap();
             session.take_calls();
+            // 1.2.0 removed mute-following: muting the PC must not silence the
+            // phone, because the two volumes are meant to *stack*.
             apply_pc_state(&service, 0.5, true).await;
-            assert_eq!(volumes(&session.take_calls()), vec![0.0]);
+            assert!(
+                volumes(&session.take_calls())
+                    .iter()
+                    .all(|v| (*v - 0.4).abs() < 0.0001),
+                "a PC mute must keep the stacked (non-zero) phone volume"
+            );
             assert_eq!(service.volume_mix().pc_level, Some(0.5));
             assert!(service.volume_mix().pc_muted);
             session.take_calls();
@@ -1840,7 +1850,7 @@ mod tests {
                 SessionCall::StartSession {
                     initial_volume,
                     ..
-                } if *initial_volume == 0.0
+                } if (*initial_volume - 0.35).abs() < 0.0001
             )));
             assert!(
                 !session_calls

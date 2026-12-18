@@ -26,7 +26,12 @@ pub trait AudioController: Send + Sync {
     async fn change_source(&self, device_id: DeviceId, source: AudioSource) -> Result<(), String>;
 
     /// Change the encoding bitrate for a device.
-    async fn change_bitrate(&self, device_id: DeviceId, bitrate: Option<i32>)
+    async fn change_bitrate(
+        &self,
+        device_id: DeviceId,
+        bitrate: Option<i32>,
+        min_bitrate: Option<i32>,
+    )
     -> Result<(), String>;
 
     /// Shut down the audio engine entirely.

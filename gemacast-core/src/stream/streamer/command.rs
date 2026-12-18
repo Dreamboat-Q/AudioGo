@@ -19,6 +19,8 @@ pub enum AudioStreamCommand {
         target_addr: SocketAddr,
         source: Option<AudioSource>,
         bitrate: Option<i32>,
+        /// User's quality floor in bits/s; the adaptive encoder never drops below it.
+        floor_bps: Option<i32>,
         reply: oneshot::Sender<Result<(), String>>,
     },
     Unsubscribe {
@@ -33,6 +35,8 @@ pub enum AudioStreamCommand {
     ChangeBitrate {
         device_id: DeviceId,
         bitrate: Option<i32>,
+        /// User's quality floor in bits/s; the adaptive encoder never drops below it.
+        floor_bps: Option<i32>,
         reply: oneshot::Sender<Result<(), String>>,
     },
     #[cfg(test)]

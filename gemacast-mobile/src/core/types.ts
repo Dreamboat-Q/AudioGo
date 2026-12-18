@@ -98,6 +98,8 @@ export type AppSettings = {
   savedPresets: SavedPreset[];
   bitratePreset: BitratePreset;
   customBitrateKbps: number;
+  /** Quality floor in Kbps; 0 means "no floor". */
+  minBitrateKbps: number;
   gainDb: number;
   matchPcVolume: boolean;
 };

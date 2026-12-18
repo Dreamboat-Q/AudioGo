@@ -149,10 +149,11 @@ impl UdpAudioSender {
         target: SocketAddr,
         encoder: Option<opus::Encoder>,
         bitrate: AudioBitrate,
+        floor_bps: Option<i32>,
         shutdown: oneshot::Receiver<()>,
     ) -> Result<(), GemaCastError> {
         Self::new(target)?
-            .run_session(frames, encoder, bitrate, shutdown)
+            .run_session(frames, encoder, bitrate, floor_bps, shutdown)
             .await
     }
 
@@ -161,13 +162,15 @@ impl UdpAudioSender {
         mut frames: broadcast::Receiver<Arc<CapturedFrame>>,
         mut encoder: Option<opus::Encoder>,
         bitrate: AudioBitrate,
+        floor_bps: Option<i32>,
         mut shutdown: oneshot::Receiver<()>,
     ) -> Result<(), GemaCastError> {
         let sender = &mut self;
         let target = sender.target;
         let requested_bitrate = bitrate;
         let mut active_bitrate = bitrate;
-        let mut active_profile = AdaptiveEncoderProfile::for_tier(DegradationTier::Green, bitrate);
+        let mut active_profile =
+            AdaptiveEncoderProfile::for_tier_with_floor(DegradationTier::Green, bitrate, floor_bps);
         let mut watchdog = AdaptiveEncoderWatchdog::default();
         let cpu_sampler = ProcessCpuSampler::new();
         tracing::info!(%target, ?bitrate, pcm_datagram_bytes = PcmDatagram::SIZE, "[AudioSend] Session started");
@@ -208,9 +211,10 @@ impl UdpAudioSender {
                         },
                         Duration::from_secs(1),
                     );
-                    let desired_profile = AdaptiveEncoderProfile::for_tier(
+                    let desired_profile = AdaptiveEncoderProfile::for_tier_with_floor(
                         watchdog.tier(),
                         requested_bitrate,
+                        floor_bps,
                     );
                     if desired_profile != active_profile {
                         match (encoder.as_mut(), desired_profile.bitrate) {
@@ -321,7 +325,7 @@ mod tests {
         let base = sender.sequence_base;
         let (tx, rx) = broadcast::channel(16);
         let (stop, shutdown) = oneshot::channel();
-        let task = tokio::spawn(sender.run_session(rx, None, AudioBitrate::Uncompressed, shutdown));
+        let task = tokio::spawn(sender.run_session(rx, None, AudioBitrate::Uncompressed, None, shutdown));
         let exchange = async {
             let ping = EchoPacket::build();
             phone.send_to(&ping, server).await.unwrap();
@@ -379,7 +383,7 @@ mod tests {
         let sender = UdpAudioSender::new(phone.local_addr().unwrap()).unwrap();
         let (tx, rx) = broadcast::channel(16);
         let (stop, shutdown) = oneshot::channel();
-        let task = tokio::spawn(sender.run_session(rx, None, AudioBitrate::Uncompressed, shutdown));
+        let task = tokio::spawn(sender.run_session(rx, None, AudioBitrate::Uncompressed, None, shutdown));
         tx.send(Arc::new(CapturedFrame {
             samples: vec![0.0; 960],
             position: 0,

@@ -78,6 +78,10 @@ pub struct ChangeSourceReq {
 pub struct ChangeBitrateReq {
     pub device_id: DeviceId,
     pub bitrate: Option<i32>,
+    /// Optional quality floor in bits/s. When set, the PC's adaptive encoder
+    /// will not degrade below it under CPU pressure.
+    #[serde(default)]
+    pub min_bitrate: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

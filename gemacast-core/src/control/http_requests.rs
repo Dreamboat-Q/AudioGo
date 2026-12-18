@@ -70,6 +70,7 @@ impl HttpControlClient {
         &self,
         device_id: DeviceId,
         bitrate: Option<i32>,
+        min_bitrate: Option<i32>,
     ) -> Result<(), GemaCastError> {
         let credential = self.credential_for(Some(&device_id));
         let client = self.client_for(credential.as_ref())?;
@@ -77,7 +78,11 @@ impl HttpControlClient {
             client.post(format!("{}/change-bitrate", self.base_url)),
             credential.as_ref(),
         )
-        .json(&ChangeBitrateReq { device_id, bitrate })
+                .json(&ChangeBitrateReq {
+            device_id,
+            bitrate,
+            min_bitrate,
+        })
         .send()
         .await
         .map_err(request_error)?;

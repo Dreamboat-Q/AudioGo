@@ -16,6 +16,9 @@ use crate::ports::capture::{CaptureBackend, CaptureCounters, CaptureHandle};
 /// at its requested bitrate, running in a dedicated tokio task.
 pub(crate) struct PerTargetEncoder {
     pub(crate) bitrate: AudioBitrate,
+    /// User's quality floor in bits/s, forwarded to the adaptive encoder so a
+    /// pressure downgrade can never drop the stream below it.
+    pub(crate) floor_bps: Option<i32>,
     pub(crate) generation: u64,
     pub(crate) shutdown_tx: oneshot::Sender<()>,
     pub(crate) join_handle: tokio::task::JoinHandle<()>,
@@ -81,11 +84,23 @@ impl AudioCaptureInstance {
         target_addr: SocketAddr,
         bitrate: Option<i32>,
     ) -> Result<(), GemaCastError> {
+        self.spawn_target_encoder_floored(target_addr, bitrate, None)
+            .await
+    }
+
+    /// Same as [`Self::spawn_target_encoder`] but carries the user's quality
+    /// floor through to the adaptive encoder.
+    pub(crate) async fn spawn_target_encoder_floored(
+        &mut self,
+        target_addr: SocketAddr,
+        bitrate: Option<i32>,
+        floor_bps: Option<i32>,
+    ) -> Result<(), GemaCastError> {
         let bitrate = AudioBitrate::from_wire(bitrate)?;
         if self
             .per_target_encoders
             .get(&target_addr)
-            .is_some_and(|encoder| encoder.bitrate == bitrate)
+            .is_some_and(|encoder| encoder.bitrate == bitrate && encoder.floor_bps == floor_bps)
         {
             return Ok(());
         }
@@ -103,7 +118,7 @@ impl AudioCaptureInstance {
 
         let join_handle = tokio::spawn(async move {
             if let Err(error) =
-                UdpAudioSender::run(pcm_rx, target_addr, encoder, bitrate, shutdown_rx).await
+                UdpAudioSender::run(pcm_rx, target_addr, encoder, bitrate, floor_bps, shutdown_rx).await
             {
                 tracing::error!("[PerTargetEncoder] {:?} failed: {}", target_addr, error);
                 let _ = failure_tx.send(StreamTaskFailure::UdpEncoder {
@@ -120,6 +135,7 @@ impl AudioCaptureInstance {
             target_addr,
             PerTargetEncoder {
                 bitrate,
+                floor_bps,
                 generation: encoder_generation,
                 shutdown_tx,
                 join_handle,

@@ -236,7 +236,9 @@ pub mod mocks {
             &self,
             device_id: DeviceId,
             bitrate: Option<i32>,
+            min_bitrate: Option<i32>,
         ) -> Result<(), String> {
+            let _ = min_bitrate;
             self.calls
                 .lock()
                 .unwrap()
