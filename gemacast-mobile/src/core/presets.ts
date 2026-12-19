@@ -32,6 +32,25 @@ export const JITTER_PRESETS: PresetDefinition[] = [
     },
   },
   {
+    id: 'ultra',
+    name: '极低延迟',
+    // The original Gemacast low-latency tier (v1.0/v1.1) was a static 10 ms
+    // target, and that is the setting the user remembers as the least delayed
+    // build. It is a single Opus frame of headroom, so one late packet is an
+    // audible PLC drop (吞字) — but on a clean 5 GHz link nothing is late, the
+    // time-scaler stays idle, and the pipeline runs at its wire latency. Keep it
+    // as an explicit opt-in rather than the default: it is the ceiling of what
+    // this transport can do, not a value that survives a busy channel.
+    description: '固定 10 ms（1 帧）：最贴近线路的延迟，网络稍差就会吞字。',
+    config: {
+      minDepthMs: 10,
+      comfortCapMs: 10,
+      peakDecayHalflifeMs: 800,
+      resumeThresholdPct: 0.5,
+      staticTargetMs: 10,
+    },
+  },
+  {
     id: 'wired',
     name: '低延迟',
     // 20 ms = two Opus frames. Everything below that is a guaranteed PLC drop on

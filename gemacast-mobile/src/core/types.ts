@@ -99,7 +99,15 @@ export type SavedPreset = {
 };
 
 export type PresetId =
-  'nobuffer' | 'auto' | 'wired' | 'fast' | 'balanced' | 'stable' | 'resilient' | 'custom';
+  | 'nobuffer'
+  | 'ultra'
+  | 'auto'
+  | 'wired'
+  | 'fast'
+  | 'balanced'
+  | 'stable'
+  | 'resilient'
+  | 'custom';
 
 export type BitratePreset =
   '10' | '24' | '32' | '64' | '96' | '128' | '256' | '450' | '512' | 'raw' | 'custom';

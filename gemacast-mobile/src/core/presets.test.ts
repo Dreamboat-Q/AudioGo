@@ -15,6 +15,15 @@ describe('getPresetConfig', () => {
     expect(config.comfortCapMs).toBe(1000);
   });
 
+  it('keeps the startup low-latency tier at a static single frame', () => {
+    const config = getPresetConfig('ultra', fallback);
+    // This is the v1.0/v1.1 "低延迟" behaviour restored as an explicit opt-in:
+    // a static 10 ms target with a pinned window, so the time-scaler never runs.
+    expect(config.staticTargetMs).toBe(10);
+    expect(config.minDepthMs).toBe(10);
+    expect(config.comfortCapMs).toBe(10);
+  });
+
   it('keeps the low-latency preset pinned at two Opus frames', () => {
     const config = getPresetConfig('wired', fallback);
     // No fixed target and no moving window: a static 10 ms target is a single
@@ -26,7 +35,7 @@ describe('getPresetConfig', () => {
   });
 
   it('keeps every latency tier ordered from tight to loose', () => {
-    const tiers = ['wired', 'fast', 'balanced', 'stable', 'resilient'] as const;
+    const tiers = ['ultra', 'wired', 'fast', 'balanced', 'stable', 'resilient'] as const;
     const caps = tiers.map((id) => getPresetConfig(id, fallback).comfortCapMs);
     const floors = tiers.map((id) => getPresetConfig(id, fallback).minDepthMs);
     for (let i = 1; i < tiers.length; i++) {

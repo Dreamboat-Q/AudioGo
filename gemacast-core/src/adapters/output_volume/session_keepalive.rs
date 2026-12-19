@@ -1,10 +1,19 @@
 //! Windows render-session keepalive.
 //!
-//! A CPAL output stream that emits only format-correct digital silence keeps a
-//! real render session associated with the Audio-Go process. This makes Audio-Go
-//! visible in the Windows Volume Mixer and gives the app a per-process session
-//! whose volume can be observed separately from the system endpoint volume. The
-//! stream is recreated when the default output device changes or the backend errors.
+//! A CPAL output stream that emits near-silence keeps a real render session
+//! associated with the Audio-Go process. This makes Audio-Go visible in the
+//! Windows Volume Mixer and gives the app a per-process session whose volume can
+//! be observed separately from the system endpoint volume. The stream is
+//! recreated when the default output device changes or the backend errors.
+//!
+//! The filler is deliberately **not** digital zero. Windows, the audio engine
+//! and third-party APOs are all free to detect an all-zero stream and take the
+//! low-power path for that endpoint; once that happens WASAPI loopback stops
+//! delivering packets, the capture task falls back to its own injected silence,
+//! and the first real sound after a quiet stretch loses its attack while the
+//! endpoint wakes up. A ±1 LSB dither is inaudible (−120 dBFS on float, −90 dBFS
+//! on 16-bit) but is unambiguously a signal, so the endpoint never idles. This is
+//! the same job the standalone `AudioKeepAlive` helper did, done inside the app.
 
 use std::{
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
@@ -124,6 +133,31 @@ fn default_output_device_changed<T: PartialEq>(
     }
 }
 
+/// ±1 LSB of a 24-bit mantissa in f32 terms: −144 dBFS through the float path,
+/// i.e. far below the noise floor of any converter, but non-zero.
+const F32_DITHER_STEP: f32 = 1.0 / 16_777_216.0;
+
+/// xorshift32 producing the sign of the dither sample. Deterministic and cheap,
+/// because this runs on the render callback.
+struct Dither {
+    state: u32,
+}
+
+impl Dither {
+    fn new() -> Self {
+        // Any non-zero seed works; the constant keeps runs reproducible.
+        Self { state: 0x9E37_79B9 }
+    }
+
+    /// −1 or +1.
+    fn next_sign(&mut self) -> i32 {
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 17;
+        self.state ^= self.state << 5;
+        if self.state & 1 == 0 { -1 } else { 1 }
+    }
+}
+
 fn build_keepalive_stream(
     device: &cpal::Device,
     events: Sender<KeepaliveEvent>,
@@ -148,6 +182,28 @@ fn build_keepalive_stream(
             )
         };
     }
+    macro_rules! build_f32_dither_stream {
+        () => {{
+            let mut dither = Dither::new();
+            device.build_output_stream(
+                &config,
+                move |output: &mut [f32], _| fill_f32_dither(output, &mut dither),
+                stream_error,
+                Some(Duration::from_millis(100)),
+            )
+        }};
+    }
+    macro_rules! build_i16_dither_stream {
+        () => {{
+            let mut dither = Dither::new();
+            device.build_output_stream(
+                &config,
+                move |output: &mut [i16], _| fill_i16_dither(output, &mut dither),
+                stream_error,
+                Some(Duration::from_millis(100)),
+            )
+        }};
+    }
     macro_rules! build_unsigned_silence_stream {
         ($sample:ty, $midpoint:expr) => {{
             let midpoint: $sample = $midpoint;
@@ -161,10 +217,12 @@ fn build_keepalive_stream(
     }
 
     let stream = match supported.sample_format() {
-        cpal::SampleFormat::F32 => build_zero_stream!(f32),
+        // The two formats that actually carry Windows mix output get the dither
+        // that keeps the endpoint awake; everything else keeps the plain zero.
+        cpal::SampleFormat::F32 => build_f32_dither_stream!(),
+        cpal::SampleFormat::I16 => build_i16_dither_stream!(),
         cpal::SampleFormat::F64 => build_zero_stream!(f64),
         cpal::SampleFormat::I8 => build_zero_stream!(i8),
-        cpal::SampleFormat::I16 => build_zero_stream!(i16),
         cpal::SampleFormat::I24 => build_zero_stream!(cpal::I24),
         cpal::SampleFormat::I32 => build_zero_stream!(i32),
         cpal::SampleFormat::I64 => build_zero_stream!(i64),
@@ -193,6 +251,19 @@ fn fill_silence<T: Copy + Default>(output: &mut [T]) {
     output.fill(T::default());
 }
 
+/// ±1 LSB, never zero: keeps the endpoint out of its silent/low-power state.
+fn fill_f32_dither(output: &mut [f32], dither: &mut Dither) {
+    for sample in output.iter_mut() {
+        *sample = dither.next_sign() as f32 * F32_DITHER_STEP;
+    }
+}
+
+fn fill_i16_dither(output: &mut [i16], dither: &mut Dither) {
+    for sample in output.iter_mut() {
+        *sample = dither.next_sign() as i16;
+    }
+}
+
 fn fill_unsigned_silence<T: Copy>(output: &mut [T], midpoint: T) {
     output.fill(midpoint);
 }
@@ -200,6 +271,29 @@ fn fill_unsigned_silence<T: Copy>(output: &mut [T], midpoint: T) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f32_keepalive_dither_is_never_digital_zero_and_stays_at_one_lsb() {
+        let mut output = vec![0.0_f32; 512];
+        let mut dither = Dither::new();
+        fill_f32_dither(&mut output, &mut dither);
+        // Never zero: an all-zero buffer is exactly what lets the endpoint idle.
+        assert!(output.iter().all(|sample| *sample != 0.0));
+        assert!(output.iter().all(|sample| sample.abs() <= F32_DITHER_STEP));
+        // Alternating sign, not a DC offset.
+        assert!(output.iter().any(|sample| *sample > 0.0));
+        assert!(output.iter().any(|sample| *sample < 0.0));
+    }
+
+    #[test]
+    fn i16_keepalive_dither_stays_within_one_lsb() {
+        let mut output = vec![0_i16; 512];
+        let mut dither = Dither::new();
+        fill_i16_dither(&mut output, &mut dither);
+        assert!(output.iter().all(|sample| *sample == 1 || *sample == -1));
+        assert!(output.contains(&1));
+        assert!(output.contains(&-1));
+    }
 
     #[test]
     fn signed_integer_and_float_keepalive_formats_write_digital_zero() {
