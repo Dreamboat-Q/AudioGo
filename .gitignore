@@ -28,6 +28,9 @@ wix/**/staging/
 wix/**/obj/
 wix/**/bin/
 
+# NSIS output lands in the repo root by design (OutFile is repo-relative)
+/AudioGo-Setup.exe
+
 # Playground pwsl scripts
 nuke.ps1
 
