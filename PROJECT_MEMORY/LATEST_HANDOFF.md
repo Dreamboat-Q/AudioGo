@@ -1,5 +1,71 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-19（第五轮）— 自动选档闭环、不连续计数可视化、NSIS 安装包实编通过
+
+HEAD `628ba6f`（已推远端 `release/1.2.0`）。这轮所有验证都是真跑出来的，没有靠推断。
+
+### 这轮做完的
+
+1. **自动档"按实测选档 + 首页显示理由"闭环**（`8461d0c`）
+   - 新增 `core/auto-preset.ts`：`requiredDepthMs = clamp(jitter*2+4, 20, 220)`，
+     2.4G/未知链路下限 30ms，丢包 2%/5% 分别抬到 60/120ms；
+     `presetForDepth` 按 cap 升序选**能覆盖需求的最低延迟档**。
+   - 迟滞：升档（更安全）立即；降档（更低延迟）要连续 3 次达标 + 距上次切换 ≥5min。
+   - `connection-controller` 连接成功即刻决策一次，之后每 15s 纯读 metrics 重评（不发探测包）。
+   - `NetworkLinkBadge` 现在显示"→ 快速"并把 `reason`（抖动多少、需要多少缓冲）放进 title。
+     `autoResolution` 已进 store/types；非 auto 档时自动清空，不与手动档抢配置。
+2. **Android 输出缓冲几何打点**（`56ccdce`）
+   - `PlaybackOutput::start` 现在打印 burst、请求/实际生效的 buffer 容量、frames_per_callback
+     和估算输出延迟。之前 `set_buffer_size_in_frames(burst*2)` 的返回值被丢弃，
+     无法知道 MMAP 流是否拒绝了该设置——现在能看出来。
+3. **"音量闪烁/吞字叠字"变成可测量**（`628ba6f`）
+   - 新增 `jitter/diagnostics.rs`：进程级两个计数——**丢帧**（stale_rejects + skipped_frames +
+     flush_discards + shed）与**重复帧**（timescale inserted_frames）。每次 `JitterBufferManager::new`
+     清零，所以数字属于当前连接。
+   - 从 manager → `PlaybackTelemetry`（新结构体，取代匿名三元组）→ Tauri 事件
+     `audio-telemetry{droppedFrames,replayedFrames}` → 前端"延迟构成"里的
+     **播放不连续（本次连接）**：`0 次` 或 `丢 0.3s / 重 0.1s`。
+   - 意义：验收线"30 分钟 0 吞字 0 叠字"不再靠耳朵，能直接看数。
+4. **NSIS 安装包真编出来并实测安装/卸载**
+   - NSIS 3.13 从 GitHub（tauri-apps/binary-releases）下到 `C:\Android\nsis`；
+     SourceForge 全镜像只返回 HTML 中间页，不可用。
+   - `makensis /NOCD /INPUTCHARSET UTF8 wix\nsis\AudioGo.nsi` → `AudioGo-Setup.exe` 5.08MB。
+   - 静默安装到临时目录实测：exit 0、文件齐全、防火墙脚本与 23555 端口预留均 exit 0、
+     `DisplayName=AudioGo` / `DisplayVersion=1.2.0`；卸载后目录、注册表、桌面快捷方式全部清干净。
+   - 注册表落在 `WOW6432Node`（NSIS 32 位视图）。**故意没加 `SetRegView 64`**：
+     加它会改变升级时读 `InstallDir` 的视图，反而可能装出双份目录，风险大于收益。
+   - 用户此前看到的 "setup files are corrupted" 是旧的、下载不完整的包（CRC 自检失败），
+     不是这套脚本产出的包。
+5. **构建产物不入库**：`.gitignore` 加 `/AudioGo-Setup.exe`（staging 目录原本已忽略）。
+
+### 这轮明确"不做"的两个决定（有依据，别再反复）
+
+- **keepalive 不改成"按连接启用"**。`read_application_session_state` 用的是
+  **进程会话音量 × 端点音量**；会话不存在时回退端点音量。若连接断开就关流，会话被回收，
+  重连后 Windows 会把该会话重置成 100%，于是"用户拖过的 App 音量"消失——正是用户抱怨的
+  "莫名变大/变小"的同一类问题。收益只是省一点 CPU，风险却是音量跳变，不做。
+- **不把 Android 默认改成 Exclusive(MMAP)**。Exclusive 失败时 `packet_consumer` 已被失败的
+  callback 吃掉，重试必须重建 ring buffer，而"成功但偶发 xrun"只能靠运行期计数发现；
+  当前 Shared + 48k/f32/stereo 在小程序上通常也是 fast track（无需重采样）。
+  用户明确"稳定不卡 > 极限延迟"，维持现状并由上面的缓冲日志给实测依据。
+
+### 还差什么（按优先级）
+
+1. 把 `AudioKeepAlive_v4.exe.lnk` 从启动文件夹移走——**沙箱/360 拒绝写 Startup 目录**
+   （Move/Rename/Delete 全部 Access denied），快捷方式已备份到
+   `Downloads\_tools\startup-backup\`。需要用户手动删一次，或我用 GUI 操作。
+2. 自动档打分尚未纳入真实丢包率（`lossPct` 调用方还没提供，现在只用 jitter）。
+3. PC release exe 需重编后再打最终安装包（当前 Setup 里的 exe 是上一版构建；PC 侧本轮无逻辑改动）。
+4. Android APK 需按 recipe 重打（含新 telemetry 与 Oboe 日志）。
+5. 云真机/模拟器冒烟未做；1.2.0 未发版（等用户说"可以了"）。
+
+### 本轮验证记录
+
+- `cargo test -p gemacast-core --lib` → 481 passed
+- `cargo test -p gemacast-mobile --lib` → 94 passed
+- `bun test`（gemacast-mobile）→ 352 passed；`bun run typecheck` → 0 error
+- `cargo build -p gemacast-mobile --lib --release --target aarch64-linux-android` → EXIT=0
+
 ## 2026-12-18（第二轮）— 本地 Android 构建链路打通，APK 已能出包
 
 分支 `release/1.2.0`，HEAD `b06a6d5`（远端已同步）。`main` 仍 v1.1.0。
