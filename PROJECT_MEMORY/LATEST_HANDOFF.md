@@ -15,6 +15,21 @@ HEAD `56e7ef0`（`release/1.2.0`）。
    日志 `_tools\pc-release.log`），并据此重打 NSIS：`AudioGo-Setup.exe` 5,331,384 B，
    `Total size 39.8%`，已复制到 `Downloads\AudioGo-1.2.0-Setup.exe` 与 `AudioGo-1.2.0-pc\`。
 4. CHANGELOG 的延迟/自动档/可观测性三节按实现改写（原来还写着"120 秒复测链路"）。
+5. **Android 唤醒链两个真缺陷修掉**（`2c2a689`）
+   - `targetSdk 36` 却从未声明/申请 `POST_NOTIFICATIONS`：13+ 上媒体通知被静默丢弃，
+     连带锁屏控件与眼镜双击一起消失。已声明 + 首启申请一次（API 33+，不阻塞）。
+     已用 `aapt2 dump permissions` 在成品 APK 上确认该权限真的在包里。
+   - 暂停态 30 分钟自动释放 `MediaSessionCompat` → 释放后无法恢复 = "双击突然失灵"。
+     改为不按时间释放（`IDLE_RETENTION_MS = -1`），只在主动断开 / PC 停止 / `onTaskRemoved` 释放。
+6. **产物全部按最新代码重出并实测**：PC release 13,224,960 B（1m07s）、
+   NSIS `AudioGo-Setup.exe` 5,330,932 B（`Total size 39.8%`）、
+   APK `AudioGo-1.2.0-android-arm64-test.apk` 22,366,844 B（内含 15,055,080 B 的 release `.so`）。
+   安装包静默安装到临时目录：exit 0、三个文件齐、卸载 exit 0 且目录清空。
+7. **重复的音频保活启动项已移除**：`%APPDATA%\...\Startup\AudioKeepAlive_v4.exe.lnk` 删除成功
+   （360 恢复放行后一次成功）。音频闪烁由 PC 端内置 `SessionKeepalive` 负责，不再跑第二个 exe。
+8. clippy（core+pc，all-targets）：仅剩 `gemacast-core` 两条 dead-code（`spawn_target_encoder`、
+   `CapturePool::subscribe/change_source/change_bitrate`，实际链路走 `*_floored` 变体），
+   已修掉 `gemacast-pc` 的 needless-borrow。
 
 ## 2026-12-19（第五轮）— 自动选档闭环、不连续计数可视化、NSIS 安装包实编通过
 
