@@ -1,5 +1,18 @@
 # Test and build evidence
 
+## Local checkpoint — `af88610` on `release/1.2.0` (2026-12-19, eighth round)
+
+- `cargo test -p gemacast-core --lib`: **485 passed, 0 failed, 2 ignored** (includes the two new
+  keepalive-dither tests; previously 483).
+- `cargo test -p gemacast-mobile --lib`: **94 passed, 0 failed** (required deleting the stale
+  `target\debug\build\tauri*` outputs that still embedded the pre-move repo path).
+- `cargo test -p gemacast-pc`: **82 passed, 0 failed**.
+- `cargo clippy -p gemacast-core --all-targets`: **0 warnings**.
+- `gemacast-mobile`: `bun run typecheck` 0 errors; `bun test` **356 pass / 0 fail** (was 353;
+  +3 auto→ultra gate tests).
+- Physical Windows/handset acceptance still **NOT TESTED**; real-device latency comparison against
+  the v1.1.0 build remains the deciding check before calling 1.2.0 ready.
+
 ## Current post-merge checkpoint — main 5814b66 (2026-12-10)
 
 - Main commit: `5814b66f307ec61728071ce0be42ed5ea2af42b4`; tree `efde3962bb57cff59a1919fa046cc1654bc4cac4`.

@@ -11,6 +11,15 @@ Main checkpoint: always resolve the live `main` SHA from GitHub; never rely on a
   - 安装包/APK：`...\豆包本地文件\AudioGo\AudioGo-1.2.0-Setup.exe`、`...\AudioGo-1.2.0-android-arm64-test.apk`
 - 旧的 `Downloads\audiogo-git`、`Downloads\_tools` 已不存在；各 bat/ps1 与 PROJECT_MEMORY 文档里的路径已批量替换。
 - 今后所有新生成文件一律写进 `豆包本地文件\<项目>\`，不要再写到 Downloads 根目录。
+## 延迟标杆（2026-12-19 用户澄清，别再用 audio-share 当尺子）
+- 用户明确：**audio-share 延迟并不低**；他体感最低的是本项目前身 Gemacast v1.0/v1.1 的那代，
+  对应档位是「低延迟」= **固定 10 ms**。
+- 1.2.0 早期（`9bea44a`）把最低档从 10 ms 改成 20 ms，净多 10 ms —— 这是"变差了"的唯一代码级原因
+  （采集/发送/pacer/码率默认值都与 v1.1.0 同构）。
+- 现在：`ultra` 10 ms（显式 opt-in）/ `wired` 20 ms / `fast` 20–40 / `balanced` 25–70 /
+  `stable` 40–120 / `resilient` 60–220；`auto` 在验证过的干净 5 GHz 链路上可降到 `ultra`。
+- 验收线：**不低于 v1.1.0 的 10 ms 体感**，且不吞字、不叠字、暂停后可被眼镜双击唤醒。
+
 ## Fast recovery
 1. Read `PROJECT_MEMORY/LATEST_HANDOFF.md` for live state and the next executable action.
 2. Read `PROJECT_MEMORY/WORKING_SET.md` for durable product constraints and the implemented capability map.

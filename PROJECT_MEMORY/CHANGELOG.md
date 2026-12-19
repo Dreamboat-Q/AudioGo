@@ -1,5 +1,20 @@
 # Project memory changelog
 
+## 2026-12-19（第八轮）— 延迟回归定案：恢复 10 ms 档 + 自动档可降到 10 ms + 保活改 dither
+
+- 根因：v1.1.0 的 `wired` 是固定 10 ms，1.2.0 在 `9bea44a` 改成固定 20 ms，净多 10 ms；
+  采集/发送/pacer/码率默认值均与 v1.1.0 同构，`auto` 在 v1.1.0 下限是 25 ms（更高）。
+- `8f579a8`：新增 `ultra`「极低延迟」= 固定 10 ms（`minDepth/cap/staticTarget 10`），排在
+  `wired` 之前；`session_keepalive.rs` 的 f32/i16 输出由纯数字零改为 ±1 LSB 伪随机 dither
+  （−144 dBFS / ±1 LSB），其余格式不变，新增 2 条测试。
+- `af88610`：`auto` 的候选链加 `ultra`，新增 `ultraEligible()`（5GHz + 实测抖动 1–2 ms +
+  丢包 <0.5%）与专属 60 s 冷却，需连续 3 次达标；任一次不达标立即回 `wired`，抖动回升立即升档。
+  前端 353 → 356 passed。
+- 迁移坑：路径搬迁后 `cargo test -p gemacast-mobile` 必失败（`target\debug\build\tauri*` 里
+  烧着旧 clone 绝对路径），删掉该目录与对应 `.fingerprint\tauri-*` 后恢复。
+- 基线：core 485（2 ignored）/ mobile 94 / pc 82 / 前端 356 / typecheck 0 / clippy 0 warning。
+- 未发布：等用户说"可以了"再打 1.2.0。
+
 ## 2026-12-18 — 1.2.0 工作分支（未发布）
 
 - 分支 `release/1.2.0`。本地 git 仓库 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`，提交序列：

@@ -1,5 +1,108 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-19（第八轮）— 延迟回归根因定案并修复，保活流改 dither，自动档可降到 10 ms
+
+HEAD `af88610`（`release/1.2.0`，已推）。工作树干净。本轮**没有打包、没有往对话里发任何文件**。
+
+### 1. 用户"gemacast 体感更低"的根因，代码级定案
+
+`git show v1.1.0:gemacast-mobile/src/core/presets.ts` 与当前逐档对比：
+
+| 档位 | v1.1.0 | 1.2.0（本轮之前） | 净差 |
+| --- | --- | --- | --- |
+| 低延迟 (`wired`) | 固定 10 ms（`minDepth 0`, `cap 10`, `staticTargetMs 10`） | 固定 20 ms（`9bea44a` 改的，理由"10 ms 只有 1 帧，任何迟到包就 PLC 吞字"） | **+10 ms** |
+| 快速 (`fast`) | 固定 30 ms | 自适应 20–40 ms | 略低 |
+| 均衡 (`balanced`) | 固定 60 ms | 自适应 25–70 ms | 略低 |
+| 自动 (`auto`) | 窗口 25–1000 自适应 | 窗口 25–1000 + 前端主动改写为目标档 | 基本一致 |
+
+也就是说 **1.2.0 唯一变慢的地方就是最低档从 1 帧变成 2 帧**；采集/发送/编码/pacer 与
+v1.1.0 同构（`git diff v1.1.0..HEAD` 在 `capture_instance.rs` / `wasapi_loopback.rs` 只有
+`floor_bps` 透传与"静音不联动"两处），`packet_pacer.rs` 在 v1.1.0 就存在且逻辑一致。
+`auto` 不是原因：v1.1.0 的 auto 下限 25 ms，比 1.2.0 的 auto（≥20 ms）还高。
+`bitratePreset` 两边默认都是 `'128'`（Opus 128k），也不是回归源。
+
+用户记忆里"体感最低"的那代，就是手动选了那一档 10 ms。
+
+**修复（`8f579a8`）**：新增 `ultra`「极低延迟」档 = 固定 10 ms（`minDepth 10`, `cap 10`,
+`staticTargetMs 10`），排在 `wired` 之前，描述直说"最贴近线路的延迟，网络稍差就会吞字"。
+`wired` 保持 20 ms 作为安全档。选择权交回用户，而不是替用户决定。
+
+### 2. 自动模式也能降到 10 ms（`af88610`）
+
+`AUTO_CANDIDATES` 增加 `ultra` 作为最低档，但加了硬门限 `ultraEligible()`：
+显式 `wifi5Ghz` + **实测**抖动 1–2 ms（0 表示"还没样本"，不算合格）+ 丢包 < 0.5%。
+需连续 3 次合格（约 45 s）并跨过 ultra 专属 60 s 冷却才降档；任一次不合格立即回 `wired`；
+抖动回升走既有升档路径**立即**升到对应档。`requiredDepthMs` 的 20 ms 地板没动，
+所以门限是纯附加条件——只会让 auto 更低，不会让任何其他档更高。
+新增 3 条测试（门限边界 / 需持续达标 / 一变脏立刻退出）。前端 353 → 356 passed。
+
+### 3. 音频保活：从"纯零"改成 ±1 LSB dither（`8f579a8`）
+
+内置 `adapters/output_volume/session_keepalive.rs` 原来写**纯数字零**，只能维持 Windows
+音量混合器里的 render session（让 AudioGo 出现在合成器里），**不等价**于用户那个
+`AudioKeepAlive_v4.exe` 的"防端点休眠/防第一声被吞"。现在：
+
+- `f32` 输出 ±1 LSB 伪随机（xorshift32 决定符号），幅度 2⁻²⁴ ≈ −144 dBFS；
+- `i16` 输出 ±1 LSB；
+- 其余格式（f64/i8/i24/i32/i64）仍写数字零，无符号格式仍写中点；
+- 新增 2 条测试锁死"永不为零、不超 1 LSB、正负都有"。
+
+**兼容性已验证**：采集侧 `SILENCE_RMS_THRESHOLD = 0.0001`（−80 dBFS），dither 的 RMS 是
+5.96e-8，仍被判为静音 → 照旧发 9 字节 `FORMAT_SILENCE` 标记。所以这个改动**不增加带宽、
+不破坏静音快进、不影响 SOURCE_IDLE 挂起链**，只把端点从静默低功耗态里拉出来。
+
+**位置结论：放 PC 端是对的**，因为要防的是 Windows 音频端点休眠 + WASAPI loopback 停出流；
+手机端没有对应问题（已有 PARTIAL_WAKE_LOCK + FULL_LOW_LATENCY Wi-Fi 锁）。
+老的 `AudioKeepAlive_v4.exe` 启动项已在第六轮删除，不需要再加回来。
+
+### 4. 全仓复核（本轮逐项读过，结论写在这里，避免下次重读）
+
+已核验**没有问题、不需要改**的：
+
+- **线程优先级**：`gemacast-pc/src/background.rs:49` 的 `on_thread_start` 已对每个 tokio worker
+  设 `ThreadPriority::Max`（Windows 上即 TIME_CRITICAL）。不需要再加 `SetPriorityClass`。
+- **Android 侧**：`GemaCastService.kt` 已持 `WIFI_MODE_FULL_LOW_LATENCY`（API≥34）、
+  `FULL_HIGH_PERF`（<34）、`PARTIAL_WAKE_LOCK`、`MulticastLock`；Manifest 有
+  `FOREGROUND_SERVICE_MEDIA_PLAYBACK` + `POST_NOTIFICATIONS` + `WAKE_LOCK`。
+  Wi-Fi 省电导致的周期性抖动已经被盖住了。
+- **采集**：WASAPI loopback `SHARED|LOOPBACK|EVENTCALLBACK` + 10 ms 请求缓冲；
+  原生采样率/声道不符才挂 resampler。
+- **发送**：`QOSAddSocketToFlow(QOSTrafficTypeVoice)` 打 DSCP EF；`PacketPacer` 有防追赶
+  （`deadline = (deadline+period).max(now+period/2)`），不会停机后一次性爆发。
+- **接收**：512 KB `SO_RCVBUF` + TOS `0xB8` + 100 ms 读超时；ring buffer 1024 帧（10.24 s）；
+  非阻塞循环、无额外 sleep。
+- **PCM 重组**：16 槽、100 ms 组装期限、按 generation 丢弃旧流、窗口外序号不驱逐新音频。
+- **码率自适应**：CPU EWMA+趋势预测，绿/黄/红三档，降档立即、升档需连续健康 3 s。
+- **断线重连**：`linkLost` → `startLinkRecovery`（后端留会话）→ 只接受新发现的地址重连，
+  绝不用缓存的旧 IP；未配对设备永不自动连。
+- **仓库卫生**：953 个跟踪文件，`size-pack 3.17 MiB`，最大文件 0.83 MB（演示 gif），无大二进制。
+- **发布权限**：token scopes = `repo, user, workflow`，`GET /releases` 200，可写 Release。
+- **构建脚本**：`_tools` 下 8 个 bat/ps1 的绝对路径已全部指到 `Downloads\豆包本地文件\AudioGo\`；
+  `build-android.bat` 用的 rustup toolchain `1.97.1` 存在且装了 `aarch64-linux-android`。
+
+### 5. 迁移遗留坑：tauri 构建缓存带旧绝对路径
+
+`cargo test -p gemacast-mobile` 在路径迁移后必然失败：
+`failed to read plugin permissions: ... 'C:\Users\Administrator\Downloads\audiogo-git\target\debug\build\tauri\<hash>\out\permissions\...'`
+——旧 clone 的绝对路径被烧进了 `target\debug\build\tauri*` 里。
+处理：`Remove-Item -Recurse` 删掉 `target\debug\build\tauri*` 与对应 `.fingerprint\tauri-*`，
+重编后恢复正常（94 passed）。**以后再挪仓库目录，这一步必须做。**
+
+### 6. 复核后仍未做 / 明确不做的
+
+- **PCM（未压缩）模式每帧 4 个 UDP 包，丢任意一个 = 整帧丢**：可用 XOR 冗余补，但默认是
+  Opus 128k，PCM 是"带宽换极限"的备选，不在主线，暂不做。
+- **`SOURCE_IDLE_SUSPEND_AFTER = 5 s`**：为解决 HyperOS "静音约 60 s 后静音 AudioTrack"而设。
+  偏激进（片子里 5 s 静音就会挂起一次），但改大是拿已经验证过的修复去赌，暂不动；
+  若真机出现"短静音后开头被吞"，第一个要调的就是这个值。
+- **发送端时间戳排程（RTP 式）/ RED 冗余 / NetEQ 级 jitter 统计**：仍是后续项，不是 1.2.0 的必需项。
+
+### 7. 基线
+
+core **485 passed**（2 ignored，+2 新增 dither 测试）/ mobile **94** / pc **82** /
+前端 **356 passed**（+3 新增 auto-ultra 测试）/ `bun run typecheck` 0 error /
+clippy core all-targets **0 warning**。
+
 ## 2026-12-19（第七轮）— 五分钟长跑仿真测试上线，clippy 全 target 归零
 
 HEAD `db4440b`（`release/1.2.0`）。本轮**没有打包、没有交付任何安装包**（用户明确：发版前不再往对话里发文件，最后只发 GitHub Release）。工作树干净。
