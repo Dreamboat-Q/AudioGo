@@ -1,5 +1,23 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-20（第十四轮）— v1.3.0 已发布（三资产上线 + PC 已装 1.3.0）
+
+**状态：1.3.0 已公开可下载。** 分支 `release/1.3.0`，发布提交/tag `v1.3.0` → `bf44688b47031be49ae07a3b3ee19b084fe8d9e9`（**不要再移动 tag**）。
+Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.3.0`，id `489247540`，draft=false，3 资产 uploaded（digest 与本地一致）：
+
+| 资产 | 大小 | SHA256 |
+| --- | --- | --- |
+| `AudioGo-1.3.0-Setup.exe` | 4,743,248 B | `A7F35327…B6E1603` |
+| `Audio-Go-1.3.0-portable.exe` | 11,727,872 B | `2C4F9146…C3074D` |
+| `AudioGo-1.3.0-android-arm64.apk` | 19,618,448 B | `51D0DB93…8BCFCFA` |
+
+- **版本号**：1.3.0（全仓 bump：Cargo workspace/lock、version.txt、release-please manifest、mobile package/tauri.conf、tauri.properties `1.3.0 / 1003000`、NSIS DisplayVersion）。APK `aapt2` 实测 versionName=1.3.0 versionCode=1003000。
+- **回归**：core 502 pass / 0 fail / 2 ignored；mobile host check exit 0；Android-target check exit 0；bun test 368 pass；tsc exit 0。
+- **本机**：PC 已 `/S` 覆盖安装，`C:\Program Files\Audio-Go\Audio-Go.exe` SHA256 `2C4F9146…C3074D` == portable；进程 pid 22812（00:29:33 起），日志 `%APPDATA%\gemacast\audiogo.log` 正常。**手机 ADB 未连接**（`adb devices` 空）→ APK 未自动推到手机，手机仍是 fix10；插上 ADB 后 `adb install -r 1.3.0\AudioGo-1.3.0-android-arm64.apk` 即可（同签名 CN=AudioGo）。
+- **归档**：`C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0\`；上传脚本 `_tools\release-1.3.0.ps1`；`_build` 已清。
+- **文档**：根 `CHANGELOG.md` 增 1.3.0 段；`PROJECT_MEMORY/RELEASE_NOTES_1.3.0.md`；`PLAN_1.3.md` 改名 `PLAN_1.4_5MS_FRAMES.md`（5 ms 帧方案顺延 1.4）。
+- **未验**：手机端 1.3.0 真机长跑（ADB 未连，等用户插线或自行安装）；其余改动（叠字 timeBeginPeriod、pacer expedite、自动补偿初值跳变）基于 fix10 真机样本，1.3.0 与 fix10 代码一致仅版本号/文档不同。
+
 ## 2026-12-19（第十三轮）— fix10：发包队列积压 / 自动补偿重写 / Under-delivery 误报 / exclusive 被拒定案 / 闪窗记录器
 
 **已装备（用户不用手动卸载重装）**：`1.2.0-fix10\`（APK 19,618,444 B SHA256 `5D79B421…F2A843BF`；Setup 4,743,796 B SHA256 `1C618C2A…26D3298`）。APK 已 `adb install -r` + `monkey` 启动，15:43:13 自动连上 192.168.0.29；PC Setup 23:47 重打并 `/S` 安装（installed exe SHA256 `77DDA318…59F539` == 构建产物），新进程已自动拉起。**23:47 之后手机被拔线（`adb devices` 为空），此后再无真机样本。**

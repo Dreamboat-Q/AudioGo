@@ -938,3 +938,8 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 完成：改名、安装包 UTF-8、1.2.0 版本号、删三开关（保留叠加调音量）、增益 -5..+24、Android/PC 去自动更新、档位自适应重做、自动档定时重测+首页显示、媒体会话常驻+后端兜底、QS 磁贴、PC 音量轮询 100 ms、托盘自解释、安装包改名 AudioGo-Setup.exe。
 - 验证：cargo check 通过；cargo test 479+78 全绿；前端 341 测试全绿 + tsc 无错。
 - 未完成：#9 吞字叠字根因、#6 音质/延迟双约束、Android 打包与真机、发布。
+
+## 2026-12-20 — v1.3.0 发布
+- 版本号定 1.3.0，发布提交 `bf44688`，tag `v1.3.0`（annotated），分支 `release/1.3.0` 已推。
+- GitHub Release id 489247540（Setup 4,743,248 B / portable 11,727,872 B / APK 19,618,448 B，均 uploaded 且 digest 匹配）。
+- PC 已静默覆盖安装 1.3.0 并拉起（pid 22812）；adb 无设备，APK 未推手机。

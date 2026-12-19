@@ -1,3 +1,17 @@
+## 2026-12-20（第十四轮）— v1.3.0 发布：版本号定 1.3.0，三资产上线 GitHub Release，PC 已覆盖安装
+
+- **版本号 1.2.0 → 1.3.0**：`Cargo.toml`（workspace）/ `Cargo.lock`、`version.txt`、`.release-please-manifest.json`、`gemacast-mobile/package.json`、`tauri.conf.json`、`tauri.properties`（`versionName=1.3.0`、`versionCode=1003000`）、`wix/nsis/AudioGo.nsi`（DisplayVersion 1.3.0）。APK `aapt2 dump badging` 实测 `versionCode=1003000 versionName=1.3.0`。
+- **文档**：根 `CHANGELOG.md` 新增 1.3.0 段（旧 1.2.0 草稿标题改为 `1.2.0 (2026-12-19)`）；新增 `PROJECT_MEMORY/RELEASE_NOTES_1.3.0.md`；`PLAN_1.3.md` 改名 `PLAN_1.4_5MS_FRAMES.md`（1.3.0 号被本轮占用，5 ms 帧方案顺延 1.4）。
+- **发布提交** `bf44688b47031be49ae07a3b3ee19b084fe8d9e9`（113 files；首次入库 `makeup_gain.rs`、mobile `logging.rs`、adaptive icon 资源、release keystore、`tray-128.rgba`、根 CHANGELOG/RELEASE_NOTES），分支 `release/1.3.0` 已推；annotated tag `v1.3.0` 已推（`release.yml` 的 `push.tags` 已在 388cbac 删除，不会触发 cargo-dist）。
+- **Release** `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.3.0`，id `489247540`，draft=false、3 资产 state=uploaded、GitHub digest 与本地 SHA256 一致：
+  - `AudioGo-1.3.0-Setup.exe` 4,743,248 B `A7F35327318D790BB4CA43429C90D738DE5F4DFB4D5BE5C16CC2F3085B6E1603`
+  - `Audio-Go-1.3.0-portable.exe` 11,727,872 B `2C4F9146A65EC8ACA945474FC6EF3D7754C832E964AB21363996CFC1B3C3074D`
+  - `AudioGo-1.3.0-android-arm64.apk` 19,618,448 B `51D0DB93DF162869C176D7CFF70596AA62652073355EB1A336238E8D88BCFCFA`（release 签名 CN=AudioGo；build-android.ps1 已验证 assets/index.html + hashed bundle + release .so 字节一致）
+- **回归（最终树）**：core `cargo test --lib` 502 pass / 0 fail / 2 ignored；mobile host check exit 0；Android-target check exit 0；`bun test` 368 pass / 0 fail；`tsc --noEmit` exit 0。
+- **本机装机**：PC `Setup /S` exit 0 → `C:\Program Files\Audio-Go\Audio-Go.exe` SHA256 = `2C4F9146…C3074D`（== portable），卸载注册表项 `AudioGo 1.3.0`，进程已拉起（pid 22812，00:29:33 起，`%APPDATA%\gemacast\audiogo.log` 已写入）。手机 ADB 未连接（`adb devices` 空），APK 未自动安装，手机上仍是 fix10（日志里可见手机仍向 PC `/probe`）。
+- **产物归档** `C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0\`；`_build` 已清；`_tools\release-1.3.0.ps1` 为本次 REST 上传脚本（token 走 Git Credential Manager，不落盘）。
+
+
 # Project memory changelog
 
 ## 2026-12-19（第十三轮）— 真机日志复查：发包队列积压 / 自动补偿震荡与启动慢 / Under-delivery 误报 / exclusive 被拒定案 / 闪窗监测

@@ -1,6 +1,6 @@
 # Audio-Go — Start Here
 
-Updated: 2026-12-19
+Updated: 2026-12-20
 Repository: `Dreamboat-Q/AudioGo`
 Main checkpoint: always resolve the live `main` SHA from GitHub; never rely on a stored SHA here.
 
@@ -8,7 +8,7 @@ Main checkpoint: always resolve the live `main` SHA from GitHub; never rely on a
 - 本机产物已从 Downloads 根目录迁到 `C:\Users\Administrator\Downloads\doubao\`：
   - 源码仓库：`C:\Users\Administrator\Downloads\doubao\AudioGo\audiogo-git`
   - 构建脚本与日志：`C:\Users\Administrator\Downloads\doubao\AudioGo\_tools`
-- **安装包与 APK 不再在本地长期保留**：v1.2.0 三个资产已在 GitHub Release（tag `v1.2.0`），
+- **安装包与 APK 不再在本地长期保留**：最新 v1.3.0 三个资产已在 GitHub Release（tag `v1.3.0`，id 489247540），
   需要时从 Release 下载；本地只留 `target\release\Audio-Go.exe` 用于开发调试。
 - 旧的 `Downloads\audiogo-git`、`Downloads\_tools` 已不存在；各 bat/ps1 与 PROJECT_MEMORY 文档里的路径已批量替换。
 - Android 只能在纯 ASCII 路径编译（NDK lld 不认中文路径），临时副本用完即删。

@@ -478,3 +478,11 @@ Artifact links:
 - `bun run typecheck`：无错误。
 - 日志：`C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\check-pc2.log`、`test-rust.log`。
 - NOT TESTED：Kotlin 编译、NSIS 构建、物理 Windows+Android 听感与延迟测量。
+
+## 2026-12-20 — v1.3.0 发布回归（`bf44688`，`release/1.3.0`）
+- `cargo test -p gemacast-core --lib`：**502 passed, 0 failed, 2 ignored**。
+- `cargo check -p gemacast-mobile --lib`：exit 0；`cargo check -p gemacast-core --lib --target aarch64-linux-android`：exit 0。
+- `bun test`（gemacast-mobile）：**368 pass / 0 fail**；`bun x tsc --noEmit`：exit 0。
+- 构建：PC release exe 11,727,872 B SHA256 `2C4F9146…C3074D`；NSIS Setup 4,743,248 B SHA256 `A7F35327…B6E1603`；APK 19,618,448 B SHA256 `51D0DB93…8BCFCFA`（aapt2: versionName 1.3.0 / versionCode 1003000；signer CN=AudioGo；build-android.ps1 校验 UI bundle + release .so 字节一致）。
+- GitHub Release id `489247540`：3 资产 uploaded，digest 与本地 SHA256 一致。
+- 物理真机验收本轮未重测（手机 ADB 未连接）；上一轮 fix10 真机数据见上。
