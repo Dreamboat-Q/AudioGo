@@ -54,6 +54,17 @@ export const AUTO_FRAMES_ULTRA = 1;
 /** Two frames: the floor for any link that has not passed the Ultra gate. */
 export const AUTO_FRAMES_SAFE = 2;
 
+/**
+ * A config change is not free: the Rust side treats one as a new config, turns
+ * pre-buffering back on and may flush the queue down to 1.5x the target
+ * (`JitterBufferManager` config poll). One frame of extra floor is therefore not
+ * worth an audible re-buffer — the adaptive controller above the floor owns that
+ * frame anyway. A gap this wide (or the streak below) is what justifies it.
+ */
+export const AUTO_UP_STEP_FRAMES = 2;
+/** Consecutive samples needed before honouring a one-frame increase. */
+export const AUTO_UP_STEP_CONFIRMATIONS = 2;
+
 export type LinkSample = {
   link: NetworkLink;
   /** EMA inter-arrival jitter reported by the jitter buffer, milliseconds. */
@@ -185,12 +196,14 @@ export class AutoPresetSelector {
   private currentFrames: number | null = null;
   private downgradeStreak = 0;
   private ultraStreak = 0;
+  private upStreak = 0;
   private lastChangeAt = 0;
 
   reset(): void {
     this.currentFrames = null;
     this.downgradeStreak = 0;
     this.ultraStreak = 0;
+    this.upStreak = 0;
     this.lastChangeAt = 0;
   }
 
@@ -225,26 +238,43 @@ export class AutoPresetSelector {
       this.currentFrames = target;
       this.lastChangeAt = now;
       this.downgradeStreak = 0;
+      this.upStreak = 0;
       return this.decisionFor(target, required, reason, true);
     }
 
     if (target === this.currentFrames) {
       this.downgradeStreak = 0;
+      this.upStreak = 0;
       return this.decisionFor(this.currentFrames, required, reason, false);
     }
 
     if (target > this.currentFrames) {
-      // A link that just got worse is handled at once: one frame too few costs
-      // a stutter, one frame too many costs a few ms of latency.
-      this.currentFrames = target;
+      // A bigger gap is adopted at once: too shallow a floor costs a stutter.
+      // A single frame is left to the adaptive controller, which already owns
+      // everything above the floor — paying a re-buffer for 10 ms would be a
+      // net loss. Persist for two samples and even that frame is taken.
       this.downgradeStreak = 0;
-      this.lastChangeAt = now;
-      return this.decisionFor(target, required, reason, true);
+      const gap = target - this.currentFrames;
+      if (gap >= AUTO_UP_STEP_FRAMES) {
+        this.upStreak = 0;
+        this.currentFrames = target;
+        this.lastChangeAt = now;
+        return this.decisionFor(target, required, reason, true);
+      }
+      this.upStreak += 1;
+      if (this.upStreak >= AUTO_UP_STEP_CONFIRMATIONS) {
+        this.upStreak = 0;
+        this.currentFrames = target;
+        this.lastChangeAt = now;
+        return this.decisionFor(target, required, reason, true);
+      }
+      return this.decisionFor(this.currentFrames, required, reason, false);
     }
 
     // Towards lower latency: require several clean samples *and* a cooldown.
     // The one-frame target carries its own, shorter cooldown because its gate
     // already demands a sustained clean streak.
+    this.upStreak = 0;
     this.downgradeStreak += 1;
     const toUltra = target <= AUTO_FRAMES_ULTRA;
     const cooldownMs = toUltra ? AUTO_ULTRA_COOLDOWN_MS : AUTO_COOLDOWN_MS;

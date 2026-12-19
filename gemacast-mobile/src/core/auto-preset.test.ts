@@ -111,6 +111,31 @@ describe('AutoPresetSelector', () => {
     expect(decision.targetFrames).toBeGreaterThan(2);
   });
 
+  it('leaves a one-frame increase to the adaptive controller, then takes it', () => {
+    const selector = new AutoPresetSelector();
+    // 3 ms of jitter → two frames.
+    expect(selector.decide(clean, 0).targetFrames).toBe(2);
+    // 10 ms of jitter needs 24 ms → three frames. A single frame is not worth a
+    // re-buffer on its own.
+    const oneFrame = { link: 'wifi5Ghz' as const, jitterMs: 10 };
+    const first = selector.decide(oneFrame, 15000);
+    expect(first.changed).toBe(false);
+    expect(first.targetFrames).toBe(2);
+    // Persisting for a second sample commits it.
+    const second = selector.decide(oneFrame, 30000);
+    expect(second.changed).toBe(true);
+    expect(second.targetFrames).toBe(3);
+  });
+
+  it('takes a two-frame jump immediately', () => {
+    const selector = new AutoPresetSelector();
+    selector.decide(clean, 0);
+    // 15 ms of jitter needs 34 ms → four frames, i.e. two more than the floor.
+    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 15 }, 15000);
+    expect(decision.changed).toBe(true);
+    expect(decision.targetFrames).toBe(4);
+  });
+
   it('needs several clean samples and a cooldown before dropping back', () => {
     const selector = new AutoPresetSelector();
     selector.decide(clean, 0);
