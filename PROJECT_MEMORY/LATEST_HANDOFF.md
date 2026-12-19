@@ -80,6 +80,26 @@ v1.1.0 同构（`git diff v1.1.0..HEAD` 在 `capture_instance.rs` / `wasapi_loop
 - **构建脚本**：`_tools` 下 8 个 bat/ps1 的绝对路径已全部指到 `Downloads\豆包本地文件\AudioGo\`；
   `build-android.bat` 用的 rustup toolchain `1.97.1` 存在且装了 `aarch64-linux-android`。
 
+**外部同类对照（本轮真读过源码/文档，不是凭印象）**
+
+- `mkckr0/audio-share`（`server-core/src/win32/audio_manager_impl.cpp`）：WASAPI loopback 用
+  1 秒 buffer 初始化，但按 `GetDevicePeriod` 的最小周期（约 10 ms）轮询 `GetBuffer`，拿到就
+  `broadcast_audio_data` 立即发，**不攒帧**；传裸 PCM；接收端**无 jitter buffer**，收到直接写
+  AudioTrack。它的"延迟低"来自"什么都不缓冲"，代价就是卡顿/吞字。用户也已明确它体感并不低。
+  可借鉴的只有一点：**静音抑制**（SilenceThreshold 静音时不发），我们的 9 字节 silence
+  marker 比它更省且能喂超时检测。
+- `duncanthrax/scream`：虚拟声卡 + 未压缩 PCM 单播/多播，默认 `SilenceThreshold` 10 000
+  静音停发。它的极致低延迟建立在"让用户把系统输出切到虚拟声卡"上，本地就听不到了；
+  我们是 loopback，不打断用户本地播放，这一点上方案更合适。
+- `sonosaurus/sonobus`：Opus（16–256 kbps）+ 全未压缩 PCM 可实时切换，接收端 jitter buffer
+  有 Auto / Initial Auto / Manual 三档；官方文档自己承认 **auto 有"棘轮效应"**——被临时
+  卡顿顶上去之后不容易回落，延迟会永久变高。这正是我们把"降档"设计成"连续 3 次达标 +
+  冷却"而不是"一好就降"的反面案例；方向一致，无需改。
+- `MengBad/lan-audio`：CPU EWMA + 三档压力降级已移植（`adaptive.rs`，MIT 署名在
+  `THIRD_PARTY_NOTICES.md`）。
+- 结论：**没有发现我们缺的、能在 1.2.0 里安全落地的新方案**。真正差的是"时间戳排程 + 冗余
+  包 + 更细的 NetEQ 级统计"，属于 1.3 的事，不是这一版。
+
 ### 5. 迁移遗留坑：tauri 构建缓存带旧绝对路径
 
 `cargo test -p gemacast-mobile` 在路径迁移后必然失败：
@@ -97,7 +117,25 @@ v1.1.0 同构（`git diff v1.1.0..HEAD` 在 `capture_instance.rs` / `wasapi_loop
   若真机出现"短静音后开头被吞"，第一个要调的就是这个值。
 - **发送端时间戳排程（RTP 式）/ RED 冗余 / NetEQ 级 jitter 统计**：仍是后续项，不是 1.2.0 的必需项。
 
-### 7. 基线
+### 7. 用户没提到、但可能会遇到的
+
+1. **独占模式播放器采不到声**：foobar2000 / JRiver 之类用 WASAPI 独占或 ASIO 输出时，声音绕过
+   系统混音器，**loopback 采集不到**——手机端会是无声或只有别的应用的声音。这不是 bug，是
+   loopback 的固有边界。绕过办法：用进程采集（`supportsProcessCapture`）指到那个播放器，
+   或把播放器切回共享输出。真机验收时要单独试一次。
+2. **DRM/受保护音频**：极少数带保护的流会输出静音，loopback 同样只拿到静音。
+3. **音量合成器里会多出 AudioGo 一项**：保活流让它在合成器里常驻，这是设计使然；
+   拉低它不会影响采集音量（采的是混音总线）。
+4. **HyperOS 后台策略仍可能压延迟**：Wi-Fi 锁 + PARTIAL_WAKE_LOCK 都拿了，但系统级省电
+   仍可能在极深后台时收紧调度；表现为偶发抖动上升而不是断流。
+5. **两台设备同时在收**：每台手机一个独立 encoder + 独立 socket 优先级，CPU 压力按台数线性增长；
+   压力档会把码率降到 96k/64k（可被"音质下限"挡住）。
+6. **电脑切换默认输出设备**：采集与保活都会跟随并重建（`default_output_device_changed`），
+   重建瞬间约几百毫秒静音属正常。
+7. **Wi-Fi 5 GHz 边缘覆盖**：-66 dBm 以下丢包会明显上升，Auto 会自动升到更深的档；
+   若手动锁在 ultra/wired，就会听到吞字——这是刻意的取舍。
+
+### 8. 基线
 
 core **485 passed**（2 ignored，+2 新增 dither 测试）/ mobile **94** / pc **82** /
 前端 **356 passed**（+3 新增 auto-ultra 测试）/ `bun run typecheck` 0 error /
