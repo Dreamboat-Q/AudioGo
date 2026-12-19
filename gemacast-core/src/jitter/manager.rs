@@ -1241,9 +1241,8 @@ impl JitterBufferManager {
         //    splice would click. Fade it in the same way.
         if self.flow.starvation_count > 0 || self.pending_gap_fadein {
             let fade_len = 96.min(self.decoder.decode_len);
-            for i in 0..fade_len {
-                let gain = i as f32 / fade_len as f32;
-                self.decoder.decode_buf[i] *= gain;
+            for (i, sample) in self.decoder.decode_buf[..fade_len].iter_mut().enumerate() {
+                *sample *= i as f32 / fade_len as f32;
             }
             // Same discontinuity, stated to the time-scaler: the remembered
             // frame is no longer adjacent to this one, and `expand` replays

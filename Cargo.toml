@@ -7,7 +7,6 @@ version = "1.2.0"
 edition = "2024"
 authors = ["Echa Apriliyanto <echa.apriliyanto.dev@gmail.com>"]
 license = "GPL-3.0-or-later"
-homepage = "https://github.com/Dreamboat-Q/AudioGo"
 description = "Low-latency PC-to-Android audio streaming over Wi-Fi/LAN. Windows and Android only."
 repository = "https://github.com/Dreamboat-Q/AudioGo"
 keywords = ["audio", "streaming"]

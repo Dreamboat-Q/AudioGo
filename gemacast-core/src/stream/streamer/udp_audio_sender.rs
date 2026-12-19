@@ -89,7 +89,7 @@ impl UdpAudioSender {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
         let generation = LAST_GENERATION
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
                 Some((previous + 1).max(epoch.as_micros() as u64))
             })
             .unwrap();
