@@ -1,5 +1,18 @@
 # Project memory changelog
 
+## 2026-12-19（第九轮）— 自动档改成算连续深度；查漏补缺；发 1.2.0
+
+- `ccb549f`：`auto` 不再"选档位"，改为按实测算连续 ms（`requiredDepthMs`），再换算成帧
+  （`framesForMs` = ceil/10）；界面显示真实生效值「20ms/2帧」，reason 写「需要 ≥16ms → 20ms（2 帧）」。
+  1 帧走 `staticTargetMs: 10`（`TargetController::reset_for_config` 的 `.max(2)` 让自适应路径坐不到 1 帧）。
+  2 帧以上保持自适应 sentinel（`peakDecayHalflifeMs: 0`、无 `staticTargetMs`），`comfortCap = max(400, ms*8)`。
+- `e1773bb`：一帧以内的加深不单独触发重配（每改一次 config 会 `is_prebuffering = true` 并可能冲刷到
+  1.5×target，换 10 ms 地板不划算）；≥2 帧立即加深，差 1 帧需连续 2 次（15 s 采样）。
+- 全仓复核补：`OPUS_FRAME_SIZE = 480`（10 ms）是深度量化粒度，13/17 ms 经 `ms_to_frames_ceil` 都会落到
+  2 帧；要让它们真实存在只能把帧长改 5 ms，方案写在 `PLAN_1.3.md`，不进 1.2.0。
+- 基线：core 485（2 ignored）/ mobile 94 / pc 82 / 前端 363 / typecheck 0 / clippy 0 warning（`--all-targets` 三 crate）。
+- 发布：`main` 快进到 `release/1.2.0`，tag `v1.2.0`，Release 上传 Setup / portable / apk 三个资产。
+
 ## 2026-12-19（第八轮）— 延迟回归定案：恢复 10 ms 档 + 自动档可降到 10 ms + 保活改 dither
 
 - 根因：v1.1.0 的 `wired` 是固定 10 ms，1.2.0 在 `9bea44a` 改成固定 20 ms，净多 10 ms；
