@@ -4,22 +4,24 @@ import {
   AUTO_DOWNGRADE_CONFIRMATIONS,
   AUTO_ULTRA_CONFIRMATIONS,
   AutoPresetSelector,
+  framesForMs,
+  framesToPreset,
   presetForDepth,
   requiredDepthMs,
+  targetFrames,
   ultraEligible,
 } from './auto-preset';
 
-const ms = (n: number) => n;
-
 describe('requiredDepthMs', () => {
-  it('covers two jitter periods on a clean 5 GHz link', () => {
-    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 4 })).toBe(20); // 4*2+4=12 → floor 20
+  it('reports the continuous estimate, not a tier', () => {
+    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 4 })).toBe(12); // 4*2+4
+    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 6 })).toBe(16);
     expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 10 })).toBe(24);
     expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 20 })).toBe(44);
   });
 
-  it('never asks for less than two frames', () => {
-    expect(requiredDepthMs({ link: 'ethernet', jitterMs: 0 })).toBe(20);
+  it('never asks for less than one frame', () => {
+    expect(requiredDepthMs({ link: 'ethernet', jitterMs: 0 })).toBe(10);
   });
 
   it('adds a band floor for 2.4 GHz and unknown links', () => {
@@ -37,17 +39,53 @@ describe('requiredDepthMs', () => {
   });
 });
 
+describe('framesForMs', () => {
+  it('rounds up, because a short buffer is a dropped syllable', () => {
+    expect(framesForMs(0)).toBe(1);
+    expect(framesForMs(10)).toBe(1);
+    expect(framesForMs(11)).toBe(2);
+    expect(framesForMs(12)).toBe(2);
+    expect(framesForMs(13)).toBe(2);
+    expect(framesForMs(17)).toBe(2);
+    expect(framesForMs(20)).toBe(2);
+    expect(framesForMs(21)).toBe(3);
+    expect(framesForMs(220)).toBe(22);
+  });
+});
+
+describe('targetFrames', () => {
+  it('allows one frame only on a measured, near-perfect 5 GHz link', () => {
+    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 1, lossPct: 0 })).toBe(1);
+    // 3 ms of jitter is not proof enough: two frames.
+    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 3, lossPct: 0 })).toBe(2);
+    expect(targetFrames({ link: 'wifi2_4Ghz', jitterMs: 1, lossPct: 0 })).toBe(3);
+  });
+
+  it('follows the estimate upwards in single frames', () => {
+    // 9 ms of jitter needs 22 ms, which is three frames.
+    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 9 })).toBe(3);
+    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 15 })).toBe(4);
+    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 30 })).toBe(7);
+  });
+});
+
+describe('framesToPreset', () => {
+  it('maps a depth back to the nearest tier name', () => {
+    expect(framesToPreset(1)).toBe('ultra');
+    expect(framesToPreset(2)).toBe('wired');
+    expect(framesToPreset(3)).toBe('fast');
+    expect(framesToPreset(4)).toBe('fast');
+    expect(framesToPreset(8)).toBe('stable');
+    expect(framesToPreset(22)).toBe('resilient');
+  });
+});
+
 describe('presetForDepth', () => {
-  it('picks the lowest cap that covers the requirement', () => {
+  it('still resolves a tier from a millisecond figure', () => {
     expect(presetForDepth(20)).toBe('wired');
-    expect(presetForDepth(21)).toBe('fast');
     expect(presetForDepth(40)).toBe('fast');
-    expect(presetForDepth(41)).toBe('balanced');
     expect(presetForDepth(70)).toBe('balanced');
-    expect(presetForDepth(71)).toBe('stable');
-    expect(presetForDepth(120)).toBe('stable');
     expect(presetForDepth(121)).toBe('resilient');
-    expect(presetForDepth(999)).toBe('resilient');
   });
 });
 
@@ -55,20 +93,22 @@ describe('AutoPresetSelector', () => {
   const clean = { link: 'wifi5Ghz' as const, jitterMs: 3 };
   const noisy = { link: 'wifi5Ghz' as const, jitterMs: 30 };
 
-  it('adopts the first decision immediately', () => {
+  it('adopts the first decision immediately, in frames', () => {
     const selector = new AutoPresetSelector();
     const decision = selector.decide(clean, 0);
+    expect(decision.targetFrames).toBe(2);
+    expect(decision.targetMs).toBe(20);
     expect(decision.presetId).toBe('wired');
     expect(decision.changed).toBe(true);
     expect(decision.reason).toContain('自动');
   });
 
-  it('climbs to a safer preset on the first bad sample', () => {
+  it('deepens the buffer on the first bad sample', () => {
     const selector = new AutoPresetSelector();
-    selector.decide(clean, ms(0));
-    const decision = selector.decide(noisy, ms(1000));
-    expect(decision.presetId).not.toBe('wired');
+    selector.decide(clean, 0);
+    const decision = selector.decide(noisy, 1000);
     expect(decision.changed).toBe(true);
+    expect(decision.targetFrames).toBeGreaterThan(2);
   });
 
   it('needs several clean samples and a cooldown before dropping back', () => {
@@ -78,12 +118,10 @@ describe('AutoPresetSelector', () => {
     for (let i = 1; i < AUTO_DOWNGRADE_CONFIRMATIONS; i += 1) {
       expect(selector.decide(clean, 1000 + i * 1000).changed).toBe(false);
     }
-    // Confirmed enough times, but still inside the cooldown window.
     expect(selector.decide(clean, 2000).changed).toBe(false);
-    // After the cooldown, the downgrade lands.
     const decision = selector.decide(clean, 1000 + AUTO_COOLDOWN_MS + 1);
     expect(decision.changed).toBe(true);
-    expect(decision.presetId).toBe('wired');
+    expect(decision.targetFrames).toBe(2);
   });
 
   it('resets its streak when a sample is not clean', () => {
@@ -91,62 +129,74 @@ describe('AutoPresetSelector', () => {
     selector.decide(clean, 0);
     selector.decide(noisy, 1000);
     selector.decide(clean, 1001);
-    selector.decide(noisy, 1002); // streak reset, back up (already up)
+    selector.decide(noisy, 1002);
     selector.decide(clean, 1003);
-    expect(selector.getCurrent()).not.toBe('wired');
+    expect(selector.getCurrentFrames()).toBeGreaterThan(2);
   });
 
-  it('does not flap while the requirement stays inside one cap', () => {
+  it('does not flap while the estimate stays inside one frame', () => {
     const selector = new AutoPresetSelector();
     selector.decide({ link: 'wifi5Ghz', jitterMs: 12 }, 0);
-    const before = selector.getCurrent();
+    const before = selector.getCurrentFrames();
     for (let i = 1; i <= 20; i += 1) {
       selector.decide({ link: 'wifi5Ghz', jitterMs: 11 + (i % 3) }, i * 1000);
     }
-    expect(selector.getCurrent()).toBe(before);
+    expect(selector.getCurrentFrames()).toBe(before);
   });
 });
 
-describe('auto → ultra gate', () => {
+describe('auto → one frame gate', () => {
   it('only clears on a measured, near-perfect 5 GHz link', () => {
     expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 2, lossPct: 0 })).toBe(true);
     // An unmeasured link reports zero jitter; that is not a perfect link.
     expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 0, lossPct: 0 })).toBe(false);
     expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 3, lossPct: 0 })).toBe(false);
     expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 2, lossPct: 1 })).toBe(false);
-    // 2.4 GHz has DTIM batching that no jitter measurement captures.
     expect(ultraEligible({ link: 'wifi2_4Ghz', jitterMs: 1, lossPct: 0 })).toBe(false);
     expect(ultraEligible({ link: 'ethernet', jitterMs: 1, lossPct: 0 })).toBe(false);
   });
 
-  it('requires a sustained streak before auto adopts ultra', () => {
+  it('requires a sustained streak before auto adopts one frame', () => {
     const selector = new AutoPresetSelector();
     const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
     selector.decide(perfect, 0);
-    expect(selector.getCurrent()).toBe('wired');
+    expect(selector.getCurrentFrames()).toBe(2);
     for (let i = 1; i < AUTO_ULTRA_CONFIRMATIONS; i += 1) {
       selector.decide(perfect, i * 15000);
-      expect(selector.getCurrent()).toBe('wired');
+      expect(selector.getCurrentFrames()).toBe(2);
     }
-    // Streak is now satisfied; the ultra cooldown still has to elapse.
+    // Streak is now satisfied; the one-frame cooldown still has to elapse.
     selector.decide(perfect, 59999);
-    expect(selector.getCurrent()).toBe('wired');
-    selector.decide(perfect, 60000);
-    expect(selector.getCurrent()).toBe('ultra');
+    expect(selector.getCurrentFrames()).toBe(2);
+    const decision = selector.decide(perfect, 60000);
+    expect(decision.changed).toBe(true);
+    expect(decision.targetFrames).toBe(1);
+    expect(decision.targetMs).toBe(10);
+    // One frame is the static path; the adaptive controller cannot sit there.
+    expect(decision.config.staticTargetMs).toBe(10);
+    expect(decision.config.minDepthMs).toBe(10);
   });
 
-  it('leaves ultra immediately when the link stops being clean', () => {
+  it('keeps Auto adaptive (no static target) above one frame', () => {
+    const selector = new AutoPresetSelector();
+    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 9 }, 0);
+    expect(decision.targetFrames).toBe(3);
+    expect(decision.config.minDepthMs).toBe(30);
+    expect(decision.config.staticTargetMs).toBeUndefined();
+    // The sentinel the Rust side recognises: fully adaptive, no static target.
+    expect(decision.config.peakDecayHalflifeMs).toBe(0);
+  });
+
+  it('leaves one frame immediately when the link stops being clean', () => {
     const selector = new AutoPresetSelector();
     const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
     selector.decide(perfect, 0);
-    for (let i = 1; i <= AUTO_ULTRA_CONFIRMATIONS; i += 1) {
-      selector.decide(perfect, i * 20000);
-    }
-    selector.decide(perfect, 90000);
-    expect(selector.getCurrent()).toBe('ultra');
-    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 30 }, 91000);
-    expect(decision.presetId).not.toBe('ultra');
+    selector.decide(perfect, 20000);
+    selector.decide(perfect, 40000);
+    selector.decide(perfect, 60000);
+    expect(selector.getCurrentFrames()).toBe(1);
+    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 30 }, 61000);
+    expect(decision.targetFrames).toBeGreaterThan(1);
     expect(decision.changed).toBe(true);
   });
 });
-

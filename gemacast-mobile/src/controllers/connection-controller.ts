@@ -1,7 +1,7 @@
 import { useAppStore } from '../stores/app-store';
 import { tauriBridge, resolveBitrate } from '../core/tauri-bridge';
 import { GemaCastError } from '../core/error';
-import { getPresetConfig, JITTER_PRESETS } from '../core/presets';
+import { getPresetConfig } from '../core/presets';
 import { AutoPresetSelector } from '../core/auto-preset';
 import { loadLastStreamer, rememberPcName, saveLastStreamer } from '../core/persistence';
 import { Status } from '../core/types';
@@ -144,12 +144,13 @@ export class ConnectionController {
       { link: pair.effective, jitterMs, lossPct },
       Date.now(),
     );
-    const presetLabel =
-      JITTER_PRESETS.find((preset) => preset.id === decision.presetId)?.name ?? decision.presetId;
+    // Show the depth the pipeline actually holds, not a tier name: Auto computes
+    // a continuous estimate and the buffer is counted in whole 10 ms frames, so
+    // "13 ms needed → 20 ms / 2 frames" is the honest reading.
     store.getState().patch({
       autoResolution: {
         presetId: decision.presetId,
-        presetLabel,
+        presetLabel: `${decision.targetMs}ms/${decision.targetFrames}帧`,
         reason: decision.reason,
       },
     });
@@ -157,7 +158,12 @@ export class ConnectionController {
     if (!decision.changed) return;
     try {
       await tauriBridge.updateJitterConfig({ jitterConfig: decision.config });
-      console.info('[Auto] preset →', decision.presetId, decision.reason);
+      console.info(
+        '[Auto] depth →',
+        `${decision.targetMs}ms`,
+        `(${decision.targetFrames} frames, needed ${decision.requiredMs}ms)`,
+        decision.reason,
+      );
     } catch (error) {
       console.warn('Failed to apply auto preset', error);
     }

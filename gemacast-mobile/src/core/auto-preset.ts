@@ -10,11 +10,14 @@ import type { JitterConfig } from './types';
  * preset, stutter, climb one step, stutter again". It therefore
  *
  *  1. estimates the buffer depth the current link actually needs
- *     (`requiredDepthMs`), from measured jitter and loss,
- *  2. picks the *lowest-latency preset whose comfort cap can cover that depth*,
- *  3. and moves with hysteresis: climbing to a higher (safer) preset is
- *     immediate, dropping back to a lower one needs several consecutive clean
- *     samples plus a cooldown, so a single quiet second cannot yo-yo the buffer.
+ *     (`requiredDepthMs`), from measured jitter and loss — a continuous number
+ *     in milliseconds, never a tier,
+ *  2. converts that number to the *frames* the pipeline can actually represent
+ *     (see {@link framesForMs}: the buffer is counted in 10 ms frames, so 13 ms
+ *     and 17 ms both land on two frames — the rounding is reported, not hidden),
+ *  3. and moves with hysteresis: one more frame of safety is adopted at once,
+ *     dropping back needs several consecutive clean samples plus a cooldown, so
+ *     a single quiet second cannot yo-yo the buffer.
  */
 
 /** Latency tiers in ascending comfort cap, i.e. ascending latency. */
@@ -27,21 +30,29 @@ export const AUTO_CANDIDATES: PresetId[] = [
   'resilient',
 ];
 
-export const AUTO_MIN_REQUIRED_MS = 20;
+/** One Opus frame: the unit the jitter buffer is actually counted in. */
+export const MILLIS_PER_FRAME = 10;
+
+/** Hard floor of the estimate itself (a link cannot need less than one frame). */
+export const AUTO_MIN_REQUIRED_MS = 10;
 export const AUTO_MAX_REQUIRED_MS = 220;
-/** Climb (safer preset) needs no confirmation; dropping needs this many. */
+/** Climb (deeper buffer) needs no confirmation; dropping needs this many. */
 export const AUTO_DOWNGRADE_CONFIRMATIONS = 3;
 /** Minimum time between two "towards lower latency" switches. */
 export const AUTO_COOLDOWN_MS = 5 * 60 * 1000;
 /**
- * Ultra is one 10 ms frame of headroom: a single late packet is an audible PLC
- * drop. Auto therefore only adopts it after the link has proved over several
- * samples that nothing is late, and only on an explicit 5 GHz association.
+ * A single frame of headroom means one late packet is an audible PLC drop. Auto
+ * therefore only adopts it after the link has proved over several samples that
+ * nothing is late, and only on an explicit 5 GHz association.
  */
 export const AUTO_ULTRA_CONFIRMATIONS = 3;
 /** Ultra's own cooldown: shorter than the generic one, because the gate above
  * already requires a *sustained* clean link rather than one quiet second. */
 export const AUTO_ULTRA_COOLDOWN_MS = 60 * 1000;
+/** One frame: only reachable through the Ultra gate. */
+export const AUTO_FRAMES_ULTRA = 1;
+/** Two frames: the floor for any link that has not passed the Ultra gate. */
+export const AUTO_FRAMES_SAFE = 2;
 
 export type LinkSample = {
   link: NetworkLink;
@@ -52,14 +63,34 @@ export type LinkSample = {
 };
 
 export type AutoDecision = {
+  /** Nearest named tier, kept for the badge and for older call sites. */
   presetId: PresetId;
+  /** Buffer depth the pipeline will actually run at, in frames. */
+  targetFrames: number;
+  /** Same depth in milliseconds — always a whole number of frames. */
+  targetMs: number;
+  /** The continuous estimate this frame count came from, in ms. */
+  requiredMs: number;
   config: JitterConfig;
   /** Human-readable justification for the home screen. */
   reason: string;
   changed: boolean;
 };
 
-/** Depth the link needs, in ms, before the time-scaler has to fight. */
+/** Frames needed to hold `ms` of audio. Rounding up is the safe direction. */
+export function framesForMs(ms: number): number {
+  const frames = Math.ceil(Math.max(0, ms) / MILLIS_PER_FRAME);
+  return frames < AUTO_FRAMES_ULTRA ? AUTO_FRAMES_ULTRA : frames;
+}
+
+/**
+ * Depth the link needs, in ms, before the time-scaler has to fight.
+ *
+ * Continuous on purpose: the number is the estimate, and the frame conversion
+ * happens once, in {@link framesForMs}. Reporting the estimate lets the UI say
+ * "needs 13 ms, running at 20 ms (2 frames)" instead of pretending 13 ms was
+ * achievable.
+ */
 export function requiredDepthMs(sample: LinkSample): number {
   const jitter = Number.isFinite(sample.jitterMs) ? Math.max(0, sample.jitterMs) : 0;
   // Two jitter periods cover a late packet without stretching: one period of
@@ -89,8 +120,7 @@ function capOf(presetId: PresetId): number {
  * Deliberately strict: an explicit 5 GHz association (2.4 GHz has DTIM batching
  * that no jitter measurement captures), a *measured* jitter (zero means "no
  * samples yet", not "perfect link"), at most 2 ms of it, and essentially no
- * loss. `requiredDepthMs` keeps its own 20 ms floor, so this gate is additive —
- * it can only ever lower the auto target to Ultra, never raise any other tier.
+ * loss.
  */
 export function ultraEligible(sample: LinkSample): boolean {
   if (sample.link !== 'wifi5Ghz') return false;
@@ -107,101 +137,154 @@ export function presetForDepth(requiredDepth: number): PresetId {
   return AUTO_CANDIDATES[AUTO_CANDIDATES.length - 1];
 }
 
+/** Frame count the link needs, before hysteresis. */
+export function targetFrames(sample: LinkSample): number {
+  const required = requiredDepthMs(sample);
+  const floor = ultraEligible(sample) ? AUTO_FRAMES_ULTRA : AUTO_FRAMES_SAFE;
+  const wanted = framesForMs(required);
+  return wanted < floor ? floor : wanted;
+}
+
+/** Nearest named tier for a frame count, for the badge label. */
+export function framesToPreset(frames: number): PresetId {
+  const ms = frames * MILLIS_PER_FRAME;
+  for (const id of AUTO_CANDIDATES) {
+    if (capOf(id) >= ms) return id;
+  }
+  return AUTO_CANDIDATES[AUTO_CANDIDATES.length - 1];
+}
+
+function configForFrames(frames: number): JitterConfig {
+  if (frames <= AUTO_FRAMES_ULTRA) {
+    // One frame is only reachable through the static path: the adaptive
+    // controller pins its floor at `ceil(min_depth / 10).max(2)` frames
+    // (`TargetController::reset_for_config`), so a non-static config can never
+    // sit at one frame. This is exactly the Ultra preset's config, which is the
+    // only 10 ms the Rust side already holds in the field.
+    const ultra = getPresetConfig('ultra', JITTER_PRESETS[0].config!);
+    return { ...ultra };
+  }
+  const ms = frames * MILLIS_PER_FRAME;
+  const cap = Math.min(1000, Math.max(400, ms * 8));
+  return {
+    minDepthMs: ms,
+    comfortCapMs: cap,
+    peakDecayHalflifeMs: 0,
+    resumeThresholdPct: 0.25,
+  };
+}
+
 /**
- * Stateful hysteresis around {@link presetForDepth}.
+ * Stateful hysteresis around {@link targetFrames}.
  *
+ * State is kept in *frames*, which is the only thing the pipeline can express.
  * Pure w.r.t. the clock: callers pass `now`, so the behaviour is testable
  * without timers.
  */
 export class AutoPresetSelector {
-  private current: PresetId | null = null;
+  private currentFrames: number | null = null;
   private downgradeStreak = 0;
   private ultraStreak = 0;
   private lastChangeAt = 0;
 
   reset(): void {
-    this.current = null;
+    this.currentFrames = null;
     this.downgradeStreak = 0;
     this.ultraStreak = 0;
     this.lastChangeAt = 0;
   }
 
+  /** Current frame depth, or null before the first decision. */
+  getCurrentFrames(): number | null {
+    return this.currentFrames;
+  }
+
+  /** Current tier name, or null before the first decision. */
   getCurrent(): PresetId | null {
-    return this.current;
+    return this.currentFrames === null ? null : framesToPreset(this.currentFrames);
   }
 
   decide(sample: LinkSample, now: number): AutoDecision {
     const required = requiredDepthMs(sample);
-    // Count consecutive samples that clear the Ultra gate. Any sample that does
-    // not clear it resets the count, so a single late packet costs the whole
-    // streak rather than being averaged away.
-    this.ultraStreak = ultraEligible(sample) ? this.ultraStreak + 1 : 0;
+    // Count consecutive samples that clear the one-frame gate. Any sample that
+    // does not clear it resets the count, so a single late packet costs the
+    // whole streak rather than being averaged away.
+    const eligible = ultraEligible(sample);
+    this.ultraStreak = eligible ? this.ultraStreak + 1 : 0;
 
-    let target = presetForDepth(required);
-    if (target === 'wired' && this.ultraStreak >= AUTO_ULTRA_CONFIRMATIONS) {
-      target = 'ultra';
+    let target = targetFrames(sample);
+    // A one-frame target is only honoured once the streak proves it.
+    if (target <= AUTO_FRAMES_ULTRA && this.ultraStreak < AUTO_ULTRA_CONFIRMATIONS) {
+      target = AUTO_FRAMES_SAFE;
     }
+
     const reason = this.describe(sample, required, target);
 
-    if (this.current === null) {
+    if (this.currentFrames === null) {
       // The first decision is measured, never provisional: adopt it at once.
-      this.current = target;
+      this.currentFrames = target;
       this.lastChangeAt = now;
       this.downgradeStreak = 0;
-      return { presetId: target, config: getPresetConfig(target, JITTER_PRESETS[0].config!), reason, changed: true };
+      return this.decisionFor(target, required, reason, true);
     }
 
-    const targetIndex = AUTO_CANDIDATES.indexOf(target);
-    const currentIndex = AUTO_CANDIDATES.indexOf(this.current);
-
-    if (targetIndex === currentIndex) {
+    if (target === this.currentFrames) {
       this.downgradeStreak = 0;
-      return {
-        presetId: this.current,
-        config: getPresetConfig(this.current, JITTER_PRESETS[0].config!),
-        reason,
-        changed: false,
-      };
+      return this.decisionFor(this.currentFrames, required, reason, false);
     }
 
-    const climbing = targetIndex > currentIndex;
-    if (climbing) {
-      // A link that just got worse is handled at once: a late preset costs one
-      // stutter, a late climb costs a stream of them.
-      this.current = target;
+    if (target > this.currentFrames) {
+      // A link that just got worse is handled at once: one frame too few costs
+      // a stutter, one frame too many costs a few ms of latency.
+      this.currentFrames = target;
       this.downgradeStreak = 0;
       this.lastChangeAt = now;
-      return { presetId: target, config: getPresetConfig(target, JITTER_PRESETS[0].config!), reason, changed: true };
+      return this.decisionFor(target, required, reason, true);
     }
 
     // Towards lower latency: require several clean samples *and* a cooldown.
-    // Ultra carries its own, shorter cooldown because its gate already demands
-    // a sustained clean streak, and its confirmation count is that streak.
+    // The one-frame target carries its own, shorter cooldown because its gate
+    // already demands a sustained clean streak.
     this.downgradeStreak += 1;
-    const toUltra = target === 'ultra';
-    const coolDownMs = toUltra ? AUTO_ULTRA_COOLDOWN_MS : AUTO_COOLDOWN_MS;
-    const cooledDown = now - this.lastChangeAt >= coolDownMs;
+    const toUltra = target <= AUTO_FRAMES_ULTRA;
+    const cooldownMs = toUltra ? AUTO_ULTRA_COOLDOWN_MS : AUTO_COOLDOWN_MS;
+    const cooledDown = now - this.lastChangeAt >= cooldownMs;
     const confirmations = toUltra ? this.ultraStreak : this.downgradeStreak;
-    const neededConfirmations = toUltra ? AUTO_ULTRA_CONFIRMATIONS : AUTO_DOWNGRADE_CONFIRMATIONS;
-    if (confirmations >= neededConfirmations && cooledDown) {
-      this.current = target;
+    const needed = toUltra ? AUTO_ULTRA_CONFIRMATIONS : AUTO_DOWNGRADE_CONFIRMATIONS;
+    if (confirmations >= needed && cooledDown) {
+      this.currentFrames = target;
       this.downgradeStreak = 0;
       this.lastChangeAt = now;
-      return { presetId: target, config: getPresetConfig(target, JITTER_PRESETS[0].config!), reason, changed: true };
+      return this.decisionFor(target, required, reason, true);
     }
 
+    return this.decisionFor(this.currentFrames, required, reason, false);
+  }
+
+  private decisionFor(
+    frames: number,
+    requiredMs: number,
+    reason: string,
+    changed: boolean,
+  ): AutoDecision {
     return {
-      presetId: this.current,
-      config: getPresetConfig(this.current, JITTER_PRESETS[0].config!),
+      presetId: framesToPreset(frames),
+      targetFrames: frames,
+      targetMs: frames * MILLIS_PER_FRAME,
+      requiredMs,
+      config: configForFrames(frames),
       reason,
-      changed: false,
+      changed,
     };
   }
 
-  private describe(sample: LinkSample, required: number, target: PresetId): string {
-    const label = JITTER_PRESETS.find((preset) => preset.id === target)?.name ?? target;
+  private describe(sample: LinkSample, required: number, frames: number): string {
+    const ms = frames * MILLIS_PER_FRAME;
     const loss = sample.lossPct ?? 0;
     const lossPart = loss >= 0.5 ? `，丢包 ${loss.toFixed(1)}%` : '';
-    return `自动 → ${label}（抖动 ${sample.jitterMs.toFixed(0)}ms${lossPart}，需要 ≥${required}ms 缓冲）`;
+    // Show the continuous estimate next to what the pipeline can actually hold,
+    // so a rounded-up frame count never looks like a fixed set of tiers.
+    const rounding = ms > required ? ` → ${ms}ms（${frames} 帧）` : `，${frames} 帧`;
+    return `自动：需要 ≥${required}ms${rounding}；抖动 ${sample.jitterMs.toFixed(0)}ms${lossPart}`;
   }
 }
