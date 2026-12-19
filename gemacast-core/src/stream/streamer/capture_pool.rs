@@ -35,6 +35,11 @@ impl<F: CaptureFactory> CapturePool<F> {
         self.failure_rx.recv().await
     }
 
+    /// Unfloored variants are kept as the thin, obvious form of each operation:
+    /// production always calls the `*_floored` versions (the user's quality floor
+    /// has to travel with the request), and the unfloored ones exist so the tests
+    /// can express "no floor" without spelling out `None, None`.
+    #[allow(dead_code)]
     pub async fn subscribe(
         &mut self,
         source: AudioSource,
@@ -104,6 +109,8 @@ impl<F: CaptureFactory> CapturePool<F> {
         Ok(())
     }
 
+    /// See [`Self::subscribe`] for why the unfloored form is kept.
+    #[allow(dead_code)]
     pub async fn change_source(
         &mut self,
         old_source: &AudioSource,
@@ -137,6 +144,8 @@ impl<F: CaptureFactory> CapturePool<F> {
         self.unsubscribe(old_source, target).await
     }
 
+    /// See [`Self::subscribe`] for why the unfloored form is kept.
+    #[allow(dead_code)]
     pub async fn change_bitrate(
         &mut self,
         source: &AudioSource,

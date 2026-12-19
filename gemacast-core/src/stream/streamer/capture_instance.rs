@@ -79,6 +79,11 @@ impl AudioCaptureInstance {
 
     /// Spawns a per-target encoder task that subscribes to raw PCM frames,
     /// encodes at the given bitrate, and sends UDP packets to the target.
+    ///
+    /// Production goes through the floored form (the user's quality floor has to
+    /// reach the adaptive encoder); this unfloored wrapper stays as the plain
+    /// spelling for tests.
+    #[allow(dead_code)]
     pub(crate) async fn spawn_target_encoder(
         &mut self,
         target_addr: SocketAddr,
