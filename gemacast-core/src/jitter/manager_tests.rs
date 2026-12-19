@@ -5313,3 +5313,320 @@ mod floor_frames {
         );
     }
 }
+
+/// A five-minute session driven end to end on simulated Wi-Fi links.
+///
+/// Every other test here stages one mechanism and asserts its contract. This one
+/// asks the question a listener actually asks — *does the buffer still behave
+/// after five minutes?* — and can only be answered on the whole pipeline, with
+/// the wall clock advancing (via the injected test clock) on the same timeline
+/// the arrivals do.
+///
+/// Each run asserts the three properties that are the mechanical form of the
+/// complaints this project exists to answer:
+///
+/// * **no accumulating latency** — the depth late in the session is no deeper
+///   than in the middle, so nothing keeps falling behind the stream;
+/// * **no skipping ahead** — the playhead ends within one buffer's worth of the
+///   packets that actually arrived plus the slots it had to cross;
+/// * **no runaway concealment** — dropped and replayed frames stay of the same
+///   order as the loss injected, so the link's losses do not turn into a stream
+///   of repeated or swallowed syllables.
+///
+/// The arrival curve is a deterministic xorshift, so a failure reproduces
+/// exactly. Nothing here reads the process-wide [`crate::jitter::diagnostics`]
+/// totals: sibling tests reset them, and a test that shares global counters with
+/// the rest of the suite is a test that fails once a week.
+mod long_run_steady_state {
+    use super::*;
+
+    /// Simulated session length. Five minutes is where a per-window drift that
+    /// survives a few seconds of test stops being invisible.
+    const SECONDS: u32 = 300;
+    const TOTAL_TICKS: u64 = (SECONDS as u64 * 1000) / MILLIS_PER_FRAME as u64;
+
+    /// What one run measured, for the assertions and for the operator who has to
+    /// read a failure.
+    struct Session {
+        sent: u64,
+        lost: u64,
+        played: u64,
+        dropped: u64,
+        replayed: u64,
+        middle_depth: f32,
+        last_depth: f32,
+        end_depth: u32,
+        comfort_frames: u32,
+    }
+
+    /// Running totals of the per-window counters, sampled every callback.
+    ///
+    /// The tally is taken and cleared by the 1 Hz depth line, so a total has to
+    /// be accumulated as deltas — and a counter that went *backwards* means a
+    /// rotate happened between samples, in which case its current value is the
+    /// whole delta.
+    #[derive(Default)]
+    struct TallyAcc {
+        stale: u64,
+        skipped: u64,
+        flush: u64,
+        shed: u64,
+        inserted: f64,
+        prev_stale: u32,
+        prev_skipped: u32,
+        prev_flush: u32,
+        prev_shed: u32,
+        prev_inserted: f32,
+        primed: bool,
+    }
+
+    impl TallyAcc {
+        fn sample(&mut self, tally: &TimescaleTally) {
+            let cur = (
+                tally.stale_rejects,
+                tally.skipped_frames,
+                tally.flush_discards,
+                tally.shed,
+                tally.inserted_frames,
+            );
+            if !self.primed {
+                self.prev_stale = cur.0;
+                self.prev_skipped = cur.1;
+                self.prev_flush = cur.2;
+                self.prev_shed = cur.3;
+                self.prev_inserted = cur.4;
+                self.primed = true;
+                return;
+            }
+            fn delta(cur: u32, prev: u32) -> u64 {
+                if cur >= prev {
+                    u64::from(cur - prev)
+                } else {
+                    u64::from(cur)
+                }
+            }
+            self.stale += delta(cur.0, self.prev_stale);
+            self.skipped += delta(cur.1, self.prev_skipped);
+            self.flush += delta(cur.2, self.prev_flush);
+            self.shed += delta(cur.3, self.prev_shed);
+            self.inserted += if cur.4 >= self.prev_inserted {
+                f64::from(cur.4 - self.prev_inserted)
+            } else {
+                f64::from(cur.4)
+            };
+            self.prev_stale = cur.0;
+            self.prev_skipped = cur.1;
+            self.prev_flush = cur.2;
+            self.prev_shed = cur.3;
+            self.prev_inserted = cur.4;
+        }
+
+        /// Everything a listener hears as a hole, summed exactly as the depth
+        /// line folds it into `diagnostics::dropped_frames`.
+        fn dropped(&self) -> u64 {
+            self.stale + self.skipped + self.flush + self.shed
+        }
+    }
+
+    /// Drive one full session on `link`.
+    ///
+    /// `loss_one_in` is the packet loss denominator (100 = 1%), `max_jitter_ms`
+    /// the widest arrival deviation the link adds.
+    fn run_session(link: NetworkLink, loss_one_in: u32, max_jitter_ms: u64) -> Session {
+        let config = JitterConfig::for_link_pair(LinkPair { phone: link, pc: link });
+        let comfort_frames = config.comfort_cap_ms / MILLIS_PER_FRAME;
+        let (mut manager, mut encoder, mut prod, mut cons) = setup_env_with(config, link);
+
+        let base = Instant::now();
+        let mut output = vec![0.0f32; OPUS_FRAME_SAMPLES];
+
+        // One encoded frame, reused: the manager only ever reads its bytes, so
+        // 30k encodings would buy nothing but minutes of test time. The payload
+        // is a tone and not silence on purpose — silence is legitimately
+        // fast-forwarded by the silence path, which would mask the hole handling
+        // under test.
+        let tone: Vec<f32> = (0..OPUS_FRAME_SAMPLES)
+            .map(|i| {
+                let sample = (i / OPUS_CHANNELS as usize) as f32;
+                0.4 * (sample * 440.0 * std::f32::consts::TAU / 48_000.0).sin()
+            })
+            .collect();
+        let payload = encoder
+            .encode_vec_float(&tone, 1500)
+            .expect("a tone must encode");
+
+        // xorshift32: deterministic, identical on every run and platform.
+        let mut seed: u32 = 0x2545_F491;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+
+        // Packets the "network" is still holding: (arrival, seq).
+        let mut pending: VecDeque<(Instant, u64)> = VecDeque::new();
+        let mut last_arrival = base;
+        let mut seq = 0u64;
+        let mut lost = 0u64;
+        let mut tally = TallyAcc::default();
+        let mut depths = Vec::with_capacity(TOTAL_TICKS as usize);
+
+        for tick in 0..TOTAL_TICKS {
+            let now = base + Duration::from_millis(tick * MILLIS_PER_FRAME as u64);
+
+            // The streamer emits one packet per tick. A share of them never
+            // arrives; the rest pick up up to `max_jitter_ms` of jitter.
+            if rand() % loss_one_in == 0 {
+                lost += 1;
+                seq += 1;
+            } else {
+                let jitter = u64::from(rand() % (max_jitter_ms as u32 + 1));
+                // `JitterStats::observe` drops a packet whose arrival precedes
+                // the last accepted one, so the modelled link must not reorder.
+                let arrival = (now + Duration::from_millis(jitter)).max(last_arrival);
+                last_arrival = arrival;
+                pending.push_back((arrival, seq));
+                seq += 1;
+            }
+
+            // Deliver everything that has arrived by this callback.
+            while let Some(&(arrival, packet_seq)) = pending.front() {
+                if arrival > now {
+                    break;
+                }
+                pending.pop_front();
+                let mut packet = RawPacket::zeroed();
+                packet.seq_num = packet_seq;
+                packet.payload_data[..payload.len()].copy_from_slice(&payload);
+                packet.payload_len = payload.len();
+                packet.arrival_time = arrival;
+                assert!(
+                    prod.try_push(packet).is_ok(),
+                    "the ring holds 4000 packets; a backlog that deep is itself the \
+                     drift this test exists to catch",
+                );
+            }
+
+            manager.set_test_clock(now);
+            manager.ingest_packets(&mut cons);
+            manager.fill_output(&mut output, 1.0);
+            tally.sample(&manager.log_window.tally);
+            depths.push(manager.buffer.contiguous_depth());
+        }
+
+        // The first third is still settling — the target ramps up from
+        // `min_depth` — so drift is measured between the middle and the last.
+        let third = depths.len() / 3;
+        let mean = |slice: &[u32]| -> f32 {
+            slice.iter().map(|d| *d as f32).sum::<f32>() / slice.len() as f32
+        };
+
+        Session {
+            sent: seq - lost,
+            lost,
+            played: manager.buffer.next_play_seq(),
+            dropped: tally.dropped(),
+            replayed: tally.inserted.round() as u64,
+            middle_depth: mean(&depths[third..third * 2]),
+            last_depth: mean(&depths[third * 2..]),
+            end_depth: manager.buffer.contiguous_depth(),
+            comfort_frames,
+        }
+    }
+
+    fn assert_healthy(label: &str, s: &Session, dropped_per_loss: u64, replayed_per_loss: u64) {
+        println!(
+            "{label}: sent={} lost={} played={} dropped={} replayed={} middle={:.1} \
+             last={:.1} end_depth={}",
+            s.sent,
+            s.lost,
+            s.played,
+            s.dropped,
+            s.replayed,
+            s.middle_depth,
+            s.last_depth,
+            s.end_depth,
+        );
+
+        assert!(
+            s.last_depth <= s.middle_depth + 2.0,
+            "{label}: the buffer sat at {:.1} frames mid-session and ended at {:.1}; \
+             latency that grows with session length is the drift this test exists to \
+             catch",
+            s.middle_depth,
+            s.last_depth,
+        );
+
+        // A lost packet keeps its slot on the playhead's timeline and the manager
+        // advances across it — the skip a listener hears as a swallowed syllable.
+        // So the playhead is expected to end *ahead* of the arrivals by however
+        // many holes it has crossed, but never past everything the streamer made.
+        assert!(
+            s.played <= s.sent + s.lost,
+            "{label}: the playhead ({}) ran past every slot the streamer produced \
+             ({} arrived + {} lost)",
+            s.played,
+            s.sent,
+            s.lost,
+        );
+        assert!(
+            s.played + u64::from(s.comfort_frames) + 4 >= s.sent,
+            "{label}: the playhead ({}) fell {} frames behind the last arrival ({}), \
+             more than one {} frame buffer's worth",
+            s.played,
+            s.sent.saturating_sub(s.played),
+            s.sent,
+            s.comfort_frames,
+        );
+
+        // Bounds are per loss, plus a small allowance for the session's start and
+        // end. A mechanism running away blows straight through them; a link that
+        // costs a couple of frames per loss clears them.
+        let dropped_bound = s.lost * dropped_per_loss + 20;
+        assert!(
+            s.dropped <= dropped_bound,
+            "{label}: {} frames were dropped for {} lost packets ({} per loss, bound \
+             {}); the loss rate is being amplified into swallowed audio",
+            s.dropped,
+            s.lost,
+            s.dropped / s.lost.max(1),
+            dropped_bound,
+        );
+        let replayed_bound = s.lost * replayed_per_loss + 200;
+        assert!(
+            s.replayed <= replayed_bound,
+            "{label}: {} frames were replayed for {} lost packets (bound {}); the \
+             timescaler is padding holes far beyond what the link lost",
+            s.replayed,
+            s.lost,
+            replayed_bound,
+        );
+
+        assert!(
+            s.end_depth <= s.comfort_frames * 2,
+            "{label}: the session ended holding {} frames, beyond twice the {} frame \
+             comfort cap: audio is queuing faster than it plays",
+            s.end_depth,
+            s.comfort_frames,
+        );
+    }
+
+    /// The congested link, and the harder of the two profiles: 1% loss with up
+    /// to 12ms of arrival jitter for five minutes.
+    #[test]
+    fn a_five_minute_24ghz_link_must_not_drift_or_amplify_loss() {
+        let session = run_session(NetworkLink::Wifi2_4Ghz, 100, 12);
+        assert_healthy("2.4GHz 1%/12ms", &session, 3, 10);
+    }
+
+    /// The link the user actually streams over: a 5GHz panel AP, 0.1% loss and
+    /// up to 4ms of jitter. Loss here must cost about a frame per packet and the
+    /// buffer must stay within a frame or two of its mid-session depth.
+    #[test]
+    fn a_five_minute_5ghz_link_must_hold_its_depth_and_its_place() {
+        let session = run_session(NetworkLink::Wifi5Ghz, 1000, 4);
+        assert_healthy("5GHz 0.1%/4ms", &session, 2, 4);
+    }
+}
+
