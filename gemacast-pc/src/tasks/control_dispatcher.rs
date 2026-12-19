@@ -383,14 +383,20 @@ impl ControlDispatcher {
             ControlCommand::ChangeBitrate {
                 device_id,
                 bitrate,
+                min_bitrate,
                 response_tx,
             } => {
                 tracing::info!(
-                    "ControlCommand::ChangeBitrate for {:?} to {:?}",
+                    "ControlCommand::ChangeBitrate for {:?} to {:?} (floor {:?})",
                     device_id,
-                    bitrate
+                    bitrate,
+                    min_bitrate
                 );
-                let _ = response_tx.send(self.audio.change_bitrate(device_id, bitrate).await);
+                let _ = response_tx.send(
+                    self.audio
+                        .change_bitrate(device_id, bitrate, min_bitrate)
+                        .await,
+                );
             }
             ControlCommand::SessionHeartbeat {
                 device_id,

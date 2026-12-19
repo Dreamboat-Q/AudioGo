@@ -1,10 +1,12 @@
 package com.apir.gemacast
 
 import android.app.AlertDialog
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -299,7 +301,7 @@ class MainActivity : TauriActivity() {
                         val shortFingerprint = key.fingerprint.take(16).chunked(4).joinToString(" ")
                         val dialog =
                                 AlertDialog.Builder(this)
-                                        .setTitle("验证 Audio-Go 电脑")
+                                        .setTitle("验证 AudioGo 电脑")
                                         .setMessage(
                                                 "是否连接到 $pcName？\n\n" +
                                                         "配对码：${key.pairingCode}\n\n" +
@@ -553,6 +555,25 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    /**
+     * Android 13+ requires a runtime grant before the media notification exists.
+     *
+     * The notification is not cosmetic here: it carries the MediaSession panel, so
+     * without it the lock screen, the play controls and the glasses' double-tap
+     * wake all disappear. Asked once, on first launch, and never blocking — a
+     * denial is respected, and the app still runs as a foreground service.
+     */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        try {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED) return
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     private fun promptBatteryOptimization() {
         if (batteryOptimizationPrompted) return
         batteryOptimizationPrompted = true
@@ -571,7 +592,7 @@ class MainActivity : TauriActivity() {
             AlertDialog.Builder(this)
                     .setTitle("后台播放设置")
                     .setMessage(
-                            "Android 的电池管理可能限制应用在后台播放。你可以前往系统设置，将 Audio-Go 设为不受电池优化限制。选择“暂不设置”不会影响当前播放，也不会再次显示此提示。"
+                            "Android 的电池管理可能限制应用在后台播放。你可以前往系统设置，将 AudioGo 设为不受电池优化限制。选择“暂不设置”不会影响当前播放，也不会再次显示此提示。"
                     )
                     .setPositiveButton("打开设置") { _, _ ->
                         try {
@@ -598,6 +619,7 @@ class MainActivity : TauriActivity() {
         handleDebugPlaybackServiceIntent(intent)
         if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) {
             promptBatteryOptimization()
+            requestNotificationPermission()
         }
     }
 

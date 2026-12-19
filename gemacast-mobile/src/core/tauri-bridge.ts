@@ -103,8 +103,12 @@ export const tauriBridge = {
   updateJitterConfig: (args: { jitterConfig: JitterConfig }) =>
     invoke('update_jitter_config', args),
 
-  changeAudioBitrate: (args: { ip: string; deviceId: string; bitrate: number | null }) =>
-    invoke('change_audio_bitrate', args),
+  changeAudioBitrate: (args: {
+    ip: string;
+    deviceId: string;
+    bitrate: number | null;
+    minBitrate: number | null;
+  }) => invoke('change_audio_bitrate', args),
 
   probeStreamer: (args: { ip: string; deviceId: string }) =>
     invoke<{
@@ -134,6 +138,13 @@ export const tauriBridge = {
   restartSession: (args: { exclusiveMode: boolean }) => invoke('restart_session', args),
 
   getNetworkLinkPair: () => invoke<NetworkLinkPairInfo | null>('get_network_link_pair'),
+
+  /**
+   * Re-measures the phone link and, in Auto, re-derives the jitter window.
+   * Unlike `getNetworkLinkPair` this is not a cache read.
+   */
+  refreshNetworkLinkPair: () =>
+    invoke<NetworkLinkPairInfo | null>('refresh_network_link_pair'),
 
   checkExclusiveSupport: () => invoke<boolean>('check_exclusive_support'),
 };

@@ -2,20 +2,20 @@ Unicode true
 RequestExecutionLevel admin
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
-Name "Audio-Go"
-OutFile "Audio-Go-Setup.exe"
+Name "AudioGo"
+OutFile "AudioGo-Setup.exe"
 Icon "gemacast-mobile\src-tauri\icons\icon.ico"
 UninstallIcon "gemacast-mobile\src-tauri\icons\icon.ico"
 InstallDir "$PROGRAMFILES64\Audio-Go"
 InstallDirRegKey HKLM "Software\Audio-Go" "InstallDir"
 !define APP_EXE "Audio-Go.exe"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "欢迎安装 Audio-Go"
-!define MUI_WELCOMEPAGE_TEXT "Audio-Go 可通过 Wi-Fi / 局域网将 Windows 电脑音频低延迟传输到 Android 设备。$\r$\n$\r$\n安装程序将创建必要的局域网防火墙规则。"
-!define MUI_FINISHPAGE_TITLE "Audio-Go 安装完成"
-!define MUI_FINISHPAGE_TEXT "Audio-Go 已安装到电脑。"
+!define MUI_WELCOMEPAGE_TITLE "欢迎安装 AudioGo"
+!define MUI_WELCOMEPAGE_TEXT "AudioGo 可通过 Wi-Fi / 局域网将 Windows 电脑音频低延迟传输到 Android 设备。$\r$\n$\r$\n安装程序将创建必要的局域网防火墙规则。"
+!define MUI_FINISHPAGE_TITLE "AudioGo 安装完成"
+!define MUI_FINISHPAGE_TEXT "AudioGo 已安装到电脑。程序启动后会驻留在右下角托盘，右键托盘图标即可开始/停止传输、查看已连接设备。"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Audio-Go.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "立即启动 Audio-Go"
+!define MUI_FINISHPAGE_RUN_TEXT "立即启动 AudioGo"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -23,7 +23,7 @@ InstallDirRegKey HKLM "Software\Audio-Go" "InstallDir"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
-Section "Audio-Go" SEC_MAIN
+Section "AudioGo" SEC_MAIN
   SectionIn RO
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" w
   FileWrite $9 "NSIS started. WINDIR=$WINDIR SYSDIR=$SYSDIR INSTDIR=$INSTDIR$\r$\n"
@@ -42,7 +42,7 @@ Section "Audio-Go" SEC_MAIN
     Delete "$INSTDIR\Audio-Go.exe"
     RMDir "$INSTDIR"
     IfSilent firewall_setup_failed
-    MessageBox MB_ICONSTOP "无法配置 Audio-Go 局域网防火墙规则。安装已中止，请检查 Windows 防火墙服务或安全软件后重试。"
+    MessageBox MB_ICONSTOP "无法配置 AudioGo 局域网防火墙规则。安装已中止，请检查 Windows 防火墙服务或安全软件后重试。"
     firewall_setup_failed:
     Abort
   ${EndIf}
@@ -65,17 +65,22 @@ Section "Audio-Go" SEC_MAIN
   ${EndIf}
   Delete "$INSTDIR\remove-legacy-msi.ps1"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateDirectory "$SMPROGRAMS\Audio-Go"
-  CreateShortcut "$SMPROGRAMS\Audio-Go\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
-  CreateShortcut "$DESKTOP\Audio-Go.lnk" "$INSTDIR\Audio-Go.exe"
+  CreateDirectory "$SMPROGRAMS\AudioGo"
+  CreateShortcut "$SMPROGRAMS\AudioGo\AudioGo.lnk" "$INSTDIR\Audio-Go.exe"
+  CreateShortcut "$DESKTOP\AudioGo.lnk" "$INSTDIR\Audio-Go.exe"
+  ; Remove the pre-1.2 shortcut names so the old "Audio-Go" label does not linger.
+  Delete "$SMPROGRAMS\Audio-Go\Audio-Go.lnk"
+  RMDir "$SMPROGRAMS\Audio-Go"
+  Delete "$DESKTOP\Audio-Go.lnk"
   WriteRegStr HKLM "Software\Audio-Go" "InstallDir" "$INSTDIR"
   ${If} $2 != ""
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Audio-Go" '"$INSTDIR\Audio-Go.exe"'
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
   ${EndIf}
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayName" "Audio-Go"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.1.0"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "Publisher" "Audio-Go Project"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayName" "AudioGo"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.2.0"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "Publisher" "AudioGo Project"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayIcon" "$INSTDIR\Audio-Go.exe"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "NoRepair" 1
@@ -96,13 +101,16 @@ Section "Uninstall"
   FileClose $9
   ${If} $0 != 0
     IfSilent firewall_remove_failed
-    MessageBox MB_ICONSTOP "无法移除 Audio-Go 的局域网防火墙规则。卸载已中止，请检查 Windows 防火墙服务后重试。"
+    MessageBox MB_ICONSTOP "无法移除 AudioGo 的局域网防火墙规则。卸载已中止，请检查 Windows 防火墙服务后重试。"
     firewall_remove_failed:
     Abort
   ${EndIf}
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 delete excludedportrange protocol=tcp startport=23555 numberofports=5 store=persistent' $0
   ExecWait '"$WINDIR\Sysnative\netsh.exe" int ipv4 delete excludedportrange protocol=udp startport=23555 numberofports=5 store=persistent' $0
+  Delete "$DESKTOP\AudioGo.lnk"
   Delete "$DESKTOP\Audio-Go.lnk"
+  Delete "$SMPROGRAMS\AudioGo\AudioGo.lnk"
+  RMDir "$SMPROGRAMS\AudioGo"
   Delete "$SMPROGRAMS\Audio-Go\Audio-Go.lnk"
   RMDir "$SMPROGRAMS\Audio-Go"
   Delete "$INSTDIR\remove-legacy-msi.ps1"

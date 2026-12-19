@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 
 use gemacast_core::domain::error::{GemaCastError, NetworkError};
 use gemacast_core::domain::types::{JitterConfig, NetworkLink};
-use gemacast_core::stream::player::{AudioStreamPlayer, PlaybackControl};
+use gemacast_core::stream::player::{AudioStreamPlayer, PlaybackControl, PlaybackTelemetry};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -123,7 +123,7 @@ impl SessionPlayer {
 
 struct PlaybackEvents {
     streamer_ip: oneshot::Sender<String>,
-    telemetry: mpsc::Sender<(f32, f32, f32)>,
+    telemetry: mpsc::Sender<PlaybackTelemetry>,
     network_rtt: mpsc::Sender<f32>,
 }
 
@@ -145,10 +145,17 @@ impl PlaybackEvents {
             }
         });
 
-        let (telemetry, mut telemetry_rx) = mpsc::channel(10);
+        let (telemetry, mut telemetry_rx) = mpsc::channel::<PlaybackTelemetry>(10);
         tokio::spawn(async move {
-            while let Some((latency, rms, jitter)) = telemetry_rx.recv().await {
-                notifier.emit_audio_telemetry(latency, rms > 0.0001, jitter);
+            while let Some(sample) = telemetry_rx.recv().await {
+                notifier.emit_audio_telemetry(
+                    sample.buffer_delay_ms,
+                    sample.rms > 0.0001,
+                    sample.jitter_ms,
+                    sample.loss_pct,
+                    sample.dropped_frames,
+                    sample.replayed_frames,
+                );
             }
         });
 

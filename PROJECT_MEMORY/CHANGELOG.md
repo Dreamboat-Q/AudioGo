@@ -1,5 +1,80 @@
 # Project memory changelog
 
+## 2026-12-19（第十轮）— v1.2.0 真正发布：本地构建三资产 + REST 上传，tag 触发已隔离
+
+- **发布链路**（本地机器，非 CI）：
+  1. PC：`cargo build -p gemacast-pc --release`（`_tools\build-pc-release.bat` 用 cmd 跑会报
+     `'pc' is not recognized`，疑似 .bat 编码问题；改 PowerShell 设 PATH 直接跑 cargo）。
+  2. Android `.so`：必须在**纯 ASCII 路径**编译（NDK lld 不接受 `豆包本地文件` 的 GBK 字节，
+     8.3 短路径和 junction 都会被解析回中文真实路径）。做法是 `robocopy` 仓库到
+     `C:\Users\Administrator\Downloads\ag`（排除 target），在那边
+     `cargo build -p gemacast-mobile --lib --release --target aarch64-linux-android`。
+     还需要把 VS BuildTools 的 `CMake\bin` 与 `CMake\Ninja` 加进 PATH，否则 `audiopus_sys` 报
+     `is 'cmake' not installed?`。
+  3. 前端 bundle：`bun run build` → 四个文件拷进 `gen/android/app/src/main/assets/`。
+     **v1.2.0 早前的 APK 里根本没有前端**（`assets/` 为空，APK 只有 .so），根因就是这一步从没被脚本化。
+  4. APK：把 release `.so` 放进 `jniLibs\arm64-v8a\`，在 ASCII 副本里跑
+     `gradle assembleArm64Debug -x rustBuildArm64Debug --no-daemon`（跳过 rust 任务，避免它用 debug
+     profile 覆盖 release `.so`）。
+  5. NSIS：`makensis /NOCD /INPUTCHARSET UTF8 wix\nsis\AudioGo.nsi`，cwd 必须是仓库根。
+- **产物**：`AudioGo-1.2.0-Setup.exe` 5.08 MB / `Audio-Go-1.2.0-portable.exe` 12.61 MB /
+  `AudioGo-1.2.0-android-arm64.apk` 21.40 MB（versionName 1.2.0、versionCode 1002000、
+  label `AudioGo`、native-code arm64-v8a、含 assets 四个文件）。
+- **Release**：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.2.0`，id `488785538`，
+  三个资产 state=uploaded；GitHub 自己算的 `digest` 与本地 SHA256 一致（可作为下载完整性证据）。
+- **tag 触发的第二套发布已隔离**：push `v1.2.0` 同时唤醒了 cargo-dist `release.yml`，它看到 Release
+  还不存在（race）就另起一条流水线，`host` 阶段会把**已公开的 Release 翻回 Draft** 并重传不同资产。
+  本次手动 cancel（run `50445341559`），Release 未被改动（复查 draft=false、3 资产）。随后把
+  `release.yml` 的 `push.tags` 触发删除，只留 `workflow_dispatch`（`388cbac`）。
+- **`main` 没有快进**：分支保护要求 PR + 2 个必需检查，直推被拒（`Changes must be made through a
+  pull request`）。第九轮里"main 快进"的写法是错的，已改。`main` 仍停在 `1961c24`（v1.1.0）。
+
+## 2026-12-19（第九轮）— 自动档改成算连续深度；查漏补缺；发 1.2.0
+
+- `ccb549f`：`auto` 不再"选档位"，改为按实测算连续 ms（`requiredDepthMs`），再换算成帧
+  （`framesForMs` = ceil/10）；界面显示真实生效值「20ms/2帧」，reason 写「需要 ≥16ms → 20ms（2 帧）」。
+  1 帧走 `staticTargetMs: 10`（`TargetController::reset_for_config` 的 `.max(2)` 让自适应路径坐不到 1 帧）。
+  2 帧以上保持自适应 sentinel（`peakDecayHalflifeMs: 0`、无 `staticTargetMs`），`comfortCap = max(400, ms*8)`。
+- `e1773bb`：一帧以内的加深不单独触发重配（每改一次 config 会 `is_prebuffering = true` 并可能冲刷到
+  1.5×target，换 10 ms 地板不划算）；≥2 帧立即加深，差 1 帧需连续 2 次（15 s 采样）。
+- 全仓复核补：`OPUS_FRAME_SIZE = 480`（10 ms）是深度量化粒度，13/17 ms 经 `ms_to_frames_ceil` 都会落到
+  2 帧；要让它们真实存在只能把帧长改 5 ms，方案写在 `PLAN_1.3.md`，不进 1.2.0。
+- 基线：core 485（2 ignored）/ mobile 94 / pc 82 / 前端 363 / typecheck 0 / clippy 0 warning（`--all-targets` 三 crate）。
+- 发布：tag `v1.2.0`，Release 上传 Setup / portable / apk 三个资产（实际执行见第十轮；`main` 受分支
+  保护没有快进，停在 v1.1.0 的 `1961c24`）。
+
+## 2026-12-19（第八轮）— 延迟回归定案：恢复 10 ms 档 + 自动档可降到 10 ms + 保活改 dither
+
+- 根因：v1.1.0 的 `wired` 是固定 10 ms，1.2.0 在 `9bea44a` 改成固定 20 ms，净多 10 ms；
+  采集/发送/pacer/码率默认值均与 v1.1.0 同构，`auto` 在 v1.1.0 下限是 25 ms（更高）。
+- `8f579a8`：新增 `ultra`「极低延迟」= 固定 10 ms（`minDepth/cap/staticTarget 10`），排在
+  `wired` 之前；`session_keepalive.rs` 的 f32/i16 输出由纯数字零改为 ±1 LSB 伪随机 dither
+  （−144 dBFS / ±1 LSB），其余格式不变，新增 2 条测试。
+- `af88610`：`auto` 的候选链加 `ultra`，新增 `ultraEligible()`（5GHz + 实测抖动 1–2 ms +
+  丢包 <0.5%）与专属 60 s 冷却，需连续 3 次达标；任一次不达标立即回 `wired`，抖动回升立即升档。
+  前端 353 → 356 passed。
+- 迁移坑：路径搬迁后 `cargo test -p gemacast-mobile` 必失败（`target\debug\build\tauri*` 里
+  烧着旧 clone 绝对路径），删掉该目录与对应 `.fingerprint\tauri-*` 后恢复。
+- 基线：core 485（2 ignored）/ mobile 94 / pc 82 / 前端 356 / typecheck 0 / clippy 0 warning。
+- 未发布：等用户说"可以了"再打 1.2.0。
+
+## 2026-12-18 — 1.2.0 工作分支（未发布）
+
+- 分支 `release/1.2.0`。本地 git 仓库 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`，提交序列：
+  `34f15fd`(改名/NSIS UTF-8/1.2.0) → `e07505e`(去静音联动、保留叠加调音量) → `9e28969`(删三个开关) →
+  `bf3ecb7`(Android 去自动更新) → `4d33df9`(档位自适应重做) → `778ce0f`(增益 -5..+24) →
+  `1367e66`(增益测试) → `b0b87df`(自动档定时重测+首页显示) → `46c9a5c`(媒体会话常驻/磁贴/后端兜底/PC 音量轮询/PC 去更新/托盘) →
+  `e1cff20`(安装包改名 AudioGo-Setup.exe、清最后一批 Audio-Go 字符串)。
+- 2026-12-18 本地验证：`cargo check -p gemacast-pc --all-targets` 通过（唯一 warning 是 core 里 `fetch_update` deprecated）；
+  `cargo test -p gemacast-core -p gemacast-pc` = 479 passed / 78 passed / 0 failed；前端 `bun test` = 341 pass / 0 fail，`tsc --noEmit` 零错误。
+- 工具链自举：git 2.56.1、Rust 1.100.1 MSVC（MSI 安装版）、cargo（rsproxy 稀疏镜像）、VS BuildTools MSVC + 其自带 cmake 3.31.6、bun 1.4.5。
+  JDK / Android SDK / NDK 仍未安装，Kotlin 侧只做了静态审查。
+- 新增/改写源码：`core/auto-tier.ts`(+test)、`services/audio/service.rs::refresh_network_link_pair`、
+  `services/audio/commands.rs::refresh_network_link_pair`、`services/ipc/server.rs`（整文件重写，含 `CommandRoute` + 4 个路由测试）、
+  `AudioGoTileService.kt`、`GemaCastService.kt`（dormant 会话 / 30 分钟保活 / ongoing 通知）、
+  `tasks/volume_watcher.rs`（轮询 250ms→100ms）、`tasks/updater.rs`（只剩残留文件清理）、`tray.rs`（版本说明行 + 手机子菜单）。
+- 未做/待办：吞字叠字根因（#9）、音质/延迟双约束（#6）、Android 真机与打包验证、1.2.0 Release 发布（用户拍板后才发）。
+
 ## 2026-12-04 — Initial persistent project-memory system
 
 - Commit: `227d64e51f48b6f1ca7b8e5d3567bdf5b3c61114` on `work/audio-go-integration` (PR #2 head).

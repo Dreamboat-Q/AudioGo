@@ -29,6 +29,9 @@ pub mod mocks {
             latency: f32,
             is_active: bool,
             jitter_ms: f32,
+            loss_pct: f32,
+            dropped_frames: u32,
+            replayed_frames: u32,
         },
         OutputBufferMs(Option<f32>),
         PlaybackError(String),
@@ -105,7 +108,15 @@ pub mod mocks {
                 .push(FrontendEvent::StreamerConnected(ip));
         }
 
-        fn emit_audio_telemetry(&self, latency: f32, is_active: bool, jitter_ms: f32) {
+        fn emit_audio_telemetry(
+            &self,
+            latency: f32,
+            is_active: bool,
+            jitter_ms: f32,
+            loss_pct: f32,
+            dropped_frames: u32,
+            replayed_frames: u32,
+        ) {
             self.events
                 .lock()
                 .unwrap()
@@ -113,6 +124,9 @@ pub mod mocks {
                     latency,
                     is_active,
                     jitter_ms,
+                    loss_pct,
+                    dropped_frames,
+                    replayed_frames,
                 });
         }
 
@@ -485,7 +499,9 @@ pub mod mocks {
             &self,
             device_id: DeviceId,
             bitrate: Option<i32>,
+            min_bitrate: Option<i32>,
         ) -> Result<(), String> {
+            let _ = min_bitrate;
             self.calls
                 .lock()
                 .unwrap()

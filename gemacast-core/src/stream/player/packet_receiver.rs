@@ -3,6 +3,7 @@ use super::pcm_assembly::PcmAssembly;
 use super::playback_control::PlaybackControl;
 use super::receive_diagnostics::ReceiveDiagnostics;
 use super::source_idle::SourceIdleDetector;
+use super::telemetry::PlaybackTelemetry;
 use crate::audio::pcm_datagram::PcmDatagram;
 use crate::audio::{MAX_OPUS_PACKET_SIZE, SEQ_NUM_SIZE};
 use crate::jitter::RawPacket;
@@ -25,7 +26,7 @@ impl PacketReceiver {
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
         mut streamer_ip_tx: Option<oneshot::Sender<String>>,
-        latency_tx: Option<mpsc::Sender<(f32, f32, f32)>>,
+        latency_tx: Option<mpsc::Sender<PlaybackTelemetry>>,
         rtt_tx: Option<mpsc::Sender<f32>>,
         active: Arc<AtomicBool>,
         streamer_port: Arc<AtomicU16>,
@@ -197,7 +198,16 @@ impl PacketReceiver {
                 {
                     let buffer_delay_ms = latency_metric.load(Ordering::Relaxed) as f32;
                     let jitter_ms = jitter_metric.load(Ordering::Relaxed) as f32;
-                    let _ = tx.try_send((buffer_delay_ms, rms, jitter_ms));
+                    let _ = tx.try_send(PlaybackTelemetry {
+                        buffer_delay_ms,
+                        rms,
+                        jitter_ms,
+                        // Read on the same 100-packet cadence as everything else
+                        // here; a sequence-gap estimate does not need to be fresher.
+                        loss_pct: diagnostics.loss_percent(),
+                        dropped_frames: crate::jitter::diagnostics::dropped_frames(),
+                        replayed_frames: crate::jitter::diagnostics::replayed_frames(),
+                    });
                 }
             }
             tracing::info!(

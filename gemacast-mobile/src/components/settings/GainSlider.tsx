@@ -1,8 +1,9 @@
 import { useState, useRef } from 'react';
 import { useSettingsController } from '../../controllers';
+import { MAX_GAIN_DB, MIN_GAIN_DB } from '../../core/persistence';
 
-const MIN_DB = -24;
-const MAX_DB = 12;
+const MIN_DB = MIN_GAIN_DB;
+const MAX_DB = MAX_GAIN_DB;
 const STEP = 0.5;
 const DEBOUNCE_MS = 100;
 

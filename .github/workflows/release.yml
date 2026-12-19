@@ -20,9 +20,18 @@ permissions:
 # This task will run whenever you push a git tag that looks like a version
 # like "1.0.0", "v0.1.0-prerelease.1", "my-app/0.1.0", "releases/v1.0.0", etc.
 on:
-  push:
-    tags:
-      - '**[0-9]*.[0-9]*.[0-9]*'
+  # Tag pushes no longer auto-start this pipeline.
+  #
+  # v1.2.0 was built and published from the developer machine (NSIS + gradle +
+  # the GitHub REST API) because the local Android toolchain cannot live under a
+  # non-ASCII path. When the tag was pushed, this workflow also woke up, decided
+  # the (not-yet-created) Release was missing, and started a second, competing
+  # release: it would have flipped the already-public Release back to Draft and
+  # re-uploaded different assets. It had to be cancelled by hand.
+  #
+  # Publishing is therefore an explicit, single-owner action now: build locally,
+  # upload with the API, and run this workflow manually only if CI should own a
+  # future release end to end.
   workflow_dispatch:
     inputs:
       tag:
@@ -445,8 +454,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          gh release upload $env:TAG "Audio-Go-Setup.exe" --clobber
-          Write-Host "Uploaded Audio-Go-Setup.exe"
+          gh release upload $env:TAG "AudioGo-Setup.exe" --clobber
+          Write-Host "Uploaded AudioGo-Setup.exe"
   
   # ── Android APK ──────────────────────────────────────────────────────────
   build-android:
@@ -628,9 +637,9 @@ jobs:
       - name: Download Audio-Go EXE installer
         shell: pwsh
         run: |
-          gh release download $env:TAG -p "Audio-Go-Setup.exe" --dir installer_download
-          $installer = Get-ChildItem -Path installer_download -Filter "Audio-Go-Setup.exe" | Select-Object -First 1
-          if (-not $installer) { throw "Audio-Go-Setup.exe not found in release" }
+          gh release download $env:TAG -p "AudioGo-Setup.exe" --dir installer_download
+          $installer = Get-ChildItem -Path installer_download -Filter "AudioGo-Setup.exe" | Select-Object -First 1
+          if (-not $installer) { throw "AudioGo-Setup.exe not found in release" }
           "INSTALLER_PATH=$($installer.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Test EXE installer (install, verify, uninstall, verify cleanup)

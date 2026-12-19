@@ -35,11 +35,27 @@ impl<F: CaptureFactory> CapturePool<F> {
         self.failure_rx.recv().await
     }
 
+    /// Unfloored variants are kept as the thin, obvious form of each operation:
+    /// production always calls the `*_floored` versions (the user's quality floor
+    /// has to travel with the request), and the unfloored ones exist so the tests
+    /// can express "no floor" without spelling out `None, None`.
+    #[allow(dead_code)]
     pub async fn subscribe(
         &mut self,
         source: AudioSource,
         target: TargetId,
         bitrate: Option<i32>,
+    ) -> Result<(), GemaCastError> {
+        self.subscribe_floored(source, target, bitrate, None).await
+    }
+
+    /// Same as [`Self::subscribe`] but carries the user's quality floor.
+    pub async fn subscribe_floored(
+        &mut self,
+        source: AudioSource,
+        target: TargetId,
+        bitrate: Option<i32>,
+        floor_bps: Option<i32>,
     ) -> Result<(), GemaCastError> {
         if !self.instances.contains_key(&source) {
             if self.instances.len() >= self.max_instances {
@@ -70,7 +86,7 @@ impl<F: CaptureFactory> CapturePool<F> {
         self.instances
             .get_mut(&source)
             .unwrap()
-            .spawn_target_encoder(addr, bitrate)
+            .spawn_target_encoder_floored(addr, bitrate, floor_bps)
             .await
     }
 
@@ -93,6 +109,8 @@ impl<F: CaptureFactory> CapturePool<F> {
         Ok(())
     }
 
+    /// See [`Self::subscribe`] for why the unfloored form is kept.
+    #[allow(dead_code)]
     pub async fn change_source(
         &mut self,
         old_source: &AudioSource,
@@ -107,15 +125,50 @@ impl<F: CaptureFactory> CapturePool<F> {
         self.unsubscribe(old_source, target).await
     }
 
+    /// Same as [`Self::change_source`] but carries the user's quality floor.
+    pub async fn change_source_floored(
+        &mut self,
+        old_source: &AudioSource,
+        new_source: AudioSource,
+        target: TargetId,
+        bitrate: Option<i32>,
+        floor_bps: Option<i32>,
+    ) -> Result<(), GemaCastError> {
+        if old_source == &new_source {
+            return self
+                .subscribe_floored(new_source, target, bitrate, floor_bps)
+                .await;
+        }
+        self.subscribe_floored(new_source, target.clone(), bitrate, floor_bps)
+            .await?;
+        self.unsubscribe(old_source, target).await
+    }
+
+    /// See [`Self::subscribe`] for why the unfloored form is kept.
+    #[allow(dead_code)]
     pub async fn change_bitrate(
         &mut self,
         source: &AudioSource,
         target: TargetId,
         bitrate: Option<i32>,
     ) -> Result<(), GemaCastError> {
+        self.change_bitrate_floored(source, target, bitrate, None)
+            .await
+    }
+
+    /// Same as [`Self::change_bitrate`] but carries the user's quality floor.
+    pub async fn change_bitrate_floored(
+        &mut self,
+        source: &AudioSource,
+        target: TargetId,
+        bitrate: Option<i32>,
+        floor_bps: Option<i32>,
+    ) -> Result<(), GemaCastError> {
         if let Some(instance) = self.instances.get_mut(source) {
             let TargetId::Udp(addr) = target;
-            instance.spawn_target_encoder(addr, bitrate).await
+            instance
+                .spawn_target_encoder_floored(addr, bitrate, floor_bps)
+                .await
         } else {
             Err(AudioError::SourceNotSubscribed.into())
         }

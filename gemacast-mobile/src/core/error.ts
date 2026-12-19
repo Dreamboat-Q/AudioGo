@@ -38,7 +38,7 @@ function localizeErrorMessage(message: string, fallbackCode: ErrorCode): string 
     return '连接超时，请检查网络后重试。';
   }
   if (normalized.includes('connection refused')) {
-    return '无法连接到电脑端，请确认电脑端 Audio-Go 已启动。';
+    return '无法连接到电脑端，请确认电脑端 AudioGo 已启动。';
   }
   if (normalized.includes('network is unreachable') || normalized.includes('no route to host')) {
     return '网络不可达，请确认手机和电脑连接到同一局域网。';

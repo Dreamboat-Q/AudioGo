@@ -58,6 +58,12 @@ export type Metrics = {
   networkRttMs: number | null;
   jitterMs: number | null;
   outputBufferMs: number | null;
+  /** Session-cumulative packet loss from sequence gaps, percent. */
+  lossPct: number | null;
+  /** Frames (10ms each) of audio dropped instead of played this session. */
+  droppedFrames: number;
+  /** Frames (10ms each) of audio played twice to refill this session. */
+  replayedFrames: number;
 };
 
 export type JitterConfig = {
@@ -77,13 +83,31 @@ export type NetworkLinkPairInfo = {
   effectiveLabel: string;
 };
 
+/**
+ * What Auto resolved to, and why. Rendered on the home screen so the user can
+ * see the decision instead of guessing at it.
+ */
+export type AutoResolution = {
+  presetId: string;
+  presetLabel: string;
+  reason: string;
+};
+
 export type SavedPreset = {
   name: string;
   config: JitterConfig;
 };
 
 export type PresetId =
-  'nobuffer' | 'auto' | 'wired' | 'fast' | 'balanced' | 'stable' | 'resilient' | 'custom';
+  | 'nobuffer'
+  | 'ultra'
+  | 'auto'
+  | 'wired'
+  | 'fast'
+  | 'balanced'
+  | 'stable'
+  | 'resilient'
+  | 'custom';
 
 export type BitratePreset =
   '10' | '24' | '32' | '64' | '96' | '128' | '256' | '450' | '512' | 'raw' | 'custom';
@@ -98,6 +122,8 @@ export type AppSettings = {
   savedPresets: SavedPreset[];
   bitratePreset: BitratePreset;
   customBitrateKbps: number;
+  /** Quality floor in Kbps; 0 means "no floor". */
+  minBitrateKbps: number;
   gainDb: number;
   matchPcVolume: boolean;
 };
@@ -137,6 +163,7 @@ export type AppState = {
   streamerCapabilities: StreamerCapabilities | null;
   processList: ProcessInfo[];
   networkLinkPair: NetworkLinkPairInfo | null;
+  autoResolution: AutoResolution | null;
   exclusiveSupported: boolean;
   pcOutputVolume: number | null;
   pcOutputMuted: boolean | null;

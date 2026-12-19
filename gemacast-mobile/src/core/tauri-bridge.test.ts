@@ -113,6 +113,7 @@ describe('tauriBridge', () => {
       ip: '127.0.0.1',
       deviceId: 'test-device',
       bitrate: 128000,
+      minBitrate: 64000,
     });
     expect(invokeCalls[0].cmd).toBe('change_audio_bitrate');
     expect((invokeCalls[0].args as Record<string, unknown>).ip).toBe('127.0.0.1');

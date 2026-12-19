@@ -90,9 +90,10 @@ impl StreamerControlClient for HttpStreamerControlClient {
         &self,
         device_id: DeviceId,
         bitrate: Option<i32>,
+        min_bitrate: Option<i32>,
     ) -> Result<(), String> {
         self.client
-            .send_change_bitrate_request(device_id, bitrate)
+            .send_change_bitrate_request(device_id, bitrate, min_bitrate)
             .await
             .map_err(|e| e.to_string())
     }

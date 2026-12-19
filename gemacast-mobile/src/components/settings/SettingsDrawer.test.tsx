@@ -37,23 +37,16 @@ describe('SettingsDrawer', () => {
     expect(screen.queryByText('Mode', { exact: true })).toBeNull();
   });
 
-  it('renders Match Volume With PC label', () => {
+  it('no longer exposes exclusive mode, PC volume sync or keep-screen-on', () => {
     render(<SettingsDrawer />);
-    expect(screen.getAllByText('与电脑音量同步').length).toBeGreaterThanOrEqual(1);
+    for (const removed of ['独占模式', '与电脑音量同步', '保持屏幕常亮']) {
+      expect(screen.queryByText(removed)).toBeNull();
+    }
   });
 
-  it('explains an unreported volume level while the PC cannot sync it', () => {
+  it('no longer exposes an in-app update prompt', () => {
     render(<SettingsDrawer />);
-    expect(screen.getAllByText('电脑未提供此功能').length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('drops the hint once the PC reports volume sync support', () => {
-    useAppStore.getState().setStreamerCapabilities({
-      supportsProcessCapture: false,
-      supportsVolumeSync: true,
-    });
-    render(<SettingsDrawer />);
-    expect(screen.queryByText('电脑未提供此功能')).toBeNull();
+    expect(screen.queryByText(/检查更新|发现新版本/)).toBeNull();
   });
 
   it('anchors to every viewport edge and keeps all settings in one bounded scroller', () => {

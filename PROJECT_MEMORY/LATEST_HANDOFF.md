@@ -1,4 +1,353 @@
-# Audio-Go — Latest Handoff
+# AudioGo — Latest Handoff
+
+## 2026-12-19（第十轮）— v1.2.0 已发布（本地构建 + REST 上传）
+
+**状态：1.2.0 已公开，可下载。** 分支 `release/1.2.0` HEAD `388cbac`；tag `v1.2.0` 指向 `ceba05d`
+（tag 之后只多了一个 CI 触发改动，不影响产物，**不要再移动 tag**：`ceba05d` 里的 `release.yml`
+仍带 `push.tags` 触发，移动 tag 会再拉起一套 cargo-dist 发布）。
+
+Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.2.0`，id `488785538`，三个资产：
+
+| 资产 | 大小 | SHA256 |
+| --- | --- | --- |
+| `AudioGo-1.2.0-Setup.exe` | 5.08 MB | `5027D4A2…574E1F` |
+| `Audio-Go-1.2.0-portable.exe` | 12.61 MB | `6BD3AC17…25D1AB` |
+| `AudioGo-1.2.0-android-arm64.apk` | 21.40 MB | `5A9B15D5…31E058` |
+
+三条必须记住的构建事实：
+1. **Android 必须在纯 ASCII 路径编译**（NDK lld 不认中文路径，8.3 短名/junction 都不行）。
+2. **前端 bundle 必须手动拷进 `gen/android/.../assets/`**，否则 APK 只有 .so 没有界面（本版踩过）。
+3. **APK 用 `gradle assembleArm64Debug -x rustBuildArm64Debug`**：不跳 rust 任务它会用 debug profile
+   覆盖我们编好的 release `.so`。
+
+`main` 仍停在 `1961c24`（v1.1.0）：分支保护要求 PR + 2 个必需检查，直推被拒。要不要合并另说，
+但别在文档里写"main 已快进"。真机验收仍未做（清单 `ACCEPTANCE_1.2.0.md`）。
+
+## 2026-12-19（第八轮）— 延迟回归根因定案并修复，保活流改 dither，自动档可降到 10 ms
+
+HEAD `af88610`（`release/1.2.0`，已推）。工作树干净。本轮**没有打包、没有往对话里发任何文件**。
+
+### 1. 用户"gemacast 体感更低"的根因，代码级定案
+
+`git show v1.1.0:gemacast-mobile/src/core/presets.ts` 与当前逐档对比：
+
+| 档位 | v1.1.0 | 1.2.0（本轮之前） | 净差 |
+| --- | --- | --- | --- |
+| 低延迟 (`wired`) | 固定 10 ms（`minDepth 0`, `cap 10`, `staticTargetMs 10`） | 固定 20 ms（`9bea44a` 改的，理由"10 ms 只有 1 帧，任何迟到包就 PLC 吞字"） | **+10 ms** |
+| 快速 (`fast`) | 固定 30 ms | 自适应 20–40 ms | 略低 |
+| 均衡 (`balanced`) | 固定 60 ms | 自适应 25–70 ms | 略低 |
+| 自动 (`auto`) | 窗口 25–1000 自适应 | 窗口 25–1000 + 前端主动改写为目标档 | 基本一致 |
+
+也就是说 **1.2.0 唯一变慢的地方就是最低档从 1 帧变成 2 帧**；采集/发送/编码/pacer 与
+v1.1.0 同构（`git diff v1.1.0..HEAD` 在 `capture_instance.rs` / `wasapi_loopback.rs` 只有
+`floor_bps` 透传与"静音不联动"两处），`packet_pacer.rs` 在 v1.1.0 就存在且逻辑一致。
+`auto` 不是原因：v1.1.0 的 auto 下限 25 ms，比 1.2.0 的 auto（≥20 ms）还高。
+`bitratePreset` 两边默认都是 `'128'`（Opus 128k），也不是回归源。
+
+用户记忆里"体感最低"的那代，就是手动选了那一档 10 ms。
+
+**修复（`8f579a8`）**：新增 `ultra`「极低延迟」档 = 固定 10 ms（`minDepth 10`, `cap 10`,
+`staticTargetMs 10`），排在 `wired` 之前，描述直说"最贴近线路的延迟，网络稍差就会吞字"。
+`wired` 保持 20 ms 作为安全档。选择权交回用户，而不是替用户决定。
+
+### 2. 自动模式也能降到 10 ms（`af88610`）
+
+`AUTO_CANDIDATES` 增加 `ultra` 作为最低档，但加了硬门限 `ultraEligible()`：
+显式 `wifi5Ghz` + **实测**抖动 1–2 ms（0 表示"还没样本"，不算合格）+ 丢包 < 0.5%。
+需连续 3 次合格（约 45 s）并跨过 ultra 专属 60 s 冷却才降档；任一次不合格立即回 `wired`；
+抖动回升走既有升档路径**立即**升到对应档。`requiredDepthMs` 的 20 ms 地板没动，
+所以门限是纯附加条件——只会让 auto 更低，不会让任何其他档更高。
+新增 3 条测试（门限边界 / 需持续达标 / 一变脏立刻退出）。前端 353 → 356 passed。
+
+### 3. 音频保活：从"纯零"改成 ±1 LSB dither（`8f579a8`）
+
+内置 `adapters/output_volume/session_keepalive.rs` 原来写**纯数字零**，只能维持 Windows
+音量混合器里的 render session（让 AudioGo 出现在合成器里），**不等价**于用户那个
+`AudioKeepAlive_v4.exe` 的"防端点休眠/防第一声被吞"。现在：
+
+- `f32` 输出 ±1 LSB 伪随机（xorshift32 决定符号），幅度 2⁻²⁴ ≈ −144 dBFS；
+- `i16` 输出 ±1 LSB；
+- 其余格式（f64/i8/i24/i32/i64）仍写数字零，无符号格式仍写中点；
+- 新增 2 条测试锁死"永不为零、不超 1 LSB、正负都有"。
+
+**兼容性已验证**：采集侧 `SILENCE_RMS_THRESHOLD = 0.0001`（−80 dBFS），dither 的 RMS 是
+5.96e-8，仍被判为静音 → 照旧发 9 字节 `FORMAT_SILENCE` 标记。所以这个改动**不增加带宽、
+不破坏静音快进、不影响 SOURCE_IDLE 挂起链**，只把端点从静默低功耗态里拉出来。
+
+**位置结论：放 PC 端是对的**，因为要防的是 Windows 音频端点休眠 + WASAPI loopback 停出流；
+手机端没有对应问题（已有 PARTIAL_WAKE_LOCK + FULL_LOW_LATENCY Wi-Fi 锁）。
+老的 `AudioKeepAlive_v4.exe` 启动项已在第六轮删除，不需要再加回来。
+
+### 4. 全仓复核（本轮逐项读过，结论写在这里，避免下次重读）
+
+已核验**没有问题、不需要改**的：
+
+- **线程优先级**：`gemacast-pc/src/background.rs:49` 的 `on_thread_start` 已对每个 tokio worker
+  设 `ThreadPriority::Max`（Windows 上即 TIME_CRITICAL）。不需要再加 `SetPriorityClass`。
+- **Android 侧**：`GemaCastService.kt` 已持 `WIFI_MODE_FULL_LOW_LATENCY`（API≥34）、
+  `FULL_HIGH_PERF`（<34）、`PARTIAL_WAKE_LOCK`、`MulticastLock`；Manifest 有
+  `FOREGROUND_SERVICE_MEDIA_PLAYBACK` + `POST_NOTIFICATIONS` + `WAKE_LOCK`。
+  Wi-Fi 省电导致的周期性抖动已经被盖住了。
+- **采集**：WASAPI loopback `SHARED|LOOPBACK|EVENTCALLBACK` + 10 ms 请求缓冲；
+  原生采样率/声道不符才挂 resampler。
+- **发送**：`QOSAddSocketToFlow(QOSTrafficTypeVoice)` 打 DSCP EF；`PacketPacer` 有防追赶
+  （`deadline = (deadline+period).max(now+period/2)`），不会停机后一次性爆发。
+- **接收**：512 KB `SO_RCVBUF` + TOS `0xB8` + 100 ms 读超时；ring buffer 1024 帧（10.24 s）；
+  非阻塞循环、无额外 sleep。
+- **PCM 重组**：16 槽、100 ms 组装期限、按 generation 丢弃旧流、窗口外序号不驱逐新音频。
+- **码率自适应**：CPU EWMA+趋势预测，绿/黄/红三档，降档立即、升档需连续健康 3 s。
+- **断线重连**：`linkLost` → `startLinkRecovery`（后端留会话）→ 只接受新发现的地址重连，
+  绝不用缓存的旧 IP；未配对设备永不自动连。
+- **仓库卫生**：953 个跟踪文件，`size-pack 3.17 MiB`，最大文件 0.83 MB（演示 gif），无大二进制。
+- **发布权限**：token scopes = `repo, user, workflow`，`GET /releases` 200，可写 Release。
+- **构建脚本**：`_tools` 下 8 个 bat/ps1 的绝对路径已全部指到 `Downloads\豆包本地文件\AudioGo\`；
+  `build-android.bat` 用的 rustup toolchain `1.97.1` 存在且装了 `aarch64-linux-android`。
+
+**外部同类对照（本轮真读过源码/文档，不是凭印象）**
+
+- `mkckr0/audio-share`（`server-core/src/win32/audio_manager_impl.cpp`）：WASAPI loopback 用
+  1 秒 buffer 初始化，但按 `GetDevicePeriod` 的最小周期（约 10 ms）轮询 `GetBuffer`，拿到就
+  `broadcast_audio_data` 立即发，**不攒帧**；传裸 PCM；接收端**无 jitter buffer**，收到直接写
+  AudioTrack。它的"延迟低"来自"什么都不缓冲"，代价就是卡顿/吞字。用户也已明确它体感并不低。
+  可借鉴的只有一点：**静音抑制**（SilenceThreshold 静音时不发），我们的 9 字节 silence
+  marker 比它更省且能喂超时检测。
+- `duncanthrax/scream`：虚拟声卡 + 未压缩 PCM 单播/多播，默认 `SilenceThreshold` 10 000
+  静音停发。它的极致低延迟建立在"让用户把系统输出切到虚拟声卡"上，本地就听不到了；
+  我们是 loopback，不打断用户本地播放，这一点上方案更合适。
+- `sonosaurus/sonobus`：Opus（16–256 kbps）+ 全未压缩 PCM 可实时切换，接收端 jitter buffer
+  有 Auto / Initial Auto / Manual 三档；官方文档自己承认 **auto 有"棘轮效应"**——被临时
+  卡顿顶上去之后不容易回落，延迟会永久变高。这正是我们把"降档"设计成"连续 3 次达标 +
+  冷却"而不是"一好就降"的反面案例；方向一致，无需改。
+- `MengBad/lan-audio`：CPU EWMA + 三档压力降级已移植（`adaptive.rs`，MIT 署名在
+  `THIRD_PARTY_NOTICES.md`）。
+- 结论：**没有发现我们缺的、能在 1.2.0 里安全落地的新方案**。真正差的是"时间戳排程 + 冗余
+  包 + 更细的 NetEQ 级统计"，属于 1.3 的事，不是这一版。
+
+### 5. 迁移遗留坑：tauri 构建缓存带旧绝对路径
+
+`cargo test -p gemacast-mobile` 在路径迁移后必然失败：
+`failed to read plugin permissions: ... 'C:\Users\Administrator\Downloads\audiogo-git\target\debug\build\tauri\<hash>\out\permissions\...'`
+——旧 clone 的绝对路径被烧进了 `target\debug\build\tauri*` 里。
+处理：`Remove-Item -Recurse` 删掉 `target\debug\build\tauri*` 与对应 `.fingerprint\tauri-*`，
+重编后恢复正常（94 passed）。**以后再挪仓库目录，这一步必须做。**
+
+### 6. 复核后仍未做 / 明确不做的
+
+- **PCM（未压缩）模式每帧 4 个 UDP 包，丢任意一个 = 整帧丢**：可用 XOR 冗余补，但默认是
+  Opus 128k，PCM 是"带宽换极限"的备选，不在主线，暂不做。
+- **`SOURCE_IDLE_SUSPEND_AFTER = 5 s`**：为解决 HyperOS "静音约 60 s 后静音 AudioTrack"而设。
+  偏激进（片子里 5 s 静音就会挂起一次），但改大是拿已经验证过的修复去赌，暂不动；
+  若真机出现"短静音后开头被吞"，第一个要调的就是这个值。
+- **发送端时间戳排程（RTP 式）/ RED 冗余 / NetEQ 级 jitter 统计**：仍是后续项，不是 1.2.0 的必需项。
+
+### 7. 用户没提到、但可能会遇到的
+
+1. **独占模式播放器采不到声**：foobar2000 / JRiver 之类用 WASAPI 独占或 ASIO 输出时，声音绕过
+   系统混音器，**loopback 采集不到**——手机端会是无声或只有别的应用的声音。这不是 bug，是
+   loopback 的固有边界。绕过办法：用进程采集（`supportsProcessCapture`）指到那个播放器，
+   或把播放器切回共享输出。真机验收时要单独试一次。
+2. **DRM/受保护音频**：极少数带保护的流会输出静音，loopback 同样只拿到静音。
+3. **音量合成器里会多出 AudioGo 一项**：保活流让它在合成器里常驻，这是设计使然；
+   拉低它不会影响采集音量（采的是混音总线）。
+4. **HyperOS 后台策略仍可能压延迟**：Wi-Fi 锁 + PARTIAL_WAKE_LOCK 都拿了，但系统级省电
+   仍可能在极深后台时收紧调度；表现为偶发抖动上升而不是断流。
+5. **两台设备同时在收**：每台手机一个独立 encoder + 独立 socket 优先级，CPU 压力按台数线性增长；
+   压力档会把码率降到 96k/64k（可被"音质下限"挡住）。
+6. **电脑切换默认输出设备**：采集与保活都会跟随并重建（`default_output_device_changed`），
+   重建瞬间约几百毫秒静音属正常。
+7. **Wi-Fi 5 GHz 边缘覆盖**：-66 dBm 以下丢包会明显上升，Auto 会自动升到更深的档；
+   若手动锁在 ultra/wired，就会听到吞字——这是刻意的取舍。
+
+### 8. 基线
+
+core **485 passed**（2 ignored，+2 新增 dither 测试）/ mobile **94** / pc **82** /
+前端 **356 passed**（+3 新增 auto-ultra 测试）/ `bun run typecheck` 0 error /
+clippy core all-targets **0 warning**。
+
+## 2026-12-19（第七轮）— 五分钟长跑仿真测试上线，clippy 全 target 归零
+
+HEAD `db4440b`（`release/1.2.0`）。本轮**没有打包、没有交付任何安装包**（用户明确：发版前不再往对话里发文件，最后只发 GitHub Release）。工作树干净。
+
+1. **新增两个五分钟长跑仿真测试**（`8ba6a75`，`gemacast-core/src/jitter/manager_tests.rs`
+   末尾 `mod long_run_steady_state`）。这是仓库里第一个把整条 jitter 管线连续驱动 10 分钟
+   （30,000 次回调）的测试，用 `set_test_clock` 让墙钟与新包到达沿同一条时间线推进。
+   - 场景 A：2.4GHz / 1% 丢包 / 0–12ms 抖动 / 300s。
+   - 场景 B：5GHz / 0.1% 丢包 / 0–4ms 抖动 / 300s（用户实际那条链路）。
+   - 每个场景断言三件事：①**深度不漂移**（末段均值 ≤ 中段 + 2 帧）；②**播放头不越界也不落后**
+     （`played ≤ sent + lost`，且 `played + comfort + 4 ≥ sent`，因为每丢一包会在时间轴上留一个
+     必须跨过的空槽）；③**丢包不被放大**（dropped ≤ lost×3+20 @2.4G、×2+20 @5G；replayed ≤ lost×10+200 / ×4+200）。
+   - 实测基线（改任何缓存/时标策略后必须重跑对比）：
+     - 2.4GHz：`sent=29707 lost=293 played=29994 dropped=702 replayed=1`，depth 中段 3.3 → 末段 3.1，end 5 帧。
+     - 5GHz：`sent=29971 lost=29 played=29998 dropped=34 replayed=1`，depth 中段 1.3 → 末段 1.3，end 1 帧。
+   - 两个实现细节是踩过的坑：①累计量必须从 `log_window.tally` 逐回调取差分，**不能读
+     `diagnostics::{dropped,replayed}_frames()`**——兄弟测试会 `reset()` 全局静态，读它会周周飘；
+     差分在计数器回退时视为"刚 rotate 过"，取当前值即可。②测试载荷必须是**音调**不能是静音，
+     静音会被静音快进路径吃掉，把洞处理整段掩盖（用静音跑时 `dropped` 会虚高到 1456，全是静音跳过）。
+2. **clippy 全 target 归零**（`db4440b`）：
+   - `manager.rs` 掩蔽淡入的 `for i in 0..fade_len { buf[i] *= g }` 改迭代器（`needless_range_loop`）。
+   - `chunks_exact_to_as_chunks`（1.100 新 lint，8 处热路径）在 `lib.rs` crate 级 allow 并写明理由：
+     音频管线借用的是外层 slice，`as_chunks` 要重排借用且无收益。
+   - `Atomic::fetch_update` → `try_update`（`udp_audio_sender.rs`，语义与返回值不变）。
+   - workspace `Cargo.toml` 删掉与 `repository` 完全相同的 `homepage`，连带三个成员删 `homepage.workspace`。
+3. **全量基线**：core 483 passed（2 ignored）/ mobile 94 / pc 82 / 前端 352（本轮未动前端）；clippy core+pc all-targets 零警告。
+
+## 2026-12-19（第六轮）— 丢包率进自动档与面板，PC/安装包按最新代码重出
+
+HEAD `56e7ef0`（`release/1.2.0`）。
+
+1. **丢包率打通**：`ReceiveDiagnostics::loss_percent()`（序列跨度的唯一计数缺口，会话累计）
+   → `PlaybackTelemetry.loss_pct` → Tauri 事件 `audio-telemetry.lossPct` → 前端 `Metrics.lossPct`
+   → ①「延迟构成」新增**丢包**一行；②`auto-preset` 的 `requiredDepthMs` 真正吃到了 `lossPct`
+   （≥2% 抬到 60ms、≥5% 抬到 120ms），此前该参数有实现但调用方没传，等于没生效。
+   `diagnostics` 在每条接收循环内 `new()`，所以跨连接不会继承上一条流的序列跨度。
+2. **测试夹具补齐**：`ConnectionMetrics.test.tsx` 两处 `metrics` 字面量补 `lossPct: 0`。
+   全绿基线刷新：前端 352 passed / typecheck 0；core 481 passed；mobile 94 passed。
+3. **PC release exe 重编**（`cargo build -p gemacast-pc --release`，1m32s，13,225,984 B，
+   日志 `_tools\pc-release.log`），并据此重打 NSIS：`AudioGo-Setup.exe` 5,331,384 B，
+   `Total size 39.8%`，已复制到 `Downloads\豆包本地文件\AudioGo\AudioGo-1.2.0-Setup.exe` 与 `AudioGo-1.2.0-pc\`。
+4. CHANGELOG 的延迟/自动档/可观测性三节按实现改写（原来还写着"120 秒复测链路"）。
+5. **Android 唤醒链两个真缺陷修掉**（`2c2a689`）
+   - `targetSdk 36` 却从未声明/申请 `POST_NOTIFICATIONS`：13+ 上媒体通知被静默丢弃，
+     连带锁屏控件与眼镜双击一起消失。已声明 + 首启申请一次（API 33+，不阻塞）。
+     已用 `aapt2 dump permissions` 在成品 APK 上确认该权限真的在包里。
+   - 暂停态 30 分钟自动释放 `MediaSessionCompat` → 释放后无法恢复 = "双击突然失灵"。
+     改为不按时间释放（`IDLE_RETENTION_MS = -1`），只在主动断开 / PC 停止 / `onTaskRemoved` 释放。
+6. **产物全部按最新代码重出并实测**：PC release 13,224,960 B（1m07s）、
+   NSIS `AudioGo-Setup.exe` 5,330,932 B（`Total size 39.8%`）、
+   APK `AudioGo-1.2.0-android-arm64-test.apk` 22,366,844 B（内含 15,055,080 B 的 release `.so`）。
+   安装包静默安装到临时目录：exit 0、三个文件齐、卸载 exit 0 且目录清空。
+7. **重复的音频保活启动项已移除**：`%APPDATA%\...\Startup\AudioKeepAlive_v4.exe.lnk` 删除成功
+   （360 恢复放行后一次成功）。音频闪烁由 PC 端内置 `SessionKeepalive` 负责，不再跑第二个 exe。
+8. clippy（core+pc，all-targets）：仅剩 `gemacast-core` 两条 dead-code（`spawn_target_encoder`、
+   `CapturePool::subscribe/change_source/change_bitrate`，实际链路走 `*_floored` 变体），
+   已修掉 `gemacast-pc` 的 needless-borrow。
+
+## 2026-12-19（第五轮）— 自动选档闭环、不连续计数可视化、NSIS 安装包实编通过
+
+HEAD `628ba6f`（已推远端 `release/1.2.0`）。这轮所有验证都是真跑出来的，没有靠推断。
+
+### 这轮做完的
+
+1. **自动档"按实测选档 + 首页显示理由"闭环**（`8461d0c`）
+   - 新增 `core/auto-preset.ts`：`requiredDepthMs = clamp(jitter*2+4, 20, 220)`，
+     2.4G/未知链路下限 30ms，丢包 2%/5% 分别抬到 60/120ms；
+     `presetForDepth` 按 cap 升序选**能覆盖需求的最低延迟档**。
+   - 迟滞：升档（更安全）立即；降档（更低延迟）要连续 3 次达标 + 距上次切换 ≥5min。
+   - `connection-controller` 连接成功即刻决策一次，之后每 15s 纯读 metrics 重评（不发探测包）。
+   - `NetworkLinkBadge` 现在显示"→ 快速"并把 `reason`（抖动多少、需要多少缓冲）放进 title。
+     `autoResolution` 已进 store/types；非 auto 档时自动清空，不与手动档抢配置。
+2. **Android 输出缓冲几何打点**（`56ccdce`）
+   - `PlaybackOutput::start` 现在打印 burst、请求/实际生效的 buffer 容量、frames_per_callback
+     和估算输出延迟。之前 `set_buffer_size_in_frames(burst*2)` 的返回值被丢弃，
+     无法知道 MMAP 流是否拒绝了该设置——现在能看出来。
+3. **"音量闪烁/吞字叠字"变成可测量**（`628ba6f`）
+   - 新增 `jitter/diagnostics.rs`：进程级两个计数——**丢帧**（stale_rejects + skipped_frames +
+     flush_discards + shed）与**重复帧**（timescale inserted_frames）。每次 `JitterBufferManager::new`
+     清零，所以数字属于当前连接。
+   - 从 manager → `PlaybackTelemetry`（新结构体，取代匿名三元组）→ Tauri 事件
+     `audio-telemetry{droppedFrames,replayedFrames}` → 前端"延迟构成"里的
+     **播放不连续（本次连接）**：`0 次` 或 `丢 0.3s / 重 0.1s`。
+   - 意义：验收线"30 分钟 0 吞字 0 叠字"不再靠耳朵，能直接看数。
+4. **NSIS 安装包真编出来并实测安装/卸载**
+   - NSIS 3.13 从 GitHub（tauri-apps/binary-releases）下到 `C:\Android\nsis`；
+     SourceForge 全镜像只返回 HTML 中间页，不可用。
+   - `makensis /NOCD /INPUTCHARSET UTF8 wix\nsis\AudioGo.nsi` → `AudioGo-Setup.exe` 5.08MB。
+   - 静默安装到临时目录实测：exit 0、文件齐全、防火墙脚本与 23555 端口预留均 exit 0、
+     `DisplayName=AudioGo` / `DisplayVersion=1.2.0`；卸载后目录、注册表、桌面快捷方式全部清干净。
+   - 注册表落在 `WOW6432Node`（NSIS 32 位视图）。**故意没加 `SetRegView 64`**：
+     加它会改变升级时读 `InstallDir` 的视图，反而可能装出双份目录，风险大于收益。
+   - 用户此前看到的 "setup files are corrupted" 是旧的、下载不完整的包（CRC 自检失败），
+     不是这套脚本产出的包。
+5. **构建产物不入库**：`.gitignore` 加 `/AudioGo-Setup.exe`（staging 目录原本已忽略）。
+
+### 这轮明确"不做"的两个决定（有依据，别再反复）
+
+- **keepalive 不改成"按连接启用"**。`read_application_session_state` 用的是
+  **进程会话音量 × 端点音量**；会话不存在时回退端点音量。若连接断开就关流，会话被回收，
+  重连后 Windows 会把该会话重置成 100%，于是"用户拖过的 App 音量"消失——正是用户抱怨的
+  "莫名变大/变小"的同一类问题。收益只是省一点 CPU，风险却是音量跳变，不做。
+- **不把 Android 默认改成 Exclusive(MMAP)**。Exclusive 失败时 `packet_consumer` 已被失败的
+  callback 吃掉，重试必须重建 ring buffer，而"成功但偶发 xrun"只能靠运行期计数发现；
+  当前 Shared + 48k/f32/stereo 在小程序上通常也是 fast track（无需重采样）。
+  用户明确"稳定不卡 > 极限延迟"，维持现状并由上面的缓冲日志给实测依据。
+
+### 还差什么（按优先级）
+
+1. 把 `AudioKeepAlive_v4.exe.lnk` 从启动文件夹移走——**沙箱/360 拒绝写 Startup 目录**
+   （Move/Rename/Delete 全部 Access denied），快捷方式已备份到
+   `Downloads\豆包本地文件\AudioGo\_tools\startup-backup\`。需要用户手动删一次，或我用 GUI 操作。
+2. 自动档打分尚未纳入真实丢包率（`lossPct` 调用方还没提供，现在只用 jitter）。
+3. PC release exe 需重编后再打最终安装包（当前 Setup 里的 exe 是上一版构建；PC 侧本轮无逻辑改动）。
+4. Android APK 需按 recipe 重打（含新 telemetry 与 Oboe 日志）。
+5. 云真机/模拟器冒烟未做；1.2.0 未发版（等用户说"可以了"）。
+
+### 本轮验证记录
+
+- `cargo test -p gemacast-core --lib` → 481 passed
+- `cargo test -p gemacast-mobile --lib` → 94 passed
+- `bun test`（gemacast-mobile）→ 352 passed；`bun run typecheck` → 0 error
+- `cargo build -p gemacast-mobile --lib --release --target aarch64-linux-android` → EXIT=0
+
+## 2026-12-18（第二轮）— 本地 Android 构建链路打通，APK 已能出包
+
+分支 `release/1.2.0`，HEAD `b06a6d5`（远端已同步）。`main` 仍 v1.1.0。
+
+### 本轮唯一目标：让"Kotlin/Android 从未编译过"这件事消失
+结果是**成了**：本机可以完整编出 arm64 APK，`Kotlin`（QS 磁贴 `AudioGoTileService`、`GemaCastService` 媒体会话常驻）与 Rust 库都进了包。产物示例：
+`gemacast-mobile/src-tauri/gen/android/app/build/outputs/apk/arm64/debug/app-arm64-debug.apk`
+（含 `lib/arm64-v8a/libgemacast_mobile_lib.so`，versionName 1.2.0 / versionCode 1002000）。
+
+### 本机工具链（全部已装、已进用户环境变量）
+`JAVA_HOME=C:\Android\jdk-17.0.2`、`ANDROID_HOME=C:\Android\sdk`（platform-36 / build-tools 36.0.0 / ndk 27.0.12077973 / cmdline-tools latest）、`C:\Android\gradle-8.14.3`、`%USERPROFILE%\.rustup\toolchains\1.97.1-x86_64-pc-windows-msvc\bin`（注意 `.cargo\bin` 里只有 rustup.exe，**没有** cargo shim，PATH 必须指到 toolchain 的 bin）、`C:\Android\shims\bun.bat`（gradle 的 Exec 只会找 `bun.bat`，`.bun\bin` 里只有 `bun.exe`）。
+
+### 三个关键坑（都已修在仓库里）
+1. **NDK ABI 冲突**：`vendor/audiopus_sys/build.rs` 原先只调 `cmake::build()`，Android 目标下 NDK toolchain 默认回落到 `armeabi-v7a` 生成 `-march=armv7-a`，与 rustc 注入的 `--target=aarch64-linux-android26` 打架 → `unsupported argument 'armv7-a'`。现在显式 `define(ANDROID_ABI / CMAKE_ANDROID_ARCH_ABI / CMAKE_TOOLCHAIN_FILE / ANDROID_PLATFORM=android-26 / CMAKE_ANDROID_NDK)`。
+2. **本机无法创建符号链接**（管理员令牌里 `SeCreateSymbolicLinkPrivilege` 是 Disabled，`mklink` 直接 `The handle is invalid`，注册表 Developer Mode 也不生效）。`tauri android build` 会给 `.so` 建符号链接所以必失败。绕过办法：先把 `target/aarch64-linux-android/debug/libgemacast_mobile_lib.so` 复制到 `gen/android/app/src/main/jniLibs/arm64-v8a/`，在 `~/.gradle/init.gradle` 里把 `:app` 的 `rustBuild*` 任务 `enabled = false`，然后直接跑 gradle `assembleArm64Debug`（脚本 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\_tools\build-gradle.bat`，日志 `gradle-build.log`）。
+3. **gradle 解析插件挂死**：`gen/android/settings.gradle` 里 `maven-central.storage-download.googleapis.com` 本机不可达，会把构建卡在 TCP 超时上十几分钟不出任何输出。已删掉并前置阿里云镜像（commit `b06a6d5`）。
+
+### 本轮其它修复
+- `lib.rs`：`AppState { audio: audio_service }` 之后再 `.clone()` 导致 E0382（只在 aarch64 目标暴露），改 `audio_service.clone()`。
+- 关闭自动更新后留下的 `handle_check_for_updates` 等死代码仍在，未清。
+
+### 仍未完成（按优先级）
+1. **#6 音质下限 / 延迟上限双约束**：已确认必须走协议字段。链路是 `ChangeBitrateReq`（`control/types.rs`）→ `ControlCommand::ChangeBitrate`（`control/commands.rs:33`）→ `handle_change_bitrate`（`control/handlers.rs:284`）→ `StreamerControl::change_bitrate` → `AudioStreamCommand::ChangeBitrate`（`stream/streamer/command.rs:33`）→ `capture_pool::change_bitrate`（`capture_pool.rs:110`）→ `CaptureInstance::spawn_target_encoder`（`capture_instance.rs:82`）→ `UdpAudioSender::run`（`udp_audio_sender.rs:153`）→ `AdaptiveEncoderProfile::for_tier`（`adaptive.rs:51`，Yellow 封 96k / Red 封 64k）。做法：给该链路加 `min_bitrate: Option<i32>`，在 `for_tier` 里 `requested.min(cap).max(floor).min(requested)`。手机端同步改 `traits/streamer_control.rs`、`adapters/streamer_control.rs`、`services/audio/{commands,service}.rs`、前端 `BitrateSelect` + `resolveBitrate`。
+2. **#9/#12 吞字/叠字**：`gemacast-core/src/jitter/` 是 NetEQ 式重实现（`manager.rs` 118KB、`timescale.rs` 112KB、`stats.rs` 71KB，`JitterStats` 已很完整但只进日志）。可行第一步是把 `JitterStats`（`ema_jitter`、`iat_histogram`、burst/gap、`declined_cooldown` vs splices）暴露到手机端设置页，让用户复现时直接读数值定位"加速丢音 vs 扩张重复"。
+3. 真机验证（本地 APK 可 adb install；无真机时先用云真机）、1.2.0 Release（等用户"可以了"）。
+
+---
+
+## 2026-12-18 — v1.2.0 工作分支交接（未发布，等用户拍板）
+
+分支 `release/1.2.0`（本地 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`，HEAD `e1cff20`）。`main` 仍是 v1.1.0 状态，未合并、未打 tag、无 Release。
+
+### 已验证（本地，2026-12-18）
+- `cargo check -p gemacast-pc --all-targets` Finished（含 tests 目标），唯一 warning 为 `gemacast-core/src/stream/streamer/udp_audio_sender.rs:92 fetch_update` deprecated（与本轮改动无关）。
+- `cargo test -p gemacast-core -p gemacast-pc`：479 passed + 78 passed，0 failed，2 ignored。
+- 前端 `bun test`：341 pass / 0 fail；`bun run typecheck` 零错误。
+- 未验证：Kotlin/Android 编译（无 JDK/SDK/NDK）、NSIS 实际构建（需 makensis）、物理真机听感。
+
+### 本轮产品改动（对应 16 条）
+1. 桌面窗口：PC 端是纯 Rust 托盘程序，无 WebView、无 PC 侧可调项 → 不加窗口，改托盘自解释（版本行 + tooltip + 已连接手机子菜单）。
+2. 安装包中文乱码：`build-nsis.ps1` 已显式 `/INPUTCHARSET UTF8`，nsi 中文串统一 UTF-8。
+3. 改名：所有用户可见字符串改 AudioGo；安装包文件名 `AudioGo-Setup.exe`；可执行文件名仍为 `Audio-Go.exe`（保持升级/防火墙规则兼容，安装目录与注册表项同名保留）。
+4. 删除独占模式 / 与电脑音量同步 / 保持屏幕敞亮：UI 三项已移除并强制关闭；音量仍按 PC 与手机叠加调节（`volume.rs` 只去掉静音联动分支）。
+5. 增益：-5 dB ~ +24 dB（前端与 Rust 两侧同步 + 测试）。
+6. 自动档：连接期每 120 s 重测链路并重算窗口，首页显示如「自动 · 5 GHz 30–400 ms」。
+8. 通知栏快捷开关：新增 `AudioGoTileService`（QS 磁贴），空闲点击开 App、播放中点击直接断开。
+9. 档位：低延迟 12–25 ms、快速 18–40 ms 等自适应窗口，不再写死 10 ms。
+10. 电脑调音量滞后：`volume_watcher` 轮询 250 ms → 100 ms。
+11. 眼镜双击唤醒：暂停后进入 dormant（保留 MediaSession 30 分钟 + ongoing 通知）；无 WebView 时 RESUME/STOP/DISCONNECT 由后端直接执行并回发 `backend-playback-state`。
+12. PC 侧自动更新检查删除，只保留残留文件清理（`cleanup_stale_update_files`）；托盘不再有「检查更新」。
+13. 档位实时调整：连接态改档会走 `update_jitter_config` → core `reload_config_if_changed`（≤ 约 1 s 生效），无需断开。
+
+### 仍未完成
+- #9 吞字/叠字根因未定位（用户反馈开自动与快速都叠字、35–40 ms 也叠字）。
+- #6 音质下限 / 延迟上限双约束未实现。
+- Android 真机 + 打包验证、PROJECT_MEMORY 全量对齐、1.2.0 正式发布。
+
+---
+
+# 历史交接（2026-12-16）
 
 Updated: 2026-12-16
 Repository: `Dreamboat-Q/AudioGo`
@@ -34,3 +383,142 @@ Live GitHub refs, PRs, checks, artifacts and release state must be queried befor
 1. Run the guarded v1.1.0 tag-recovery workflow with the exact inputs above; inspect its result and the subsequent signed Release workflow.
 2. Fix only demonstrated release/build failures, with at most three materially different attempts per blocker. Keep exact-SHA evidence and memory current.
 3. Prepare physical Windows + Android acceptance. Keep every item NOT TESTED until real devices are exercised; the user owns final listening/acceptance, while engineering can continue independently.
+
+## 2026-12-18（第三轮）— 音质下限 + 低延迟档锁 20ms，APK 已含新代码
+
+分支 `release/1.2.0`，HEAD `9bea44a`（远端已同步）。`main` 仍 v1.1.0。
+
+### 本轮完成
+- `b0427ca` **#15 音质下限**：`ChangeBitrateReq.minBitrate` → 控制链一路透传到编码策略，
+  `AdaptiveEncoderProfile::for_tier_with_floor` 保证降档不跌破下限且不超过用户选的码率上限；
+  手机端 `settings.minBitrateKbps`（0=不限）+ 连接后自动补发；设置页新增下拉。
+- `9bea44a` **#9/#12 吞字与叠字**：低延迟档由 `12–25ms` 自适应改为**固定 20ms（两帧）**，
+  快速档下限 18→20。理由：10–12ms 只够一帧，晚一包就 PLC 丢音（吞字）；窗口浮动时
+  WSOLA 反复加速/扩张（叠字）。窗口固定 = 探针失效 = 时间伸缩器空闲。
+  仍未做：把 `JitterStats` 暴露到设置页（诊断真机长跑数据），以及真机长跑验收。
+- `CHANGELOG.md` 顶部补了 1.2.0 完整草稿（含 16 条需求的落地说明与"已知未完成"）。
+
+### 本机打包 recipe（第三轮实测有效）
+`tauri android build` 仍然只会死在给 `.so` 建符号链接那一步（360 安全卫士拦），
+但它**已经把 crate 编出来了**，所以：
+1. `cmd /c _tools\build-android.bat`（等它打到 symlink 失败，`EXIT=1` 属预期）
+2. 删掉 `gen/android/app/src/main/jniLibs/arm64-v8a/libgemacast_mobile_lib.so`
+   这条**悬空符号链接**（否则 `Copy-Item` 会报 "Cannot overwrite the item ... with itself"）
+3. `Copy-Item target\aarch64-linux-android\debug\libgemacast_mobile_lib.so` 到位
+4. `cmd /c _tools\build-gradle.bat` → `gradle assembleArm64Debug` → APK
+5. 想要"小体积 + 正式性能"的测试包：`_tools\build-android-release-so.bat` 先编
+   release `.so`（`target\aarch64-linux-android\release\`），再重复 2–4 步。
+   debug 内核的 `.so` 有 311MB，release 只有十几 MB，务必走这条路给真机装。
+
+### 第四轮（同日晚）— 音量抖读修复，以及下一轮的直接入口
+
+- `dc11261`：PC 音量单次抖读不再直接下发（`volume_watcher::limit_downward_step`），
+  单次下调最多一半，真实下调 ~300ms 收敛；静音与上调直通。12 个测试通过。
+  → 用户说的"声音莫名降低"这一半已处理；"滞后"那一半靠 100ms 轮询。
+
+- 下一轮要做的 `JitterStats` 暴露，链路已勘察清楚，直接从这里接：
+  1. `gemacast-core/src/jitter/manager.rs:1221` —— 已有 `ema_jitter` 写进
+     `jitter_metric`（`AtomicU32`）。同样的写法再加两个 atomic：
+     `declined_cooldown`（拒绝伸缩的次数）与 `splices`（已做伸缩的次数），
+     数据源在 `stats.rs` 的 `JitterStats`（字段齐全，只是没出口）。
+  2. `gemacast-core/src/stream/player/packet_receiver.rs:199` —— 现在是
+     `tx.try_send((buffer_delay_ms, rms, jitter_ms))` 三元组，扩成带 counters 的
+     结构体，别继续加元组位。
+  3. 手机端事件：`gemacast-mobile/src/controllers/app-events-controller.ts:26`
+     把 payload 映射进 `metrics`；`core/types.ts:59` 的 `jitterMs` 旁边加同名字段。
+  4. UI：`components/latency/ConnectionMetrics.tsx` 的"抖动"那行下面加一行
+     "伸缩 加速 N / 补偿 M"，用来判断吞字（加速多）还是叠字（补偿多）。
+
+- 未做：NSIS 安装包实编（本机无 makensis，winget 拉 NSIS 超时）；真机验收。
+
+## 明天开工清单（2026-12-19 起，用户说"开始"后执行）
+
+用户 12-18 关机前补的四条要求，**优先级从上到下**，别跑偏：
+
+### 1. 所有设置必须实时生效（不是重连才生效）
+已核查，现状：
+- 增益 dB：`settings-controller.ts:64` → `setAudioGain`，已实时
+- 码率 / 自定义 / 音质下限：`settings-controller.ts:52` → `changeAudioBitrate`，已实时
+- 延迟档：已实时（`update_jitter_config` 走 `reload_config_if_changed`，≤1s 生效）
+- 输出声道/采样等播放参数：`connection-controller.ts:293` `applyPlaybackSettings`
+  —— **这条只在连接成功后调用，改设置不会立即重发**，是唯一缺口，明天补。
+- 遗留字段 `settings.matchPcVolume`：UI 已删，字段还在下发，清掉。
+
+### 2. 自动模式"找最优"必须按这个定义做（用户原话：不要"给个低延迟，卡了切中延迟，过一会又切回"）
+设计（还没实现，明天写）：
+- 打分选档，不做"卡了再切"：每个候选档用近期实测（丢包率、jitter p95、RTT 方差、
+  链路类型 Ethernet/5G/2.4G）算『预计卡顿概率』，再叠『延迟成本』，
+  选 **满足 卡顿概率 < 阈值 的最低延迟档**。
+- 迟滞 + 冷却：往更低延迟晋级要连续 N 次采样达标且距上次切换 ≥ 5 分钟；
+  往高延迟降级立即生效（宁可慢一点也不要断音）。
+- 复测时机（关键，用户点名"闲时/每日/每周"）：连接建立时一次、每 5 分钟轻量采样、
+  音频静默 30s 时一次完整探测、每日首次连接一次完整探测。
+- 首页必须显示：自动选中的档位 + 依据（链路类型 + 判据数值），
+  即 `NetworkLinkBadge` 里已有的 `autoPreset` 展示位，补上"为什么"。
+
+### 3. 传输方案/延迟再压（用户要求"看看有没有更好的"）
+已确认的事实：编码器已是 `Application::LowDelay`（CELT-only），算法延迟已到底；
+现在延迟构成 = 20ms 抖动缓冲 + 输出端 AudioTrack 缓冲 + UDP 单跳。候选方向（按性价比）：
+1. **输出端缓冲**：Android `AudioTrack` 的 buffer size / performance mode 现在是默认值，
+   改成 `PERFORMANCE_MODE_LOW_LATENCY` + 显式小 buffer，可能直接省 20–40ms（最大头）。
+2. **帧长 10ms → 5ms**：抖动粒度减半，PLC 最坏只丢 5ms，代价是包率翻倍、头开销上升。
+3. 发送端 pacing / 批量发送，减少 Wi-Fi 聚合与 DTIM 等待造成的成簇到达（这是"叠字"的物理源头）。
+4. 参考对象：audio-share 用 Opus + 极小缓冲；AudioRelay 主打 30ms 级。目标稳态 < 40ms。
+
+### 4. NSIS 安装包（用户问要不要他帮忙）
+本机 winget 拉 NSIS 超时。明天的备选顺序：
+1. 直接用 `Steamcommunity_302` 已修好的 hosts 直连 github，下 NSIS 官方 zip（`nsis-3.11.zip`），
+   解压到 `C:\Android\nsis`，用其 `makensis.exe` 编 `wix/nsis/AudioGo.nsi`。
+2. 不行走 `choco install nsis -y`。
+3. 再不行才让用户帮忙（他愿意帮，但先自己试完这两条）。
+编出来必须验证：中文界面不乱码、`DisplayName` 是 AudioGo、升级覆盖旧 `Audio-Go` 目录不产生双份。
+
+### 3b. 对标同类后的技术结论（12-18 夜，查证过，明天照这个方向走）
+
+**已查证，别再重复试**：
+- libopus 的延迟三档：默认(VoIP/Audio) lookahead 26.5ms；CELT-only 时 2.5ms；
+  但 **CELT 路径在编码器里额外带 4ms，只有 `OPUS_APPLICATION_RESTRICTED_LOWDELAY` 才去掉**。
+  我们用的 `opus::Application::LowDelay` 就是这个宏 → 编码器侧已经没有空间了。
+  依据：Opus 官方 CTL 文档 + arXiv《High-Quality, Low-Delay Music Coding in the Opus Codec》。
+- 帧长可选 2.5/5/10/20ms；现在是 10ms（480）。改 5ms 只影响**包化粒度**与 PLC 最坏长度，
+  不影响算法延迟 —— 所以它不是首选。
+
+**真正的三个抓手（按收益排序）**：
+1. **Android 输出端缓冲**（最大头，可能 20–40ms）：`AudioTrack` 现在没设
+   `PERFORMANCE_MODE_LOW_LATENCY`、buffer 用默认值。改成低延迟模式 + 显式小 buffer
+   （按 2×最小缓冲估算），并把 `outputBufferMs` 如实显示到延迟读数里。
+2. **发送端带捕获时间戳 + 接收端按时间戳排程播放**（RTP 式）：现在缓冲要同时覆盖
+   『网络抖动』和『两端时钟漂移』，所以只能稳在 20ms 以上。加了时间戳排程后，
+   目标深度只需覆盖真实网络抖动（同网段 5GHz 一般 3–8ms），低延迟档才有资格往 10–12ms 走，
+   而且不会像 share 那样一抖就爆。这是"同等稳定下比 share 更低、同等延迟下比 share 更稳"的关键。
+3. **帧长 10ms → 5ms 作为可选档**（"极低延迟"档），配 2 帧 = 10ms 缓冲。
+
+**验收线（用户原话：不能跟 share 差不多或更差）**：
+- 稳态延迟读数 < 40ms（5GHz，静止），比 share 现值更低；
+- 连续播放 30 分钟 0 次吞字、0 次叠字（share 会叠字，这就是差异点）；
+- 暂停 10 分钟后眼镜双击必唤醒（share 可以，我们已对齐）；
+- 电脑音量调整 ≤150ms 内手机跟随，且不再出现莫名变小（已修）。
+达不到这三条不算做完，不许发版。
+
+### 3c. "音频闪烁"排查结论（12-18 夜）
+
+用户说的"音频闪烁"，本质是 **Windows 音频会话/端点被挂起**：进程没有活跃渲染流时，
+音量混合器里的会话会消失，端点可能进空闲，串流恢复时表现为断一下、音量跳一下。
+
+已核查现状：
+- AudioGo PC 端**已内置** `gemacast-core/src/adapters/output_volume/session_keepalive.rs`
+  的 `SessionKeepalive`：CPAL 常驻渲染流只写"格式正确的数字静音"，
+  目的是占住一个真实渲染会话（这样进程能在音量混合器里出现、可按进程观测音量），
+  且明确"绝不引入可听保活音"（`gemacast-pc/src/main.rs:83`）。
+  → 不是 pilot tone 方案，不会污染采集。这点比老的 AudioKeepAlive 更干净。
+- 用户启动项里的 `C:\dist\AudioKeepAlive_v4.exe`（14MB，2026-07-19）经查是
+  **PyInstaller 打包的 Python 程序**（命中 `_MEIPASS`/`PyInstaller`/`python3`），
+  即之前 GPT 写的通用补丁，功能与上面内置机制重叠。
+
+结论与明天要做的：
+1. 保活**只能放 PC 端**：要保的是 WASAPI 端点/渲染会话；APP 端播静音保不了 PC 端点。
+   APP 端对应的问题是 AudioTrack 通道被回收，那由前台服务 + 常驻媒体会话负责（已做）。
+2. 老 `AudioKeepAlive_v4.exe` 对 AudioGo 是冗余的，但它对其他软件仍生效；
+   明天先"停用不删"（移出启动文件夹、备份到 `Downloads\豆包本地文件\AudioGo\_tools\`），并对比开关它是否影响延迟/音量。
+3. 现在的内置实现不够最优：它是**常驻**的，没有连接时也一直开流（每 10ms 一次回调）。
+   明天改成"有设备连接时才启用、无连接 N 秒后暂停"，并在延迟诊断页显示 keepalive 是否在跑。

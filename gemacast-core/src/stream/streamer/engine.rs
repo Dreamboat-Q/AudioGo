@@ -92,6 +92,7 @@ impl<F: CaptureFactory, N: ErrorNotifier> AudioStreamEngine<F, N> {
                     target_addr,
                     source,
                     bitrate,
+                    floor_bps,
                     reply,
                 } => {
                     let mut final_source = source.unwrap_or_default();
@@ -112,7 +113,7 @@ impl<F: CaptureFactory, N: ErrorNotifier> AudioStreamEngine<F, N> {
                     let old_session = self.active_player_sessions.get(&device_id).cloned();
                     let result = match self
                         .pool
-                        .subscribe(final_source.clone(), target.clone(), bitrate)
+                        .subscribe_floored(final_source.clone(), target.clone(), bitrate, floor_bps)
                         .await
                     {
                         Ok(_) => {
@@ -127,7 +128,7 @@ impl<F: CaptureFactory, N: ErrorNotifier> AudioStreamEngine<F, N> {
                             }
                             self.active_player_sessions.insert(
                                 device_id.clone(),
-                                StreamSession::new(target_addr, final_source.clone(), bitrate),
+                                StreamSession::new(target_addr, final_source.clone(), bitrate, floor_bps),
                             );
                             self.session_generations.insert(device_id, generation);
                             self.pending_capture_recovery.remove(&final_source);
@@ -194,14 +195,14 @@ impl<F: CaptureFactory, N: ErrorNotifier> AudioStreamEngine<F, N> {
 
                         match self
                             .pool
-                            .change_source(&old_source, source.clone(), target, bitrate)
+                            .change_source_floored(&old_source, source.clone(), target, bitrate, session.floor_bps)
                             .await
                         {
                             Ok(_broadcast_tx) => {
                                 tracing::info!("[Engine] Source changed successfully");
                                 self.active_player_sessions.insert(
                                     device_id,
-                                    StreamSession::new(target_addr, source.clone(), bitrate),
+                                    StreamSession::new(target_addr, source.clone(), bitrate, session.floor_bps),
                                 );
                                 self.pending_capture_recovery.remove(&source);
                                 if !self
@@ -237,6 +238,7 @@ impl<F: CaptureFactory, N: ErrorNotifier> AudioStreamEngine<F, N> {
                 AudioStreamCommand::ChangeBitrate {
                     device_id,
                     bitrate,
+                    floor_bps,
                     reply,
                 } => {
                     tracing::info!(
@@ -246,7 +248,7 @@ impl<F: CaptureFactory, N: ErrorNotifier> AudioStreamEngine<F, N> {
                     );
 
                     if let Some(session) = self.active_player_sessions.get(&device_id) {
-                        if session.bitrate == bitrate {
+                        if session.bitrate == bitrate && session.floor_bps == floor_bps {
                             tracing::info!("[Engine] Bitrate unchanged, skipping.");
                             let _ = reply.send(Ok(()));
                             continue;
@@ -265,14 +267,14 @@ impl<F: CaptureFactory, N: ErrorNotifier> AudioStreamEngine<F, N> {
 
                         match self
                             .pool
-                            .change_bitrate(&source_clone, target, bitrate)
+                            .change_bitrate_floored(&source_clone, target, bitrate, floor_bps)
                             .await
                         {
                             Ok(_broadcast_tx) => {
                                 tracing::info!("[Engine] Bitrate changed successfully");
                                 self.active_player_sessions.insert(
                                     device_id,
-                                    StreamSession::new(target_addr_clone, source_clone.clone(), bitrate),
+                                    StreamSession::new(target_addr_clone, source_clone.clone(), bitrate, floor_bps),
                                 );
                                 self.pending_capture_recovery.remove(&source_clone);
                                 let _ = reply.send(Ok(()));
@@ -411,7 +413,7 @@ impl<F: CaptureFactory, N: ErrorNotifier> AudioStreamEngine<F, N> {
                 let target = session.target();
                 if let Err(error) = self
                     .pool
-                    .subscribe(source.clone(), target, session.bitrate)
+                    .subscribe_floored(source.clone(), target, session.bitrate, session.floor_bps)
                     .await
                 {
                     retry_error = Some(error.to_string());
@@ -543,7 +545,7 @@ mod tests {
         let device_id = DeviceId("desktop-recovery-device".to_string());
         engine.active_player_sessions.insert(
             device_id.clone(),
-            StreamSession::new(target_addr, source.clone(), None),
+            StreamSession::new(target_addr, source.clone(), None, None),
         );
         engine.session_generations.insert(device_id, 1);
 
@@ -597,6 +599,7 @@ mod tests {
             target_addr,
             source: Some(source.clone()),
             bitrate: None,
+            floor_bps: None,
             reply: subscribe_reply,
         })
         .await
@@ -636,6 +639,7 @@ mod tests {
             target_addr: "127.0.0.1:1234".parse().unwrap(),
             source: Some(AudioSource::Desktop),
             bitrate: None,
+            floor_bps: None,
             reply: subscribe_reply,
         })
         .await
@@ -692,6 +696,7 @@ mod tests {
             target_addr: "127.0.0.1:1234".parse().unwrap(),
             source: Some(AudioSource::Desktop),
             bitrate: None,
+            floor_bps: None,
             reply: tokio::sync::oneshot::channel().0,
         })
         .await

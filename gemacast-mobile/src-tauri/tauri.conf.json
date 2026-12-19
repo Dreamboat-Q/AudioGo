@@ -1,7 +1,7 @@
 {
   "$schema": "tauri.schema.json",
-  "productName": "Audio-Go",
-  "version": "1.1.0",
+  "productName": "AudioGo",
+  "version": "1.2.0",
   "identifier": "com.apir.gemacast",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -13,7 +13,7 @@
     "withGlobalTauri": false,
     "windows": [
       {
-        "title": "Audio-Go",
+        "title": "AudioGo",
         "width": 800,
         "height": 600
       }
@@ -24,7 +24,7 @@
         "connect-src": "'self' ipc: http://ipc.localhost",
         "style-src": "'self' 'unsafe-inline'",
         "object-src": "'none'",
-        "base-uri": "'self'",
+        "base-uri": "'none'",
         "form-action": "'none'"
       },
       "devCsp": {
@@ -32,7 +32,7 @@
         "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:1420",
         "style-src": "'self' 'unsafe-inline'",
         "object-src": "'none'",
-        "base-uri": "'self'",
+        "base-uri": "'none'",
         "form-action": "'none'"
       }
     }

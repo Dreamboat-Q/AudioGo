@@ -4,6 +4,7 @@ import { connectionController } from './connection-controller';
 import { playbackController } from './playback-controller';
 import { GemaCastError } from '../core/error';
 import type { DiscoveredStreamer } from '../core/types';
+import { Status } from '../core/types';
 
 export type AppEventListen = <T>(
   eventName: string,
@@ -17,16 +18,28 @@ export class AppEventsController {
     const unlisteners: Promise<UnlistenFn>[] = [];
 
     unlisteners.push(
-      this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>(
-        'audio-telemetry',
-        (event) => {
-          useAppStore.getState().updateMetrics({
-            bufferMs: Math.round(event.payload.latency),
-            jitterMs: Math.round(event.payload.jitter),
-          });
-          playbackController.reportActivity(event.payload.isActive);
-        },
-      ),
+      this.listenEvent<{
+        latency: number;
+        isActive: boolean;
+        jitter: number;
+        lossPct?: number;
+        droppedFrames?: number;
+        replayedFrames?: number;
+      }>('audio-telemetry', (event) => {
+        useAppStore.getState().updateMetrics({
+          bufferMs: Math.round(event.payload.latency),
+          jitterMs: Math.round(event.payload.jitter),
+          lossPct:
+            typeof event.payload.lossPct === 'number' && Number.isFinite(event.payload.lossPct)
+              ? Math.round(event.payload.lossPct * 10) / 10
+              : null,
+          // Optional on purpose: an APK built before the counters existed still
+          // emits telemetry without them, and must not blank the display.
+          droppedFrames: event.payload.droppedFrames ?? 0,
+          replayedFrames: event.payload.replayedFrames ?? 0,
+        });
+        playbackController.reportActivity(event.payload.isActive);
+      }),
     );
 
     unlisteners.push(
@@ -137,6 +150,17 @@ export class AppEventsController {
         } else if (cmd === 'RESUME') {
           await playbackController.start();
         }
+      }),
+    );
+
+    // Emitted by the Rust fallback when it had to run a media-key command
+    // itself because no WebView existed. The store is the only thing that needs
+    // updating here — calling the backend again would resume/stop a second time.
+    unlisteners.push(
+      this.listenEvent<{ playing: boolean }>('backend-playback-state', (event) => {
+        useAppStore
+          .getState()
+          .setStatus(event.payload.playing ? Status.Playing : Status.Paused);
       }),
     );
 

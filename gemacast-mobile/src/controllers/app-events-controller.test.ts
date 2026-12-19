@@ -2,6 +2,12 @@ import { describe, expect, it } from 'bun:test';
 import type { Event as TauriEvent, UnlistenFn } from '@tauri-apps/api/event';
 import { AppEventsController, type AppEventListen } from './app-events-controller';
 
+/**
+ * How many native events `start()` subscribes to. Named rather than inlined so
+ * adding a listener touches one place instead of three assertions.
+ */
+const NATIVE_LISTENER_COUNT = 16;
+
 describe('AppEventsController', () => {
   it('waits until every native event listener is registered before resolving', async () => {
     const pending: Array<(unlisten: UnlistenFn) => void> = [];
@@ -28,7 +34,7 @@ describe('AppEventsController', () => {
 
     await Promise.resolve();
     expect(ready).toBe(false);
-    expect(eventNames).toHaveLength(15);
+    expect(eventNames).toHaveLength(NATIVE_LISTENER_COUNT);
 
     const unlisten = () => {
       cleanupCalls += 1;
@@ -38,7 +44,7 @@ describe('AppEventsController', () => {
     const stop = await starting;
     expect(ready).toBe(true);
     stop();
-    expect(cleanupCalls).toBe(15);
+    expect(cleanupCalls).toBe(NATIVE_LISTENER_COUNT);
   });
 
   it('cleans up partial listeners and fails closed when discovery subscription fails', async () => {
@@ -67,9 +73,9 @@ describe('AppEventsController', () => {
       startError = error;
     }
 
-    expect(registered).toBe(15);
+    expect(registered).toBe(NATIVE_LISTENER_COUNT);
     expect(startError).toBeInstanceOf(Error);
     expect((startError as Error).message).toContain('streamer-discovered');
-    expect(cleanedUp).toBe(14);
+    expect(cleanedUp).toBe(NATIVE_LISTENER_COUNT - 1);
   });
 });

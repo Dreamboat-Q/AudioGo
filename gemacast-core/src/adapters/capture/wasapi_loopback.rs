@@ -530,11 +530,14 @@ unsafe fn drain_capture_packets(
         if should_poll {
             // Keep COM calls off the hot per-sample path. A 100 ms poll is
             // responsive to volume keys while avoiding one endpoint query per packet.
+            //
+            // `GetMute` is deliberately *not* consulted. Muting Windows must not
+            // silence the phone: that is a sync behaviour, not the volume stacking
+            // the app is supposed to do (phone gain x phone media volume x the PC
+            // level the user set). Reading the scalar alone means a muted-but-loud
+            // endpoint still streams at its volume, which is what was asked for.
             if let Ok(level) = unsafe { endpoint.GetMasterVolumeLevelScalar() } {
-                let muted = unsafe { endpoint.GetMute() }
-                    .map(|value| value.as_bool())
-                    .unwrap_or(false);
-                *master_gain = if muted { 0.0 } else { level.clamp(0.0, 1.0) };
+                *master_gain = level.clamp(0.0, 1.0);
             }
             *last_master_gain_poll = Some(now);
         }

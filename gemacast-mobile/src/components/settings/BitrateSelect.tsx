@@ -21,6 +21,14 @@ const BITRATE_OPTIONS: SelectOption<BitratePreset>[] = [
   { value: 'custom', label: '自定义码率', description: '自行指定码率' },
 ];
 
+const FLOOR_OPTIONS: SelectOption<string>[] = [
+  { value: '0', label: '不限制（跟随码率自适应）', description: 'CPU 吃紧时允许降到低码率换取流畅' },
+  { value: '48', label: '48 Kbps', description: '最低也要保住可听的人声' },
+  { value: '64', label: '64 Kbps', description: '常用下限，明显好于 48K' },
+  { value: '96', label: '96 Kbps', description: '音质优先，CPU 紧张时可能增加丢包风险' },
+  { value: '128', label: '128 Kbps', description: '接近默认高音质，最费 CPU' },
+];
+
 export function BitrateSelect() {
   const { settings } = useSettingsController();
   const [customKbps, setCustomKbps] = useState(String(settings.customBitrateKbps));
@@ -51,6 +59,18 @@ export function BitrateSelect() {
         value={settings.bitratePreset}
         onChange={handleSelect}
       />
+
+      <div className="mt-2">
+        <div className="mb-1 text-[0.9rem] font-medium text-muted-foreground">音质下限</div>
+        <CustomSelect
+          id="setting-bitrate-floor"
+          options={FLOOR_OPTIONS}
+          value={String(settings.minBitrateKbps)}
+          onChange={(value) => {
+            void settingsController.update({ minBitrateKbps: Number(value) });
+          }}
+        />
+      </div>
 
       {settings.bitratePreset === 'custom' && (
         <div className="mt-2 flex items-center gap-2 animate-[fade-in_200ms_ease-out]">

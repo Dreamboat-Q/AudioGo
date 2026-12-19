@@ -466,7 +466,34 @@ impl PlaybackOutput {
             macro_rules! start_oboe {
                 ($stream:expr) => {{
                     let burst = $stream.get_frames_per_burst();
-                    let _ = $stream.set_buffer_size_in_frames(burst * 2);
+                    // Two bursts of capacity is the smallest size that still
+                    // absorbs a scheduling hiccup without an underrun. With an
+                    // MMAP/exclusive stream the capacity is fixed by hardware and
+                    // this call is refused — logging the *granted* value is the
+                    // only way to know which of the two happened.
+                    let requested = burst * 2;
+                    let applied = $stream.set_buffer_size_in_frames(requested);
+                    let (set_ok, applied_frames) = match applied {
+                        Ok(frames) => (true, frames),
+                        Err(_) => (false, -1),
+                    };
+                    let granted = $stream.get_buffer_size_in_frames();
+                    let rate = $stream.get_sample_rate().max(1) as f64;
+                    let callback = $stream.get_frames_per_callback();
+                    tracing::info!(
+                        "[Oboe] Output buffer: burst={} frames ({}ms), requested={}, \
+                         set_ok={}, applied={}, granted={} frames (~{}ms), \
+                         frames_per_callback={}, latency_estimate={}ms",
+                        burst,
+                        burst as f64 * 1000.0 / rate,
+                        requested,
+                        set_ok,
+                        applied_frames,
+                        granted,
+                        granted as f64 * 1000.0 / rate,
+                        callback,
+                        (granted as f64 + callback as f64) * 1000.0 / rate,
+                    );
                     $stream
                         .start()
                         .map_err(|e| AudioError::OboeStreamStartFailed {

@@ -8,7 +8,7 @@ export function EmptyState() {
         <Radio className="relative h-6 w-6 text-primary" />
       </div>
       <p className="m-0 text-[0.9rem] font-semibold text-foreground">正在扫描局域网中的电脑…</p>
-      <p className="m-0 text-[0.8rem] text-muted-foreground">请确认电脑端 Audio-Go 已启动</p>
+      <p className="m-0 text-[0.8rem] text-muted-foreground">请确认电脑端 AudioGo 已启动</p>
     </div>
   );
 }

@@ -35,6 +35,10 @@ export function ConnectionMetricsView({
   const outputBufferMs = validLatencyMs(metrics.outputBufferMs);
   const networkRttMs = validLatencyMs(metrics.networkRttMs);
   const jitterMs = validLatencyMs(metrics.jitterMs);
+  const lossPct =
+    typeof metrics.lossPct === 'number' && Number.isFinite(metrics.lossPct)
+      ? Math.max(0, metrics.lossPct)
+      : null;
   const validHistory = history.filter((value) => validLatencyMs(value) !== null);
   const knownMinimum = knownMinimumLatencyMs(metrics.bufferMs, metrics.outputBufferMs);
   const estimatedPath = measuredPathLatencyMs(
@@ -57,6 +61,16 @@ export function ConnectionMetricsView({
   const outputQueueValue = outputBufferMs === null ? '不可用' : `${outputBufferMs} ms`;
   const networkRttValue = networkRttMs === null ? '无数据' : `${networkRttMs} ms`;
   const jitterValue = jitterMs === null ? '--' : `${jitterMs} ms`;
+  const lossValue = lossPct === null ? '--' : `${lossPct.toFixed(1)} %`;
+  // Session totals, in seconds: 10ms per frame. These are the two things you
+  // actually hear as a glitch — a syllable that vanished (frames dropped) and
+  // one that repeated (frames played twice).
+  const droppedMs = (metrics.droppedFrames ?? 0) * 10;
+  const replayedMs = (metrics.replayedFrames ?? 0) * 10;
+  const continuityClean = droppedMs === 0 && replayedMs === 0;
+  const continuityValue = continuityClean
+    ? '0 次'
+    : `丢 ${(droppedMs / 1000).toFixed(1)}s / 重 ${(replayedMs / 1000).toFixed(1)}s`;
 
   return (
     <div
@@ -129,11 +143,26 @@ export function ConnectionMetricsView({
             <span className="text-muted-foreground">抖动</span>
             <span className="tabular-nums">{jitterValue}</span>
           </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">丢包</span>
+            <span className="tabular-nums">{lossValue}</span>
+          </div>
+          <div className="col-span-2 flex justify-between gap-2 border-t border-border/40 pt-2">
+            <span className="text-muted-foreground">播放不连续（本次连接）</span>
+            <span
+              className={`tabular-nums ${
+                continuityClean ? 'text-status-ok' : 'text-status-warn'
+              }`}
+            >
+              {continuityValue}
+            </span>
+          </div>
         </div>
         <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
           该估算由手机缓冲驻留时间、实测网络往返时间的一半，以及 Android 输出队列组成。
           它不包含电脑端采集/编码延迟，也不包含最终 DAC
           或蓝牙编解码延迟，因此不是经过校准的实际听感延迟。 显示 ≥ 时，仅代表已知部分之和。
+          「播放不连续」统计本次连接中被丢弃和重复播放的音频时长，是吞字、叠字的客观依据。
         </p>
       </details>
     </div>

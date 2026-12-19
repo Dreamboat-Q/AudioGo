@@ -15,7 +15,19 @@ pub trait FrontendNotifier: Send + Sync {
 
     fn emit_streamer_connected(&self, ip: String);
 
-    fn emit_audio_telemetry(&self, latency: f32, is_active: bool, jitter_ms: f32);
+    /// `dropped_frames` / `replayed_frames` are the session's running
+    /// continuity counters: audio thrown away instead of played, and audio
+    /// played twice to refill. They are what a listener hears as a swallowed
+    /// or repeated syllable, so they are shown rather than logged.
+    fn emit_audio_telemetry(
+        &self,
+        latency: f32,
+        is_active: bool,
+        jitter_ms: f32,
+        loss_pct: f32,
+        dropped_frames: u32,
+        replayed_frames: u32,
+    );
 
     fn emit_output_buffer_ms(&self, output_buffer_ms: Option<f32>);
 

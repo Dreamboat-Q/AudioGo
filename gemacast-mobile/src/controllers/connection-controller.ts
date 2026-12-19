@@ -1,7 +1,8 @@
 import { useAppStore } from '../stores/app-store';
-import { tauriBridge } from '../core/tauri-bridge';
+import { tauriBridge, resolveBitrate } from '../core/tauri-bridge';
 import { GemaCastError } from '../core/error';
 import { getPresetConfig } from '../core/presets';
+import { AutoPresetSelector } from '../core/auto-preset';
 import { loadLastStreamer, rememberPcName, saveLastStreamer } from '../core/persistence';
 import { Status } from '../core/types';
 import type { AudioSource, DiscoveredStreamer, Result } from '../core/types';
@@ -10,6 +11,21 @@ import { ok, err } from '../core/types';
 const store = useAppStore;
 
 const AUTO_RECONNECT_DISCOVERY_SETTLE_MS = 1800;
+
+/**
+ * How often Auto re-measures the link while connected. Long enough to cost
+ * nothing (one local Wi-Fi band read, no traffic), short enough to catch a
+ * band change while the user is still watching the same video.
+ */
+const LINK_REFRESH_INTERVAL_MS = 120_000;
+
+/**
+ * How often Auto re-scores the preset from measured jitter. This is a pure
+ * in-memory read of the metrics the receive path already publishes — no probe,
+ * no traffic — so it can run often enough to react to a link that degrades
+ * mid-video without waiting for the next full re-measure.
+ */
+const AUTO_PRESET_INTERVAL_MS = 15_000;
 
 const TERMINAL_CONNECT_ERROR_CODES = [
   'pairing_cancelled',
@@ -64,6 +80,113 @@ async function connectWithRetry(
 
 export class ConnectionController {
   private disconnecting = false;
+
+  /**
+   * Auto preset re-evaluation timer.
+   *
+   * "Auto" used to be resolved once, from the link pair cached at connect time,
+   * so a phone that moved onto a worse band kept the old window forever. While
+   * connected we keep asking the backend to re-measure; a non-Auto preset is a
+   * no-op on the Rust side, so this is safe to run unconditionally.
+   */
+  private linkRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private autoPresetTimer: ReturnType<typeof setInterval> | null = null;
+  private autoSelector = new AutoPresetSelector();
+  private linkRefreshInFlight = false;
+
+  private startLinkRefresh() {
+    this.stopLinkRefresh();
+    this.linkRefreshTimer = setInterval(() => {
+      void this.refreshLinkPair();
+    }, LINK_REFRESH_INTERVAL_MS);
+    this.autoPresetTimer = setInterval(() => {
+      void this.resolveAutoPreset();
+    }, AUTO_PRESET_INTERVAL_MS);
+  }
+
+  private stopLinkRefresh() {
+    if (this.linkRefreshTimer !== null) {
+      clearInterval(this.linkRefreshTimer);
+      this.linkRefreshTimer = null;
+    }
+    if (this.autoPresetTimer !== null) {
+      clearInterval(this.autoPresetTimer);
+      this.autoPresetTimer = null;
+    }
+    this.autoSelector.reset();
+    this.linkRefreshInFlight = false;
+  }
+
+  /**
+   * Auto preset resolution: score the measured link, pick the lowest-latency
+   * window that can still cover it, and publish *why* to the home screen.
+   *
+   * Only runs while the preset is `auto`; any explicit preset owns the config
+   * and this must not fight it.
+   */
+  private async resolveAutoPreset() {
+    const state = store.getState();
+    if (![Status.Connected, Status.Playing, Status.Paused].includes(state.status)) return;
+    if (state.settings.bufferPreset !== 'auto') {
+      this.autoSelector.reset();
+      if (state.autoResolution !== null) store.getState().patch({ autoResolution: null });
+      return;
+    }
+    const pair = state.networkLinkPair;
+    if (!pair) return;
+
+    const jitterMs = state.metrics.jitterMs ?? 0;
+    // Loss comes from the receive path's sequence-gap estimate. Unknown (null)
+    // is treated as zero rather than as a reason to widen the window: a link
+    // that has not reported loss yet is not a link that is losing audio.
+    const lossPct = state.metrics.lossPct ?? 0;
+    const decision = this.autoSelector.decide(
+      { link: pair.effective, jitterMs, lossPct },
+      Date.now(),
+    );
+    // Show the depth the pipeline actually holds, not a tier name: Auto computes
+    // a continuous estimate and the buffer is counted in whole 10 ms frames, so
+    // "13 ms needed → 20 ms / 2 frames" is the honest reading.
+    store.getState().patch({
+      autoResolution: {
+        presetId: decision.presetId,
+        presetLabel: `${decision.targetMs}ms/${decision.targetFrames}帧`,
+        reason: decision.reason,
+      },
+    });
+
+    if (!decision.changed) return;
+    try {
+      await tauriBridge.updateJitterConfig({ jitterConfig: decision.config });
+      console.info(
+        '[Auto] depth →',
+        `${decision.targetMs}ms`,
+        `(${decision.targetFrames} frames, needed ${decision.requiredMs}ms)`,
+        decision.reason,
+      );
+    } catch (error) {
+      console.warn('Failed to apply auto preset', error);
+    }
+  }
+
+  private async refreshLinkPair() {
+    const state = store.getState();
+    if (
+      this.linkRefreshInFlight ||
+      ![Status.Connected, Status.Playing, Status.Paused].includes(state.status)
+    ) {
+      return;
+    }
+    this.linkRefreshInFlight = true;
+    try {
+      const pair = await tauriBridge.refreshNetworkLinkPair();
+      if (pair) store.getState().setNetworkLinkPair(pair);
+    } catch (e) {
+      console.warn('Failed to refresh network link pair:', e);
+    } finally {
+      this.linkRefreshInFlight = false;
+    }
+  }
   private autoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private autoReconnectInProgress = false;
   private autoReconnectGeneration = 0;
@@ -245,6 +368,21 @@ export class ConnectionController {
 
       await connectWithRetry(args, 0, 300);
 
+      // Apply the saved quality floor right after the session exists. The floor
+      // is not part of the connect payload (it belongs to the bitrate control
+      // path), so a fresh session would otherwise run unfloored until the user
+      // touched the bitrate setting.
+      if (settings.minBitrateKbps > 0) {
+        tauriBridge
+          .changeAudioBitrate({
+            ip,
+            deviceId: state.deviceInfo.deviceId,
+            bitrate: resolveBitrate(settings.bitratePreset, settings.customBitrateKbps),
+            minBitrate: settings.minBitrateKbps * 1000,
+          })
+          .catch((e) => console.warn('Failed to apply quality floor:', e));
+      }
+
       tauriBridge
         .establishWebsocket({ streamerIp: ip, deviceId: state.deviceInfo.deviceId })
         .catch((e) => console.warn('WebSocket setup failed (non-fatal):', e));
@@ -268,8 +406,15 @@ export class ConnectionController {
 
       tauriBridge
         .getNetworkLinkPair()
-        .then((pair) => store.getState().setNetworkLinkPair(pair))
+        .then((pair) => {
+          store.getState().setNetworkLinkPair(pair);
+          // Resolve Auto right away, so the first seconds of playback already
+          // run on the scored preset instead of the generic window.
+          void this.resolveAutoPreset();
+        })
         .catch((e) => console.warn('Failed to fetch network link pair:', e));
+
+      this.startLinkRefresh();
 
       return ok(true);
     } catch (e) {
@@ -299,6 +444,7 @@ export class ConnectionController {
     }
 
     this.disconnecting = true;
+    this.stopLinkRefresh();
 
     const streamer = state.connectedStreamer;
     const retainedStreamer = streamer ?? state.lastConnectedStreamer;

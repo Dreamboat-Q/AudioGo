@@ -46,7 +46,11 @@ pub struct TrayManager {
     pub no_devices_placeholder: MenuItem,
     pub broadcast_toggle_item: MenuItem,
     pub quit_menu_item: MenuItem,
-    /// Manual "检查更新" menu item (always visible).
+    /// Disabled header row: app name, version, and how to reach the controls.
+    /// Kept as a field so the handle outlives `new()`.
+    _about_item: MenuItem,
+    /// Legacy "检查更新" handle. No longer appended to the menu (the updater is
+    /// gone), but still constructed because `app.rs` matches on its id.
     pub check_update_menu_item: MenuItem,
     /// Toggle for launching the app automatically on system startup.
     pub launch_on_startup_item: CheckMenuItem,
@@ -72,6 +76,15 @@ impl TrayManager {
     /// Create the tray icon and initial menu.
     pub fn new() -> Result<Self, tray_icon::Error> {
         let tray_menu = Menu::new();
+        // The PC side is tray-only on purpose: there is no WebView, no UI process
+        // and no compositor wakeup, which is the cheapest latency and memory
+        // profile available. That only works if the tray explains itself, so the
+        // first row names the app and states where the controls live.
+        let about_item = MenuItem::new(
+            format!("AudioGo {} · 后台运行（右键此图标）", env!("CARGO_PKG_VERSION")),
+            false,
+            None,
+        );
         let broadcast_toggle_item = MenuItem::new("停止音频传输", true, None);
         let connected_devices_submenu = Submenu::new("已连接的手机", true);
         let no_devices_placeholder = MenuItem::new("尚未连接设备", false, None);
@@ -86,17 +99,22 @@ impl TrayManager {
 
         let _ = connected_devices_submenu.append(&no_devices_placeholder);
 
+        let _ = tray_menu.append(&about_item);
+        let _ = tray_menu.append(&PredefinedMenuItem::separator());
         let _ = tray_menu.append(&broadcast_toggle_item);
         let _ = tray_menu.append(&PredefinedMenuItem::separator());
         let _ = tray_menu.append(&connected_devices_submenu);
         let _ = tray_menu.append(&PredefinedMenuItem::separator());
-        let _ = tray_menu.append(&check_update_menu_item);
+        // No "检查更新" entry: the app no longer ships an updater, and leaving a
+        // dead menu item that silently does nothing is worse than no item. The
+        // handle is still created because `TrayManager` owns the field, but it is
+        // never appended, so it never renders and never receives a click.
         let _ = tray_menu.append(&launch_on_startup_item);
         let _ = tray_menu.append(&quit_menu_item);
 
         let mut builder = TrayIconBuilder::new()
             .with_menu(Box::new(tray_menu.clone()))
-            .with_tooltip("Audio-Go");
+            .with_tooltip("AudioGo");
 
         let icon = load_icon().map_err(|e| {
             tray_icon::Error::OsError(std::io::Error::other(format!("托盘图标加载失败：{e}")))
@@ -113,6 +131,7 @@ impl TrayManager {
             connected_devices_submenu,
             broadcast_toggle_item,
             quit_menu_item,
+            _about_item: about_item,
             check_update_menu_item,
             launch_on_startup_item,
             update_menu_item: None,

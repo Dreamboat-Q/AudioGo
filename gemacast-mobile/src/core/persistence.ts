@@ -13,11 +13,17 @@ const LS_PC_NAMES = 'gemacast_pc_names';
  */
 const MAX_REMEMBERED_PC_NAMES = 64;
 
+/** Playback gain limits, mirrored by the Rust side (commands.rs). */
+export const MIN_GAIN_DB = -5;
+export const MAX_GAIN_DB = 24;
+
 const DEFAULT_AUTO_CONFIG = JITTER_PRESETS.find((p) => p.id === 'auto')!.config!;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
-  exclusiveMode: true,
+  // Exclusive mode and keep-screen-on were removed in 1.2.0: the former was
+  // inaudible in practice, the latter was pointless for a screen-off use case.
+  exclusiveMode: false,
   keepScreenOn: false,
   autoReconnect: true,
   bufferPreset: 'auto',
@@ -25,7 +31,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   savedPresets: [],
   bitratePreset: '128',
   customBitrateKbps: 128,
+  // Quality floor in Kbps (0 = no floor). Sent to the PC so its adaptive
+  // encoder never drops below this under CPU pressure.
+  minBitrateKbps: 0,
   gainDb: 0,
+  // Windows volume is still folded into the phone volume (multiplicative), which
+  // is what the user actually wants. Only the mute-following behaviour is gone.
   matchPcVolume: true,
 };
 
@@ -51,15 +62,22 @@ function sanitizeSettings(value: unknown): AppSettings {
     incoming.customBitrateKbps! <= 512
       ? incoming.customBitrateKbps!
       : DEFAULT_SETTINGS.customBitrateKbps;
+  const minBitrateKbps =
+    Number.isInteger(incoming.minBitrateKbps) &&
+    incoming.minBitrateKbps! >= 0 &&
+    incoming.minBitrateKbps! <= 512
+      ? incoming.minBitrateKbps!
+      : DEFAULT_SETTINGS.minBitrateKbps;
   const gainDb =
     typeof incoming.gainDb === 'number' && Number.isFinite(incoming.gainDb)
-      ? Math.min(12, Math.max(-24, incoming.gainDb))
+      ? Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, incoming.gainDb))
       : DEFAULT_SETTINGS.gainDb;
-  const matchPcVolume =
-    typeof incoming.matchPcVolume === 'boolean'
-      ? incoming.matchPcVolume
-      : DEFAULT_SETTINGS.matchPcVolume;
-  const savedPresets = Array.isArray(incoming.savedPresets)
+  // Hard-forced: the "match PC volume" switch is gone from the UI, but the
+  // *behaviour* it gated — phone gain being scaled by the PC level — is the
+  // layered volume control the app has always had and must keep. A stored
+  // `false` from an older install would silently disable that layering, so the
+  // value is pinned to true rather than read back.
+  const matchPcVolume = true;  const savedPresets = Array.isArray(incoming.savedPresets)
     ? incoming.savedPresets
         .filter((preset): preset is SavedPreset => Boolean(preset?.name && preset.config))
         .map((preset) => ({
@@ -72,7 +90,12 @@ function sanitizeSettings(value: unknown): AppSettings {
   return {
     ...DEFAULT_SETTINGS,
     ...normalizedIncoming,
+    // Hard-forced: the settings no longer exist in the UI, so a value left over
+    // from an older install must not keep exclusive mode / screen wake active.
+    exclusiveMode: false,
+    keepScreenOn: false,
     customBitrateKbps,
+    minBitrateKbps,
     gainDb,
     matchPcVolume,
     customJitterConfig: sanitizeJitterConfig(incoming.customJitterConfig, DEFAULT_AUTO_CONFIG),

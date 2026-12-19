@@ -3,6 +3,11 @@ use crate::traits::{ConnectParams, ResumeParams};
 use gemacast_core::domain::types::DeviceId;
 use tauri::State;
 
+/// Playback gain limits. Mirrored by the frontend (`MIN_GAIN_DB` / `MAX_GAIN_DB`
+/// in `gemacast-mobile/src/core/persistence.ts`) and by `GainSlider`.
+pub const MIN_GAIN_DB: f32 = -5.0;
+pub const MAX_GAIN_DB: f32 = 24.0;
+
 #[tauri::command]
 pub async fn notify_streaming_stopped(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.notify_streaming_stopped().await;
@@ -215,20 +220,22 @@ pub async fn change_audio_bitrate(
     ip: String,
     device_id: DeviceId,
     bitrate: Option<i32>,
+    min_bitrate: Option<i32>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     tracing::info!(
-        "[Cmd] change_audio_bitrate: ip={}, device={:?}, bitrate={:?}",
+        "[Cmd] change_audio_bitrate: ip={}, device={:?}, bitrate={:?}, min={:?}",
         ip,
         device_id,
-        bitrate
+        bitrate,
+        min_bitrate
     );
     let ip_addr = ip
         .parse()
         .map_err(|e: std::net::AddrParseError| e.to_string())?;
     state
         .audio
-        .change_audio_bitrate(ip_addr, device_id, bitrate)
+        .change_audio_bitrate(ip_addr, device_id, bitrate, min_bitrate)
         .await
 }
 
@@ -278,7 +285,7 @@ fn playback_gain_linear(gain_db: f32) -> Result<f32, String> {
     if !gain_db.is_finite() {
         return Err("Playback gain dB must be finite".to_string());
     }
-    let clamped_db = gain_db.clamp(-24.0, 12.0);
+    let clamped_db = gain_db.clamp(MIN_GAIN_DB, MAX_GAIN_DB);
     Ok(10f32.powf(clamped_db / 20.0))
 }
 
@@ -341,14 +348,48 @@ pub fn get_network_link_pair(state: State<'_, AppState>) -> Option<NetworkLinkPa
     })
 }
 
+/// Re-measures the phone link and, in Auto, re-derives the jitter window.
+///
+/// `get_network_link_pair` only replays the connect-time cache; this one is the
+/// timer-driven path that lets Auto follow the network instead of freezing it.
+#[tauri::command]
+pub async fn refresh_network_link_pair(
+    state: State<'_, AppState>,
+) -> Result<Option<NetworkLinkPairInfo>, String> {
+    let phone_link = crate::services::discovery::DiscoveryService::new(
+        state.network.as_ref(),
+        state.platform.as_ref(),
+    )
+    .phone_link();
+
+    let Some(pair) = state.audio.refresh_network_link_pair(phone_link).await else {
+        return Ok(None);
+    };
+    let effective = pair.effective_link();
+    Ok(Some(NetworkLinkPairInfo {
+        phone: pair.phone,
+        pc: pair.pc,
+        effective,
+        effective_label: network_link_label(effective),
+    }))
+}
+
 #[cfg(test)]
 mod playback_gain_tests {
-    use super::playback_gain_linear;
+    use super::{MAX_GAIN_DB, MIN_GAIN_DB, playback_gain_linear};
 
     #[test]
     fn playback_gain_clamps_to_the_supported_db_range() {
-        assert!((playback_gain_linear(-30.0).unwrap() - 10f32.powf(-24.0 / 20.0)).abs() < 1e-6);
-        assert!((playback_gain_linear(20.0).unwrap() - 10f32.powf(12.0 / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(-30.0).unwrap() - 10f32.powf(MIN_GAIN_DB / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(40.0).unwrap() - 10f32.powf(MAX_GAIN_DB / 20.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn playback_gain_supports_the_full_new_range() {
+        assert_eq!(MIN_GAIN_DB, -5.0);
+        assert_eq!(MAX_GAIN_DB, 24.0);
+        assert!((playback_gain_linear(24.0).unwrap() - 10f32.powf(24.0 / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(12.0).unwrap() - 10f32.powf(12.0 / 20.0)).abs() < 1e-6);
     }
 
     #[test]

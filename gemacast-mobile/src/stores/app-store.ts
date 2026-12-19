@@ -20,6 +20,9 @@ const EMPTY_METRICS: Metrics = {
   networkRttMs: null,
   jitterMs: null,
   outputBufferMs: null,
+  lossPct: null,
+  droppedFrames: 0,
+  replayedFrames: 0,
 };
 
 function createInitialState(deviceInfo: DeviceInfo): AppState {
@@ -44,6 +47,7 @@ function createInitialState(deviceInfo: DeviceInfo): AppState {
     streamerCapabilities: null,
     processList: [],
     networkLinkPair: null,
+    autoResolution: null,
     exclusiveSupported: true,
     pcOutputVolume: null,
     pcOutputMuted: null,

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gemacast_core::control::types::ConnectReq;
-use gemacast_core::domain::types::{AudioSource, DeviceId, JitterConfig, LinkPair};
+use gemacast_core::domain::types::{AudioSource, DeviceId, JitterConfig, LinkPair, NetworkLink};
 #[cfg(target_os = "android")]
 use gemacast_core::network::NetworkInterfaces;
 
@@ -522,6 +522,54 @@ impl AudioService {
         Ok(())
     }
 
+    /// Re-measures the phone-side link and, while the session runs in Auto,
+    /// re-applies the network-aware override.
+    ///
+    /// Auto used to be resolved exactly once, from the pair cached at connect
+    /// time, so a phone that slid from a clean 5 GHz channel onto 2.4 GHz kept
+    /// the 5 GHz window for the whole session — the buffer stayed too shallow
+    /// for the new band and the audio starved. The UI calls this on a timer
+    /// (and on Wi-Fi changes); a non-Auto preset is left untouched.
+    pub async fn refresh_network_link_pair(&self, phone: NetworkLink) -> Option<LinkPair> {
+        let pair = {
+            let mut cached = self.cached_link_pair.lock().unwrap();
+            let current = (*cached)?;
+            if current.phone == phone {
+                current
+            } else {
+                let updated = LinkPair {
+                    phone,
+                    pc: current.pc,
+                };
+                *cached = Some(updated);
+                tracing::info!(
+                    "[AudioService] Phone link changed: {:?} → {:?}",
+                    current.phone,
+                    phone,
+                );
+                updated
+            }
+        };
+
+        let auto = self
+            .session
+            .session_info()
+            .await
+            .is_some_and(|info| info.jitter_config.is_auto_sentinel());
+        if auto {
+            let effective = JitterConfig::for_link_pair(pair);
+            tracing::info!(
+                "[AudioService] Auto re-evaluated on link refresh: {:?} → min={}ms cap={}ms",
+                pair.effective_link(),
+                effective.min_depth_ms,
+                effective.comfort_cap_ms,
+            );
+            self.session.update_jitter_config(effective).await;
+        }
+
+        Some(pair)
+    }
+
     pub async fn set_volume(&self, linear: f32) -> Result<(), String> {
         if !linear.is_finite() || linear < 0.0 {
             return Err("Playback gain must be finite and non-negative".to_string());
@@ -619,9 +667,10 @@ impl AudioService {
         ip: IpAddr,
         device_id: DeviceId,
         bitrate: Option<i32>,
+        min_bitrate: Option<i32>,
     ) -> Result<(), String> {
         let client = self.client_factory.create(ip);
-        client.change_bitrate(device_id, bitrate).await?;
+        client.change_bitrate(device_id, bitrate, min_bitrate).await?;
         self.session.update_bitrate(bitrate).await;
         Ok(())
     }
@@ -1272,6 +1321,7 @@ mod tests {
                 "192.168.1.5".parse().unwrap(),
                 DeviceId("phone-1".into()),
                 Some(256000),
+                None,
             )
             .await
             .unwrap();
@@ -1307,6 +1357,7 @@ mod tests {
                 "192.168.1.5".parse().unwrap(),
                 DeviceId("phone-1".into()),
                 Some(256000),
+                None,
             )
             .await;
 
@@ -1687,14 +1738,21 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn mute_unmute_preserves_pc_level_and_user_gain_ratio() {
+        async fn pc_mute_does_not_silence_the_phone_but_keeps_the_reported_level() {
             let (session, service) = service();
             service.set_volume(0.8).await.unwrap();
             apply_pc_state(&service, 0.5, false).await;
             service.set_match_pc_volume(true).await.unwrap();
             session.take_calls();
+            // 1.2.0 removed mute-following: muting the PC must not silence the
+            // phone, because the two volumes are meant to *stack*.
             apply_pc_state(&service, 0.5, true).await;
-            assert_eq!(volumes(&session.take_calls()), vec![0.0]);
+            assert!(
+                volumes(&session.take_calls())
+                    .iter()
+                    .all(|v| (*v - 0.4).abs() < 0.0001),
+                "a PC mute must keep the stacked (non-zero) phone volume"
+            );
             assert_eq!(service.volume_mix().pc_level, Some(0.5));
             assert!(service.volume_mix().pc_muted);
             session.take_calls();
@@ -1792,7 +1850,7 @@ mod tests {
                 SessionCall::StartSession {
                     initial_volume,
                     ..
-                } if *initial_volume == 0.0
+                } if (*initial_volume - 0.35).abs() < 0.0001
             )));
             assert!(
                 !session_calls

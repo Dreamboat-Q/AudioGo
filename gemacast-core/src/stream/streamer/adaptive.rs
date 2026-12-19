@@ -48,7 +48,25 @@ pub(crate) struct AdaptiveEncoderProfile {
 }
 
 impl AdaptiveEncoderProfile {
+    #[allow(dead_code)] // exercised by the profile tests; the live path uses the floored form
     pub(crate) fn for_tier(tier: DegradationTier, requested: AudioBitrate) -> Self {
+        Self::for_tier_with_floor(tier, requested, None)
+    }
+
+    /// Same as [`Self::for_tier`], but the degraded bitrate is never pulled
+    /// below the user's quality floor.
+    ///
+    /// The floor is a *lower bound on the target bitrate*, not a request for
+    /// more: it can only shrink the degradation a pressure tier applies, never
+    /// push the encoder above `requested`. That ordering matters because the
+    /// floor is set from the phone while `requested` is the ceiling the user
+    /// picked in the same screen — a floor above the ceiling is user error and
+    /// must resolve to the ceiling rather than to the floor.
+    pub(crate) fn for_tier_with_floor(
+        tier: DegradationTier,
+        requested: AudioBitrate,
+        floor: Option<i32>,
+    ) -> Self {
         match requested {
             AudioBitrate::Uncompressed => Self {
                 bitrate: AudioBitrate::Uncompressed,
@@ -60,8 +78,13 @@ impl AdaptiveEncoderProfile {
                     DegradationTier::Yellow => (96_000, 2),
                     DegradationTier::Red => (64_000, 1),
                 };
+                let degraded = requested_bps.min(bitrate_cap);
+                let floored = match floor {
+                    Some(floor_bps) if floor_bps > 0 => degraded.max(floor_bps.min(requested_bps)),
+                    _ => degraded,
+                };
                 Self {
-                    bitrate: AudioBitrate::Opus(requested_bps.min(bitrate_cap)),
+                    bitrate: AudioBitrate::Opus(floored),
                     complexity,
                 }
             }
@@ -311,6 +334,59 @@ mod tests {
             watchdog.tick(healthy, Duration::from_secs(1));
         }
         assert_eq!(watchdog.tier(), DegradationTier::Green);
+    }
+
+    #[test]
+    fn quality_floor_caps_the_degradation_but_never_exceeds_the_request() {
+        // Red would cap at 64k; a 96k floor wins.
+        assert_eq!(
+            AdaptiveEncoderProfile::for_tier_with_floor(
+                DegradationTier::Red,
+                AudioBitrate::Opus(192_000),
+                Some(96_000),
+            )
+            .bitrate,
+            AudioBitrate::Opus(96_000)
+        );
+        // A floor above the request must resolve to the request, never upward.
+        assert_eq!(
+            AdaptiveEncoderProfile::for_tier_with_floor(
+                DegradationTier::Red,
+                AudioBitrate::Opus(48_000),
+                Some(128_000),
+            )
+            .bitrate,
+            AudioBitrate::Opus(48_000)
+        );
+        // Zero/None means "no floor": the tier cap applies untouched.
+        assert_eq!(
+            AdaptiveEncoderProfile::for_tier_with_floor(
+                DegradationTier::Red,
+                AudioBitrate::Opus(192_000),
+                Some(0),
+            )
+            .bitrate,
+            AudioBitrate::Opus(64_000)
+        );
+        assert_eq!(
+            AdaptiveEncoderProfile::for_tier_with_floor(
+                DegradationTier::Red,
+                AudioBitrate::Opus(192_000),
+                None,
+            )
+            .bitrate,
+            AudioBitrate::Opus(64_000)
+        );
+        // A floor below the cap changes nothing.
+        assert_eq!(
+            AdaptiveEncoderProfile::for_tier_with_floor(
+                DegradationTier::Yellow,
+                AudioBitrate::Opus(192_000),
+                Some(48_000),
+            )
+            .bitrate,
+            AudioBitrate::Opus(96_000)
+        );
     }
 
     #[test]

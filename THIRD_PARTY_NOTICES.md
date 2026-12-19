@@ -79,3 +79,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Prior art and design references (no code vendored)
+
+AudioGo is a from-scratch Rust implementation. The following open-source
+projects and specifications were read as design references; no source file from
+them is vendored in this repository, but several mechanisms are adaptations of
+their published algorithms, and they are credited here on purpose.
+
+| Project | License | What was adapted |
+| --- | --- | --- |
+| [WebRTC / `neteq`](https://webrtc.googlesource.com/src/+/main/modules/audio_coding/neteq) | BSD-3-Clause | The adaptive jitter buffer as a whole: target-delay controller, WSOLA time stretching (`accelerate` / `preemptive_expand`), packet-loss concealment fade schedule, and the pitch-search geometry (`kMaxLag`-style 15 ms search range, 4 kHz correlation domain). `gemacast-core/src/jitter/` is an independent reimplementation of these ideas in Rust. |
+| [audio-share (audio-share/mkckr0)](https://github.com/mkckr0/audio-share) | Apache-2.0 | Product-level behaviour, not code: persistent Android media session so a Bluetooth/assistant double-tap can resume playback after an arbitrary pause, and the notification quick-toggle pattern. |
+| [AudioRelay](https://audiorelay.net/) | proprietary (behaviour only) | UX reference for low-latency presets and for showing which preset automatically resolved to. |
+| [LAN Audio / AnPod and similar LAN streaming apps](https://github.com/search?q=lan+audio+stream) | various | Comparison baseline for latency/bitrate trade-offs in the preset table. |
+| [Opus codec](https://opus-codec.org/) (via `audiopus_sys`) | BSD-3-Clause | Codec itself; AudioGo runs it in `Application::LowDelay` (CELT-only) mode to keep algorithmic delay minimal. |
+| [Steamcommunity 302](https://github.com/steamcommunity/Steamcommunity_302) | (local dev tooling, not shipped) | Used only on the developer machine for network access during builds; not part of the product. |
+
+If you believe a mechanism here is a closer copy than "adaptation" of the above,
+open an issue and it will be re-attributed or rewritten.

@@ -27,7 +27,12 @@ pub trait StreamerControlClient: Send + Sync {
     async fn change_source(&self, device_id: DeviceId, source: AudioSource) -> Result<(), String>;
 
     /// Request the streamer to change the encoding bitrate for a device.
-    async fn change_bitrate(&self, device_id: DeviceId, bitrate: Option<i32>)
+    async fn change_bitrate(
+        &self,
+        device_id: DeviceId,
+        bitrate: Option<i32>,
+        min_bitrate: Option<i32>,
+    )
     -> Result<(), String>;
 
     /// Request the list of capturable processes from the streamer.

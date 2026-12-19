@@ -131,7 +131,7 @@ impl AudioStreamPlayer {
     pub async fn run_audio_receive_loop(
         mut self,
         streamer_ip_tx: Option<oneshot::Sender<String>>,
-        latency_tx: Option<mpsc::Sender<(f32, f32, f32)>>,
+        latency_tx: Option<mpsc::Sender<super::telemetry::PlaybackTelemetry>>,
         rtt_tx: Option<mpsc::Sender<f32>>,
         target_ip: Option<std::net::IpAddr>,
     ) -> Result<(), GemaCastError> {
