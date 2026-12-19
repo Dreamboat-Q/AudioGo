@@ -9,9 +9,40 @@ use crate::audio::{MAX_OPUS_PACKET_SIZE, SEQ_NUM_SIZE};
 use crate::jitter::RawPacket;
 use crate::ports::transport::AudioPacketTransport;
 use ringbuf::{HeapProd, traits::*};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use tokio::sync::{mpsc, oneshot};
+
+/// Swappable handle to the ring-buffer producer feeding the audio callback.
+///
+/// The playback worker rebuilds the Android output stream when a pause→start
+/// cycle drops it off the AAudio fast path (burst 4 ms → 20 ms, output queue
+/// 8 ms → 40 ms). A rebuilt stream needs a fresh ring buffer, so the worker
+/// installs the new producer here and the receive thread picks it up on its
+/// next push — no restart of the socket or the receive loop.
+#[derive(Clone)]
+pub(crate) struct PacketProducerSlot(Arc<Mutex<HeapProd<RawPacket>>>);
+
+impl PacketProducerSlot {
+    pub(crate) fn new(producer: HeapProd<RawPacket>) -> Self {
+        Self(Arc::new(Mutex::new(producer)))
+    }
+
+    fn push(&self, packet: RawPacket) -> Result<(), RawPacket> {
+        // The lock is only ever held for one try_push; a poisoned lock from an
+        // unrelated panic must not silence the audio path.
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .try_push(packet)
+    }
+
+    /// Install a producer that is backed by the rebuilt stream's ring buffer.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(crate) fn replace(&self, producer: HeapProd<RawPacket>) {
+        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = producer;
+    }
+}
 
 pub(crate) struct PacketReceiver;
 
@@ -22,7 +53,7 @@ impl PacketReceiver {
     )]
     pub(crate) fn spawn<T: AudioPacketTransport + 'static>(
         mut transport: T,
-        mut packet_producer: HeapProd<RawPacket>,
+        packet_producer: PacketProducerSlot,
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
         mut streamer_ip_tx: Option<oneshot::Sender<String>>,
@@ -153,7 +184,11 @@ impl PacketReceiver {
                 };
 
                 let seq_num = packet.seq_num;
-                diagnostics.sequence_received(seq_num);
+                // The sender airs each frame twice, ten milliseconds apart, so a
+                // lost burst costs no syllable. The second copy must never reach
+                // the jitter buffer: playing the same 10 ms twice is heard as a
+                // doubled word, which is the defect this build is chasing.
+                let fresh = diagnostics.sequence_received(seq_num);
                 let is_silence = packet.is_silence;
                 let is_uncompressed = packet.is_uncompressed;
                 let report_rms = latency_tx
@@ -177,10 +212,11 @@ impl PacketReceiver {
                 // Manual pause drops every packet. Automatic source-idle suspension
                 // drops only silence markers. The first real packet raises the wake
                 // edge; following packets populate the freshly reset jitter buffer.
-                let should_enqueue =
-                    playback_control.user_wants_playing() && !(source_is_suspended && is_silence);
+                let should_enqueue = fresh
+                    && playback_control.user_wants_playing()
+                    && !(source_is_suspended && is_silence);
 
-                if should_enqueue && packet_producer.try_push(packet).is_err() {
+                if should_enqueue && packet_producer.push(packet).is_err() {
                     diagnostics.queue_dropped();
                     tracing::warn!(
                         "[WARN] SPSC ring buffer full, dropped seq {}. Audio callback may be stalled.",
@@ -238,7 +274,7 @@ mod tests {
         let (drop_tx, _) = mpsc::channel(1);
         PacketReceiver::spawn(
             crate::testing::mocks::PacketSequence::new(results),
-            producer,
+            PacketProducerSlot::new(producer),
             Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicU32::new(0)),
             None,
@@ -343,7 +379,7 @@ mod tests {
 
         let handle = PacketReceiver::spawn(
             transport,
-            producer,
+            PacketProducerSlot::new(producer),
             latency_metric,
             Arc::new(AtomicU32::new(0)),
             None,
@@ -388,7 +424,7 @@ mod tests {
                 packet_to_send: Some(packet),
                 streamer_addr: "10.0.0.2:23558".parse().unwrap(),
             },
-            producer,
+            PacketProducerSlot::new(producer),
             Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicU32::new(0)),
             None,
@@ -424,7 +460,7 @@ mod tests {
                 packet_to_send: Some(ping),
                 streamer_addr: "10.0.0.1:50000".parse().unwrap(),
             },
-            producer,
+            PacketProducerSlot::new(producer),
             Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicU32::new(0)),
             None,

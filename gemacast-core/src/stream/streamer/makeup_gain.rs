@@ -1,0 +1,413 @@
+//! Send-side automatic make-up gain.
+//!
+//! WASAPI loopback captures the endpoint mix, i.e. *after* the Windows volume
+//! slider. With the slider at 39 % the captured waveform is about 8 dB quieter
+//! than the source — which is why "±0 dB" on the phone sounded tiny next to
+//! every other app, and why moving the manual gain slider (+8 dB or so) was the
+//! only way to hear it properly. The right amount changes whenever the PC
+//! slider moves, so a fixed phone-side number cannot track it.
+//!
+//! This stage levels the captured program toward a fixed average level before
+//! it is broadcast to the encoders. Design constraints, in order:
+//!
+//! * **Boost only.** Gain never drops below 1.0, so loud material is untouched.
+//! * **Bounded.** At most +24 dB (`MAX_GAIN`), so a quiet passage cannot be
+//!   blown up into noise.
+//! * **Steady, not reactive.** The level meter averages *power* and is
+//!   deliberately slow (1 s up / 3 s down); the gain only moves when the
+//!   desired value leaves a ±1.5 dB dead band around the current gain, and
+//!   then slews at a capped rate (3 dB/s up, 8 dB/s down). Tracking speech
+//!   syllable by syllable — which an earlier version did — makes the level
+//!   breathe audibly and writes a log line every couple of seconds.
+//! * **Quick first estimate.** A slow meter alone would take half a minute to
+//!   find the right boost after every (re)connect, so the first 200 ms of
+//!   non-silent audio set the gain in one step; the slow meter takes over
+//!   from there.
+//! * **Silence is skipped.** Frames below `SILENCE_RMS` neither move the
+//!   envelope nor get amplified, so the stage can never lift a noise floor.
+//! * **Per-frame peak guard.** A frame whose peak times the gain would pass
+//!   `PEAK_CEILING` is scaled back for that frame only; the slow gain keeps its
+//!   state so a single transient does not pump the level down (and a sudden
+//!   jump in source loudness can never clip while the gain is still slewing
+//!   down).
+//!
+//! Everything is per-sample multiply-add on the capture task (960 samples per
+//! 10 ms frame), so it adds no latency and no ordering change to the pipeline.
+
+/// Target average level the stage tries to restore, about −15 dBFS RMS —
+/// in the same range as mainstream music/video streaming loudness.
+const TARGET_RMS: f32 = 0.18;
+/// Target as mean power (RMS²). The envelope works on power, not amplitude:
+/// averaging amplitude slants low and then over-boosts.
+const TARGET_POWER: f32 = TARGET_RMS * TARGET_RMS;
+/// Boost ceiling: +24 dB (16× linear). Sized for the observed use case: the
+/// PC volume slider at ~15 % (≈ −16 dB) with speech near −25 dBFS RMS needs
+/// roughly +25 dB to land on the target; the extra headroom covers lower
+/// sliders without letting near-silence through (`SILENCE_RMS` gate).
+const MAX_GAIN: f32 = 16.0;
+/// Boost ceiling in dB — `20·log10(MAX_GAIN)`, kept as a literal so the
+/// clamp below and the docs cannot drift apart.
+const MAX_GAIN_DB: f32 = 24.08;
+/// Frames quieter than this (≈ −66 dBFS) are left alone and do not move the
+/// envelope. The encoder's own silence marker sits far below at −80 dBFS.
+const SILENCE_RMS: f32 = 0.0005;
+/// Per-frame sample ceiling after the gain; leaves headroom for the phone-side
+/// soft limiter.
+const PEAK_CEILING: f32 = 0.98;
+
+// 1 - exp(-dt / tau) for a 10 ms frame.
+/// Power envelope attack: tau 1.0 s. A sudden louder source reaches the new
+/// level within about a second, so the gain starts coming down promptly.
+const ENV_ATTACK_ALPHA: f32 = 0.00995;
+/// Power envelope release: tau 4 s. Long enough that pauses between words or
+/// sentences barely move the level meter, short enough to follow a deliberate
+/// Windows volume change within seconds.
+const ENV_RELEASE_ALPHA: f32 = 0.00250;
+/// Non-silent frames averaged for the first gain estimate (200 ms).
+const INIT_FRAMES: u32 = 20;
+/// No gain change while the desired gain stays within this many dB of the
+/// current gain — the hysteresis that stops the stage from chasing content.
+const DEADBAND_DB: f32 = 1.5;
+/// Fastest gain rise, dB per second: a +12 dB deficit is recovered in ~4 s.
+const SLEW_UP_DB_PER_SEC: f32 = 3.0;
+/// Fastest gain fall, dB per second: loud material sheds an old boost quickly.
+const SLEW_DOWN_DB_PER_SEC: f32 = 8.0;
+/// Duration of one processed frame, seconds (10 ms Opus frame).
+const FRAME_SECS: f32 = 0.01;
+
+/// Slow automatic make-up gain with the invariants described in the module docs.
+#[derive(Debug)]
+pub(crate) struct AutoMakeupGain {
+    /// Mean power of recent non-silent frames (linear, RMS²).
+    smoothed_power: f32,
+    gain: f32,
+    /// Sum of the first `INIT_FRAMES` non-silent frame powers; the first gain
+    /// estimate is the ratio of the target to their mean.
+    init_power_sum: f32,
+    init_frames: u32,
+    /// Set once the first estimate has been applied; until then `gain` is 1.0
+    /// and the frames pass through untouched.
+    initialized: bool,
+}
+
+impl AutoMakeupGain {
+    pub(crate) fn new() -> Self {
+        Self {
+            smoothed_power: TARGET_POWER,
+            gain: 1.0,
+            init_power_sum: 0.0,
+            init_frames: 0,
+            initialized: false,
+        }
+    }
+
+    fn clamp_gain(gain: f32) -> f32 {
+        gain.clamp(1.0, MAX_GAIN)
+    }
+
+    /// Current steady gain (linear). Logged by the capture loop; the per-frame
+    /// peak guard is deliberately not reflected here.
+    pub(crate) fn gain(&self) -> f32 {
+        self.gain
+    }
+
+    /// Apply the current make-up gain in place and return the linear gain that
+    /// was actually used for this frame (after the peak guard).
+    pub(crate) fn process(&mut self, samples: &mut [f32]) -> f32 {
+        if samples.is_empty() {
+            return self.gain;
+        }
+
+        let mut sum_sq = 0.0f32;
+        let mut peak = 0.0f32;
+        for &sample in samples.iter() {
+            sum_sq += sample * sample;
+            let magnitude = sample.abs();
+            if magnitude > peak {
+                peak = magnitude;
+            }
+        }
+        let rms = (sum_sq / samples.len() as f32).sqrt();
+
+        if rms < SILENCE_RMS {
+            // Quiet passage: hold the envelope and gain, leave the samples as-is.
+            return self.gain;
+        }
+
+        let power = rms * rms;
+        if !self.initialized {
+            self.init_power_sum += power;
+            self.init_frames += 1;
+            if self.init_frames < INIT_FRAMES {
+                // Still estimating: the frame passes through at unity.
+                return self.gain;
+            }
+            // First estimate from the 200 ms mean: set the gain in one step so
+            // a fresh session (or the first sound after silence) is at level
+            // within a fifth of a second instead of waiting out the slow meter.
+            let mean_power = (self.init_power_sum / self.init_frames as f32)
+                .max(SILENCE_RMS * SILENCE_RMS);
+            self.smoothed_power = mean_power;
+            self.gain = Self::clamp_gain((TARGET_POWER / mean_power).sqrt());
+            self.initialized = true;
+        } else {
+            let alpha = if power > self.smoothed_power {
+                ENV_ATTACK_ALPHA
+            } else {
+                ENV_RELEASE_ALPHA
+            };
+            self.smoothed_power += (power - self.smoothed_power) * alpha;
+        }
+
+        // Desired steady gain in dB: how far the level sits below the target.
+        // Never negative (boost only) and never past the ceiling.
+        let desired_db = 10.0
+            * (TARGET_POWER / self.smoothed_power.max(SILENCE_RMS * SILENCE_RMS)).log10();
+        let desired_db = desired_db.clamp(0.0, MAX_GAIN_DB);
+
+        let gain_db = 20.0 * self.gain.log10();
+        let error_db = desired_db - gain_db;
+        if error_db.abs() > DEADBAND_DB {
+            let slew = if error_db < 0.0 {
+                SLEW_DOWN_DB_PER_SEC
+            } else {
+                SLEW_UP_DB_PER_SEC
+            };
+            let step = (slew * FRAME_SECS).min(error_db.abs());
+            let next_db = (gain_db + error_db.signum() * step).clamp(0.0, MAX_GAIN_DB);
+            self.gain = Self::clamp_gain(10.0f32.powf(next_db / 20.0));
+        }
+
+        let applied = if peak > 0.0 {
+            self.gain.min(PEAK_CEILING / peak)
+        } else {
+            self.gain
+        };
+        if (applied - 1.0).abs() > f32::EPSILON {
+            for sample in samples.iter_mut() {
+                *sample *= applied;
+            }
+        }
+        applied
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAME: usize = 960;
+
+    fn tone(amplitude: f32, phase: &mut f32) -> Vec<f32> {
+        (0..FRAME)
+            .map(|i| {
+                // 1 kHz-ish at 48 kHz, stereo interleaved: same value on both channels.
+                let t = (*phase + i as f32) / 48.0;
+                amplitude * (t * std::f32::consts::TAU).sin()
+            })
+            .collect()
+    }
+
+    fn gain_db(gain: f32) -> f32 {
+        20.0 * gain.log10()
+    }
+
+    #[test]
+    fn the_two_ceiling_constants_agree() {
+        assert!(
+            (gain_db(MAX_GAIN) - MAX_GAIN_DB).abs() < 0.01,
+            "MAX_GAIN ({MAX_GAIN}x) is {:.2} dB but MAX_GAIN_DB says {MAX_GAIN_DB}",
+            gain_db(MAX_GAIN)
+        );
+    }
+
+    #[test]
+    fn quiet_programme_is_boosted_toward_the_target() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        let mut gain = 1.0;
+        // 45 s of a −26 dBFS tone (0.05 amplitude → RMS ≈ 0.035).
+        for _ in 0..4500 {
+            let mut frame = tone(0.05, &mut phase);
+            phase += FRAME as f32;
+            gain = stage.process(&mut frame);
+        }
+        // Target is 0.18 RMS vs. 0.035 RMS measured → +14.1 dB, under the +24 dB cap.
+        let expected_db = 20.0 * (TARGET_RMS / (0.05 / std::f32::consts::SQRT_2)).log10();
+        let settled_db = gain_db(gain);
+        assert!(
+            (settled_db - expected_db).abs() <= DEADBAND_DB + 0.1,
+            "gain {settled_db:.2} dB should settle within the dead band of {expected_db:.2} dB"
+        );
+        assert!(gain > 3.0 && gain <= MAX_GAIN);
+    }
+
+    /// A slow steady-state meter must not delay the first boost: a freshly
+    /// started session would play the first half minute too quietly. The first
+    /// 200 ms of non-silent audio set the gain in one step; later movement is
+    /// left to the dead-banded slew.
+    #[test]
+    fn the_first_estimate_lands_within_a_few_frames() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        for _ in 0..40 {
+            let mut frame = tone(0.05, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+        }
+        let expected_db = 20.0 * (TARGET_RMS / (0.05 / std::f32::consts::SQRT_2)).log10();
+        let settled_db = gain_db(stage.gain);
+        assert!(
+            (settled_db - expected_db).abs() < 0.5,
+            "gain {settled_db:.2} dB should match the first estimate {expected_db:.2} dB after 40 frames"
+        );
+    }
+
+    #[test]
+    fn boost_never_exceeds_the_ceiling() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        let mut highest = 1.0f32;
+        for _ in 0..3000 {
+            let mut frame = tone(0.001, &mut phase);
+            phase += FRAME as f32;
+            highest = highest.max(stage.process(&mut frame));
+        }
+        assert!(highest <= MAX_GAIN + 1e-3, "gain {highest} passed the ceiling");
+    }
+
+    #[test]
+    fn loud_material_is_left_alone() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        let mut gain = 1.0;
+        for _ in 0..50 {
+            let mut frame = tone(0.6, &mut phase);
+            phase += FRAME as f32;
+            gain = stage.process(&mut frame);
+        }
+        assert!(
+            (gain - 1.0).abs() < 1e-3,
+            "loud material must not be attenuated or boosted, got {gain}"
+        );
+    }
+
+    #[test]
+    fn silence_is_neither_measured_nor_amplified() {
+        let mut stage = AutoMakeupGain::new();
+        let mut frame = vec![0.00001f32; FRAME];
+        let gain = stage.process(&mut frame);
+        assert_eq!(gain, 1.0);
+        assert!(frame.iter().all(|s| (*s - 0.00001).abs() < 1e-9));
+    }
+
+    #[test]
+    fn gain_drops_quickly_when_the_source_gets_louder() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        // 15 s of a quiet tone: the boost comes up to roughly +9 dB.
+        for _ in 0..1500 {
+            let mut frame = tone(0.02, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+        }
+        let before_db = gain_db(stage.gain);
+        assert!(before_db > 6.0, "quiet tone should have raised the boost, got {before_db:.1} dB");
+        // The very first loud frame is already capped by the stateless peak guard.
+        let mut loud = tone(0.9, &mut phase);
+        let applied = stage.process(&mut loud);
+        assert!(applied < 1.2, "applied gain {applied} should have dropped");
+        assert!(
+            loud.iter().all(|s| s.abs() <= PEAK_CEILING + 1e-3),
+            "no sample may pass the peak ceiling"
+        );
+        // A sustained louder source sheds the boost: the envelope rises with a
+        // 1 s time constant and the gain then falls at up to 8 dB/s until it is
+        // inside the dead band of the (boost-free) target.
+        let mut peak = 0.0f32;
+        for _ in 0..500 {
+            let mut frame = tone(0.4, &mut phase);
+            phase += FRAME as f32;
+            peak = peak.max(stage.process(&mut frame));
+        }
+        let after_db = gain_db(stage.gain);
+        assert!(
+            before_db - after_db > 5.0,
+            "sustained loud passage should shed the boost: {before_db:.1} → {after_db:.1} dB"
+        );
+        assert!(peak <= MAX_GAIN + 1e-3);
+    }
+
+    #[test]
+    fn a_single_transient_does_not_slam_the_gain_state() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        for _ in 0..400 {
+            let mut frame = tone(0.02, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+        }
+        let before = stage.gain;
+        let mut spike = vec![0.95f32; FRAME];
+        let applied = stage.process(&mut spike);
+        assert!(applied < 1.1, "the spike frame itself is peak-limited");
+        assert!(spike.iter().all(|s| s.abs() <= PEAK_CEILING + 1e-3));
+        // The per-frame guard is stateless; the slow gain barely moved.
+        assert!(
+            stage.gain > before * 0.9,
+            "gain state fell from {before} to {}",
+            stage.gain
+        );
+    }
+
+    /// Speech is not a steady tone: syllables swing 6–12 dB several times a
+    /// second. The earlier implementation chased that swing and audibly
+    /// "breathed" between 17.5 and 24 dB. Once settled, the steady gain must
+    /// stay put — count how often it moves by ≥ 0.5 dB across two minutes of
+    /// bursting speech-like input and how far it drifts.
+    #[test]
+    fn gain_does_not_breathe_on_bursty_speech_like_input() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        let mut min_db = f32::INFINITY;
+        let mut max_db = f32::NEG_INFINITY;
+        let mut moves = 0u32;
+        let mut last_db: Option<f32> = None;
+        // 150 s of alternating bursts: 300 ms at −22 dBFS, 200 ms at −30 dBFS,
+        // plus a 750 ms pause every 4 s (word / sentence gaps).
+        for frame_index in 0..15000 {
+            let t_s = frame_index as f32 * FRAME_SECS;
+            let in_gap = (t_s % 4.0) > 3.25;
+            let amp = if in_gap {
+                0.0
+            } else if ((t_s * 3.333) as u32) % 2 == 0 {
+                0.079
+            } else {
+                0.032
+            };
+            let mut frame = tone(amp, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+            if t_s >= 30.0 {
+                let db = gain_db(stage.gain);
+                min_db = min_db.min(db);
+                max_db = max_db.max(db);
+                if let Some(prev) = last_db {
+                    if (db - prev).abs() >= DEADBAND_DB * 0.5 {
+                        moves += 1;
+                    }
+                }
+                last_db = Some(db);
+            }
+        }
+        let swing = max_db - min_db;
+        assert!(
+            swing <= 3.0,
+            "steady gain drifted {swing:.1} dB over two minutes ({min_db:.1}..{max_db:.1})"
+        );
+        assert!(
+            moves <= 10,
+            "gain stepped by ≥0.75 dB {moves} times in 120 s — that is breathing"
+        );
+    }
+}

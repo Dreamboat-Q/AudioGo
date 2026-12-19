@@ -1,5 +1,5 @@
 import { useAppStore } from '../stores/app-store';
-import { tauriBridge, resolveBitrate } from '../core/tauri-bridge';
+import { tauriBridge, resolveBitrate, type ActiveSessionSnapshot } from '../core/tauri-bridge';
 import { GemaCastError } from '../core/error';
 import { getPresetConfig } from '../core/presets';
 import { AutoPresetSelector } from '../core/auto-preset';
@@ -24,8 +24,12 @@ const LINK_REFRESH_INTERVAL_MS = 120_000;
  * in-memory read of the metrics the receive path already publishes — no probe,
  * no traffic — so it can run often enough to react to a link that degrades
  * mid-video without waiting for the next full re-measure.
+ *
+ * Five seconds, not fifteen: with the selector's three-sample confirmation this
+ * is the shortest reaction that still averages over a burst, and the whole
+ * "Auto never comes down" report was measured in tens of seconds.
  */
-const AUTO_PRESET_INTERVAL_MS = 15_000;
+const AUTO_PRESET_INTERVAL_MS = 5_000;
 
 const TERMINAL_CONNECT_ERROR_CODES = [
   'pairing_cancelled',
@@ -558,6 +562,18 @@ export class ConnectionController {
     if (!state.settings.autoReconnect) return;
     if (state.status !== Status.Listening && state.status !== Status.Idle) return;
 
+    // The Rust side runs in a foreground service and can outlive the WebView:
+    // locking the phone may destroy/recreate the page while the audio session
+    // keeps playing. Ask the backend first — a live session is adopted as-is
+    // instead of being torn down and reconnected over.
+    const active = await tauriBridge.getActiveSession().catch((error) => {
+      console.warn('Failed to query active session:', error);
+      return null;
+    });
+    const afterQuery = store.getState();
+    if (afterQuery.status !== Status.Listening && afterQuery.status !== Status.Idle) return;
+    if (active && this.adoptActiveSession(active)) return;
+
     const streamer = loadLastStreamer();
 
     const wifiAvailable = await tauriBridge.getConnectionStatus().catch(() => state.wifiAvailable);
@@ -575,6 +591,70 @@ export class ConnectionController {
     if (state.discoveredStreamers.some((candidate) => !candidate.isOffline)) {
       await this.reconnectToBestPairedStreamer();
     }
+  }
+
+  /**
+   * Re-attach the UI to a backend session that is still alive.
+   *
+   * Returns false when the live session cannot be matched to a known PC (no
+   * discovered/cached record and no target IP), so the caller can fall through
+   * to the normal discovery/reconnect path.
+   */
+  private adoptActiveSession(session: ActiveSessionSnapshot): boolean {
+    const state = store.getState();
+    const lastStreamer = state.lastConnectedStreamer ?? loadLastStreamer();
+    const known =
+      [state.connectedStreamer, lastStreamer, ...state.discoveredStreamers].find(
+        (candidate): candidate is DiscoveredStreamer =>
+          !!candidate && candidate.deviceId === session.deviceId,
+      ) ?? undefined;
+
+    const fallbackIp = session.targetIp ?? null;
+    if (!known && !fallbackIp) return false;
+
+    const knownIp = known?.addr ? known.addr.split(':')[0] : null;
+    const ip = fallbackIp ?? knownIp;
+    if (!ip) return false;
+
+    const streamer: DiscoveredStreamer = {
+      deviceId: session.deviceId,
+      deviceName: known?.deviceName ?? session.deviceId,
+      addr: knownIp === ip && known ? known.addr : `${ip}:0`,
+      isOffline: false,
+    };
+
+    const discovered = state.discoveredStreamers.some((s) => s.deviceId === streamer.deviceId)
+      ? state.discoveredStreamers.map((s) => (s.deviceId === streamer.deviceId ? streamer : s))
+      : [...state.discoveredStreamers, streamer];
+
+    store.getState().patch({
+      connectedStreamer: streamer,
+      lastConnectedStreamer: streamer,
+      connectingStreamerId: null,
+      discoveredStreamers: discovered,
+      status: session.isPlaying ? Status.Playing : Status.Connected,
+      connectionHealth: 'ok',
+      reconnectAttempts: 0,
+      isLoading: false,
+      isSuspended: false,
+    });
+    console.info('[Session] Adopted live backend session for', streamer.deviceName);
+    saveLastStreamer(streamer);
+    rememberPcName(streamer.deviceId, streamer.deviceName);
+
+    void this.fetchAudioSources(streamer);
+    void this.refreshProcessList(streamer);
+
+    tauriBridge
+      .getNetworkLinkPair()
+      .then((pair) => {
+        store.getState().setNetworkLinkPair(pair);
+        void this.resolveAutoPreset();
+      })
+      .catch((e) => console.warn('Failed to fetch network link pair:', e));
+
+    this.startLinkRefresh();
+    return true;
   }
 
   async linkLost() {

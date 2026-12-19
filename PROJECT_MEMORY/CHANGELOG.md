@@ -1,11 +1,62 @@
 # Project memory changelog
 
+## 2026-12-19（第十三轮）— 真机日志复查：发包队列积压 / 自动补偿震荡与启动慢 / Under-delivery 误报 / exclusive 被拒定案 / 闪窗监测
+
+- **发包 pacer 队列积压（隐藏的 +25–40 ms 延迟）**：`[AudioSend] Window` 15:06 后 `max_queue_depth` 长期 2–4、`max_frame_age_us` 27–41 ms（健康时 qd=0、age 2.6–3.3 ms）。根因：`PacketPacer::sent()` 迟到后把 deadline 重锚到 `now+period/2`，丢掉的几毫秒永不追回；生产 100 帧/s、消费 <100 帧/s 时队列随机游走后滞留，且 UI 的“路径估算”不含这段积压。修复：`packet_pacer.rs` 新增 `expedite(now)`（`if self.deadline > now { self.deadline = now }`）+ 单测 `a_late_frame_should_pull_the_deadline_forward_to_now`；`udp_audio_sender.rs` 新增 `BACKLOG_EVIDENCE=5ms`，接收分支 `recv_age>=5ms` 就 `backlog_expedites+=1; pacer.expedite(received_at)`，report 多打 `backlog_expedites=`。实测（新 PC 版）：`max_queue_depth=0、backlog_expedites=0、max_recv_age_us 10–217µs、expired_frames=0`。
+- **自动响度补偿 AutoMakeupGain 重写（`makeup_gain.rs`）**：旧版慢升 τ1.5s/快降 τ0.12s + 无死区 + 逐帧触发 → 17.5–24 dB 持续震荡（15:06 后 345 条 `Auto makeup gain`，Σ|Δ|=350.8 dB，每分钟 14–58 条），听感音量“呼吸”。新版：功率包络 attack τ1s / release τ4s、死区 1.5 dB、slew 3 dB/s 升 / 8 dB/s 降、逐帧峰值守卫 ≤0.98 不变、日志节流（|Δ|≥1.5 dB 且 ≥10 s，`capture_instance.rs` 加 `last_gain_log`）；**首个 200 ms（INIT_FRAMES=20）用平均功率一步算出初值直接跳变**（原实测 25 s 才爬到 11.2 dB，稳态应 17–24 dB），之后再交给死区+slew。测试 9 条（含新增 `gain_does_not_breathe_on_bursty_speech_like_input`、`the_two_ceiling_constants_agree`、`the_first_estimate_lands_within_a_few_frames`）。
+- **`[JitterMgr] Under-delivery` 空闲后误报**：15:07/15:11/15:12/15:14 四次（如 `122 arrivals vs 434 expected over 4342ms`）全是暂停（callbacks 停）→ `trigger_reset()` 未重置 `LogWindow.started_at` 致窗口跨过静音期。修复 `jitter/manager.rs::trigger_reset()`：`mem::take(&mut self.log_window)`，把 tally 的 stale_rejects/skipped_frames/flush_discards/shed 折入 `diagnostics::add_dropped_frames`、`inserted_frames.round()` 折入 `add_replayed_frames`，再 `stats.take_arrival_count()` 清零；新测试 `stream_reset_restarts_the_depth_log_window`。
+- **exclusive 被小米系统拒（定案：不是参数问题）**：手机 logcat 每次建流都打印 `D/AudioStreamBuilder: UseAAudioApp mClientName :com.apir.gemacast()` → `final mmap policy is 1`（NEVER）→ `D/MiAudioPolicyManager(2350): Remove AUDIO_OUTPUT_FLAG_RAW and AUDIO_OUTPUT_FLAG_MMAP_NOIRQ for app[com.apir.gemacast] forbidding ull track route`。设备本身支持（`aaudio.mmap_policy=2`、`aaudio.mmap_exclusive_policy=2`、`/vendor/etc/audio_policy_configuration.xml` 有 `mmap_no_irq_out` i16/stereo/48000，dumpsys 路由存在），我们请求的 i16/stereo/48k/LowLatency 与 profile 完全一致。`stream.rs` 的 `supports_exclusive_mode()` 加 `AAUDIO_USAGE_GAME` 第二探针，实测仍 `granted=false, sharing=Shared, format=I16, rate=48000Hz`。结论：MIUI 按包名删第三方 ULL/MMAP 路由，无 root 无法绕过；Shared + LowLatency 仍走 fast path（`burst=192 frames (4ms)、granted=384 frames (~8ms)`）。
+- **闪窗复查 + 新记录器**：审计了计划任务（只有 NetWatch_P2_KeepAlive 的 wscript 与 AMD cncmd）、Run 键、启动目录、WMI 永久订阅（只有 SCM 事件转存）；用 25 ms 轮询 `EnumWindows` 实测 NetWatch `wscript → powershell -WindowStyle Hidden` 全程 6 s 无可见 `ConsoleWindowClass` 窗口；未找到现成周期源。新增 `Downloads\doubao\flashwatch\`：`flashwatch.ps1`（v2：50 ms 轮询新进程，发现 cmd/powershell/pwsh/wscript/cscript/conhost/mshta/WindowsTerminal/OpenConsole/node/bun 记录 pid、父进程、hwnd、title、命令行到 `flashwatch.log`；本机 `Register-WmiEvent Win32_ProcessStartTrace` 注册成功但 0 事件，改轮询）、`flashwatch_launch.vbs`（wscript Run 0 隐藏拉起）、登录计划任务 `FlashWatch_Recorder`（action=wscript.exe //nologo //B）；已自测记录到测试 cmd/powershell。下次再闪直接看该日志定位。
+- **验证汇总**：gemacast-core `cargo test --lib` **502 pass / 0 fail / 2 ignored**；Android-target `cargo check -p gemacast-core --lib --target aarch64-linux-android` exit 0；mobile host check 本轮未重跑，但 APK 已成功产出（编译通过）。
+- **装机**：PC Setup（23:47 重打并 `/S` 安装，installed exe SHA256 `77DDA318…59F539` == target\release\Audio-Go.exe）已重启运行；APK（19,618,444 B，SHA256 `5D79B421…F2A843BF`）23:43 `adb install -r` 并启动、15:43:13 自动连上 192.168.0.29。产物归档 `1.2.0-fix10\`：`AudioGo-1.2.0-fix10-Setup.exe` 4,743,796 B SHA256 `1C618C2A…26D3298`；`AudioGo-1.2.0-fix10-android-arm64.apk`。
+- **未验/待办**：23:47 后手机拔线（`adb devices` 为空），makeup gain 首 200 ms 一步收敛只过单测未再真机实测；手机端 starvation/conceal 在修 pacer 后的统计未取到新样本（上一版 15:43 只跑了 25 s 语音）；1.2.0 等用户说“1.2 可以了”才 commit/push/release。
+
+## 2026-12-19（第十二轮）— 锁屏恢复/不增益音小/暂停恢复重建/自动档防抖/手机端日志文件/安装器覆盖旧 exe
+
+- **锁屏切回掉成“仅搜索到”**：WebView 被系统重建/回前台时 Rust 会话还活着，前端 `reconnectOnAppOpen` 只认自身状态 → 被 `discovery.start` 压回 Listening。
+  Rust：`AudioService::active_session_info()`（`gemacast-mobile/src-tauri/src/services/audio/service.rs`）+ `get_active_session` 命令（`commands.rs`，Tauri async 命令带 `State<'_>` 必须返回 `Result<Option<ActiveSessionSnapshot>, String>`）+ `lib.rs` 注册；
+  TS：`tauri-bridge.getActiveSession()`、`connection-controller.reconnectOnAppOpen()` 先问后端，活会话直接 `adoptActiveSession()`（还原 Playing/Connected、设备卡、链路对、link refresh），否则走原重连；`discovery-controller.start()` 不再把活跃状态压回 Listening。connection/discovery 控制器单测已加。
+- **暂停→恢复掉 Oboe fast path（burst 192→960）**：`stream.rs` 新增 `frames_per_burst()`；`playback_worker.rs` 记录 healthy burst 基线，恢复后 `burst > 2×基线` → `[Oboe] Restart left the fast path (burst grew); rebuilding output stream` → 用 `StreamRebuilder` 重开流并换 `PacketProducerSlot`（`packet_receiver.rs`）→ `[Oboe] Rebuilt stream burst after resume`；`listener.rs` 提供 Android 专用 rebuild 闭包（新 ring 只在开流成功后发布）。
+  真机复验（22:36:55 源空闲挂起后恢复）：`[Playback] Starting output stream` → `[Oboe] Output buffer: burst=192 frames (4ms), requested=384, set_ok=true, applied=384, granted=384 frames (~8ms)`，恢复后仍在 4ms fast path；重建分支留作兜底。
+- **不增益时声音巨小**：新增 `gemacast-core/src/stream/streamer/makeup_gain.rs`（`AutoMakeupGain`：目标 RMS 0.18≈−15 dBFS，只升不降，上限 +24 dB，静音不动，慢升 τ1.5s / 快降 τ0.12s，逐帧峰值守卫 ≤0.98，6 条单测）。`capture_instance.rs` 每帧处理后送入编码器，稳态增益变化 ≥1 dB 打 `[Capture] Auto makeup gain X dB`。
+  真机实测：PC 主音量 2.6% 且 muted 时手机 `avg_rms` 0.0237–0.0671 / `max_rms` 0.06–0.14（修复前同条件 0.005–0.009 / 0.04–0.058），约 +12–17 dB；`pitch_conceals=0`。
+- **`is_auto_sentinel` 精确匹配 auto 默认配置**（`domain/types.rs`）：以前 `peak_decay_halflife_ms==0 && static.is_none()` 就把 JS 自动档算出来的 `20ms/400ms/None` 也当 sentinel 覆盖回 30ms（UI 却显示 20ms/2帧）。现在只认 presets 默认形状（25/1000/0/0.25/None），加测试。真机：`update_jitter_config: min_depth=20ms, cap=400ms, static=None` 被原样接受。
+- **自动档 10ms↔20ms 来回跳**：手机日志抓到 `update_jitter_config` 在 `20ms/2帧(auto)` 与 `10ms/1帧(static)` 间 15–100s 来回切（22:36:33 / 22:37:08 / 22:38:48 / 22:39:03 / 22:40:13），每次 `Config changed` 都会重预缓冲 + `Flush` 丢 1–2 帧（10–20ms 音频）。根因：`ultraEligible` 门限 jitter≤2ms 无迟滞，而 jitter 是整毫秒 EMA，2–3ms 抖一下就把 1 帧打回 2 帧、干净 60s 后再降回来。修复：`auto-preset.ts` 新增 `ultraHoldEligible` + `AUTO_ULTRA_HOLD_JITTER_MS = 4`——已在 1 帧时 jitter≤4ms 且丢包<0.5% 保持 1 帧；超出保持带才按原路径（1 帧差需 2 次连续样本）升回 2 帧；入门限不变（≤2ms×3 次+60s 冷却）。加 1 条测试（bun 368 pass）。
+- **手机端滚动日志文件（用户建议）**：`gemacast-mobile/src-tauri/src/logging.rs`（`RollingFileWriter`），Android 端 tracing 双写：logcat + `/storage/emulated/0/Android/data/com.apir.gemacast/files/logs/audiogo.log`，8 MiB 轮转 → `audiogo.1.log`；`adb shell` / `adb pull` 直接读，不怕 logcat 被 MIUI audit 刷爆或误 `logcat -c`。内容同 logcat 的 Rust 日志（1Hz `[JitterMgr] Depth`、`[AudioReceive]/[AudioSend] Window`、状态切换、`[Capture] Auto makeup gain` 等）。**启动顺序坑**：Rust 直接 `create_dir_all` 建 `/storage/emulated/0/Android/data/com.apir.gemacast` 失败（app 不能 mkdir 自己的 top-level `Android/data/<pkg>` 目录，只能由 framework 的 `getExternalFilesDir()` 建），22:53 那版 APK 装后日志文件没生成；改法：① `MainActivity.kt` `onCreate` 在 `super.onCreate` 前 `getExternalFilesDir(null)?.let { File(it, "logs").mkdirs() }`；② `RollingFileWriter` 改为惰性打开（首次写时 `Option<Sink>::open`，失败不缓存错误、下次写再试），`lib.rs` 固定挂上 file layer。重打 APK 后已验证 `files/logs/audiogo.log` 生成且写入。
+- **NSIS 静默安装覆盖旧 exe 失败**：`wix/nsis/AudioGo.nsi` Install 段复制前 `ExecWait "$WINDIR\Sysnative\taskkill.exe" /IM Audio-Go.exe /T /F`，并写诊断日志 `Stopped running instance (taskkill exit code: $0)`。此前旧进程锁 exe → NSIS `File` 静默跳过，安装器 exit 0 但 exe 没变（hash 对比发现）。重打 Setup 4.52 MB SHA256 `6B6BCD54D45BC9A188C816C321DD9E240BD8BB5F606227E0B983205430DA191B`，/S 安装后 hash 与产物一致。
+- **验证汇总**：core 497 tests pass（含 makeup 6 条）；mobile host `cargo check -p gemacast-mobile --lib` exit 0；Android-target `cargo check -p gemacast-core --lib --target aarch64-linux-android` exit 0；bun test 368 pass；tsc exit 0；真机（小米 13U，新 APK）自动重连、`arrivals=100 played=100 unplayed=0 skips=0 pitch_conceals=0 conceal_run=0`、`max_delivery_gap_us≈13ms`；PC `expired_frames=0`、`max_recv_age_us≈20–30µs`、`max_queue_depth=0–1`。**fix9 重打 APK**（含日志修复，SHA256 `26AB6CCD66B10EEF733B78831D5428A98DEE16F2D57A52F313D8A2296F8487CB`，19,615,468 bytes）已 `adb install -r` 并启动：`/storage/emulated/0/Android/data/com.apir.gemacast/files/logs/audiogo.log` 生成成功（23:06，adb shell 可直接 head/tail/grep）；自动重连后 `update_jitter_config: min_depth=20ms, cap=400ms, static=None` 仅 1 次，随后 >90s 无 `Config changed`；期间一次 starvation（`max_gap=16.8` 帧≈168ms，PC `expired_frames=0`、`max_queue_depth=3`），自适应深度 2→22→…→4 自动回升/回落，档位未切。手机当时锁屏（MIUI 拒绝 adb input 注入，无法解锁），WebView 侧自动档决策是否在线未实证（hold band 由单测覆盖）。
+- **待办/未验**：图标外观用户未确认；锁屏 WebView 重建→adopt 仅单测（adb 无法锁屏/无法强制 WebView 重建）；自动档 hold band 真机解锁态待用户用起来后看日志确认；fix9 已归档 `1.2.0-fix9\`（APK+Setup）；git 未 commit/push（等用户说“1.2 可以了”）。
+
+## 2026-12-19（第十一轮）— 叠字根因：Windows 15.6ms 定时粒度，PC 启动 timeBeginPeriod(1) 修复
+
+- **现象**：1.2.0 叠字（pitch conceal 重复上一帧）比 1.0 还重。
+- **仪器证据（修复前）**：PC `[AudioSend]` 每秒 `expired_frames=16-20`、`max_queue_depth=4-5`、
+  `max_recv_age_us=38-41ms`、`Frame expired at send deadline deadline_lag_us=7.7-14.9ms`；
+  采集侧 `[CaptureLoop] wakes=100 frames=100 max_backdate_us=0 max_wake_gap_us=10.1ms`（正常）。
+  手机 `[AudioReceive] observed_sequence_loss_percent=12.8-14.2`、`[JitterMgr] arrivals=77-88,
+  played=60-70, skips=15-19, pitch_conceals=24-30, conceal=20-44% of 50 callbacks`。
+- **根因**：发包任务的 10ms 节拍由 `tokio::time::sleep_until(pacer.deadline)` 驱动。Windows 默认
+  进程定时粒度 15.6ms：实测 `10×Thread.Sleep(5)` 默认 146ms，`timeBeginPeriod(1)` 后 51ms，
+  `timeEndPeriod(1)` 又回 157ms。每次 sleep 超时 7-15ms → 发包循环只有 ~82 帧/秒而采集 100 帧/秒
+  → 排队超过 `MAX_SEND_AGE=40ms` 的帧每秒被扔 16-20 帧 → 手机每秒只有 ~82 个唯一序号却按 100 帧/秒
+  消费 → 抖动缓冲饥饿 → pitch conceal 重复上一帧 → 听成叠字。
+- **修复**：`gemacast-pc/src/main.rs` 的 `main()` 开头（`#[cfg(target_os = "windows")]`）调
+  `winmm::timeBeginPeriod(1)` 并持有整个进程生命周期（不调 timeEndPeriod）。
+- **验证（修复后，同机同 wav：`_tools\test_speech.wav` + `_tools\play_loop.ps1`）**：
+  PC `expired_frames=0`、`max_queue_depth=0`、`max_recv_age_us=10-25ms`、`max_frame_age_us=3.2-4.2ms`；
+  手机 `arrivals=100/101, played=100, skips=0, skipped_frames=0, pitch_conceals=0, conceal_run=0`、
+  `observed_sequence_loss_percent=0.0`、`effective_target=3`（UI 自动档显示 `20ms/2帧`，不再拉满 120ms/12帧）。
+- **只改 PC，不用重装手机 APK**（fix7 APK 继续用）。构建：`_tools\build-nsis.ps1` 产物
+  `audiogo-git\AudioGo-Setup.exe` SHA256 `9C532C12AA6762D5508F21B1561E28FFA6501AD33AFF746E85C0012DD883E306`。
+- 临时诊断已清：`capture_instance.rs` 的 `[CaptureLoop]` 每秒日志已删回原样；`udp_audio_sender.rs` 保留
+  `max_recv_age_us/expired_recv_frames/max_queue_depth` 三个有用计数和最多 5 条的 `Frame expired` warn。
+
 ## 2026-12-19（第十轮）— v1.2.0 真正发布：本地构建三资产 + REST 上传，tag 触发已隔离
 
 - **发布链路**（本地机器，非 CI）：
   1. PC：`cargo build -p gemacast-pc --release`（`_tools\build-pc-release.bat` 用 cmd 跑会报
      `'pc' is not recognized`，疑似 .bat 编码问题；改 PowerShell 设 PATH 直接跑 cargo）。
-  2. Android `.so`：必须在**纯 ASCII 路径**编译（NDK lld 不接受 `豆包本地文件` 的 GBK 字节，
+  2. Android `.so`：必须在**纯 ASCII 路径**编译（NDK lld 不接受 `doubao` 的 GBK 字节，
      8.3 短路径和 junction 都会被解析回中文真实路径）。做法是 `robocopy` 仓库到
      `C:\Users\Administrator\Downloads\ag`（排除 target），在那边
      `cargo build -p gemacast-mobile --lib --release --target aarch64-linux-android`。
@@ -38,7 +89,7 @@
 - `e1773bb`：一帧以内的加深不单独触发重配（每改一次 config 会 `is_prebuffering = true` 并可能冲刷到
   1.5×target，换 10 ms 地板不划算）；≥2 帧立即加深，差 1 帧需连续 2 次（15 s 采样）。
 - 全仓复核补：`OPUS_FRAME_SIZE = 480`（10 ms）是深度量化粒度，13/17 ms 经 `ms_to_frames_ceil` 都会落到
-  2 帧；要让它们真实存在只能把帧长改 5 ms，方案写在 `PLAN_1.3.md`，不进 1.2.0。
+  2 帧；要让它们真实存在只能把帧长改 5 ms，方案写在 `PLAN_1.3.md`（1.3.0 号已被 2026-12-20 修复版占用，已改名 `PLAN_1.4_5MS_FRAMES.md`），不进 1.2.0。
 - 基线：core 485（2 ignored）/ mobile 94 / pc 82 / 前端 363 / typecheck 0 / clippy 0 warning（`--all-targets` 三 crate）。
 - 发布：tag `v1.2.0`，Release 上传 Setup / portable / apk 三个资产（实际执行见第十轮；`main` 受分支
   保护没有快进，停在 v1.1.0 的 `1961c24`）。
@@ -60,7 +111,7 @@
 
 ## 2026-12-18 — 1.2.0 工作分支（未发布）
 
-- 分支 `release/1.2.0`。本地 git 仓库 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`，提交序列：
+- 分支 `release/1.2.0`。本地 git 仓库 `C:\Users\Administrator\Downloads\doubao\AudioGo\audiogo-git`，提交序列：
   `34f15fd`(改名/NSIS UTF-8/1.2.0) → `e07505e`(去静音联动、保留叠加调音量) → `9e28969`(删三个开关) →
   `bf3ecb7`(Android 去自动更新) → `4d33df9`(档位自适应重做) → `778ce0f`(增益 -5..+24) →
   `1367e66`(增益测试) → `b0b87df`(自动档定时重测+首页显示) → `46c9a5c`(媒体会话常驻/磁贴/后端兜底/PC 音量轮询/PC 去更新/托盘) →

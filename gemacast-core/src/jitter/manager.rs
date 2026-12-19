@@ -35,6 +35,29 @@ const REORDER_TOLERANCE: u32 = 30 / MILLIS_PER_FRAME;
 /// 30ms default to minimise latency.
 const REORDER_TOLERANCE_2_4GHZ: u32 = 60 / MILLIS_PER_FRAME;
 
+/// Soft-knee limiter applied after gain, per sample.
+///
+/// The gain slider reaches +30 dB (~31.6x linear) while PC capture routinely sits
+/// well below full scale, so the old bare `sample * volume` could not work at
+/// either end: at 0 dB it was inaudible, and at +24 dB anything above -16 dBFS
+/// wrapped into a hard clamp. A hard clamp on speech is not heard as "loud", it
+/// is heard as a torn, buzzy, doubled syllable -- exactly the "叠音叠字" report.
+/// This is transparent up to 0.85 and compresses asymptotically towards 1.0, so
+/// the output can never leave [-1, 1] and never develops the flat top that
+/// generates the odd harmonics.
+#[inline]
+fn soft_limit(x: f32) -> f32 {
+    const KNEE: f32 = 0.85;
+    const RANGE: f32 = 1.0 - KNEE;
+    let magnitude = x.abs();
+    if magnitude <= KNEE {
+        return x;
+    }
+    let over = magnitude - KNEE;
+    let shaped = KNEE + RANGE * over / (over + RANGE);
+    shaped.min(1.0).copysign(x)
+}
+
 /// Reorder tolerance in callbacks for a given link, in no-buffer / normal modes.
 /// No-buffer mode never waits (latency is paramount). Otherwise the window
 /// widens on 2.4 GHz where late-but-not-lost packets are common.
@@ -728,11 +751,11 @@ impl JitterBufferManager {
             let (front, back) = self.playback_buf.as_slices();
             let from_front = take.min(front.len());
             for i in 0..from_front {
-                output[pos + i] = front[i] * volume;
+                output[pos + i] = soft_limit(front[i] * volume);
             }
             let from_back = take - from_front;
             for i in 0..from_back {
-                output[pos + from_front + i] = back[i] * volume;
+                output[pos + from_front + i] = soft_limit(back[i] * volume);
             }
             drop(self.playback_buf.drain(..take));
             pos += take;
@@ -2050,6 +2073,28 @@ impl JitterBufferManager {
             "[JitterMgr] Stream reset: missing_count exceeded {}ms silence threshold",
             Self::max_missing_for(self.network_link) * MILLIS_PER_FRAME,
         );
+        // The partial depth-log window belongs to the stream that just ended.
+        // Callbacks stop while the output stream is paused (source idle), so a
+        // window opened before the pause can span seconds of silence: the next
+        // `Depth` line then compared arrivals against an `expected` counted
+        // across the pause and fired a bogus "Under-delivery — the link is not
+        // carrying the stream" warning after every pause (field log
+        // 2026-12-19, 15:07/15:11/15:12/15:14). Fold what the partial window
+        // actually measured into the session continuity totals, then start a
+        // fresh window so the next line only covers callbacks that really ran.
+        let discarded = std::mem::take(&mut self.log_window);
+        super::diagnostics::add_dropped_frames(
+            discarded
+                .tally
+                .stale_rejects
+                .saturating_add(discarded.tally.skipped_frames)
+                .saturating_add(discarded.tally.flush_discards)
+                .saturating_add(discarded.tally.shed),
+        );
+        super::diagnostics::add_replayed_frames(discarded.tally.inserted_frames.round() as u32);
+        // Arrivals recorded before the reset belong to the interrupted window;
+        // draining them keeps the next window's ledger honest.
+        let _ = self.stats.take_arrival_count();
         self.buffer.reset();
         self.flow.reset_on_stream_restart();
         self.playback_buf.clear();

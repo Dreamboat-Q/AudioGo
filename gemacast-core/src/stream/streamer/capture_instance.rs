@@ -6,6 +6,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use super::captured_frame::CapturedFrame;
 use super::encode::AudioFrameEncoder;
 use super::failure::StreamTaskFailure;
+use super::makeup_gain::AutoMakeupGain;
 use super::udp_audio_sender::UdpAudioSender;
 use crate::audio::OPUS_FRAME_SAMPLES;
 use crate::domain::error::{AudioError, GemaCastError};
@@ -169,6 +170,15 @@ impl AudioCaptureInstance {
         use ringbuf::traits::*;
         let mut sample_buf = Vec::<f32>::with_capacity(OPUS_FRAME_SAMPLES * 2);
         let mut frame_position = 0u64;
+        // Levels loopback audio (which carries the Windows volume slider) toward a
+        // fixed program level so "±0 dB" on the phone is not quiet just because the
+        // PC slider is low. See `makeup_gain.rs`.
+        let mut makeup = AutoMakeupGain::new();
+        let mut reported_gain_db = 0.0f32;
+        // The makeup gain is steady by design (dead band + slew limit), so a
+        // log line is only worth writing when the steady gain actually moved
+        // and at most every 10 s while it is slewing.
+        let mut last_gain_log: Option<tokio::time::Instant> = None;
 
         // Watchdog interval to inject silence if WASAPI loopback goes idle (e.g. no apps playing audio).
         // 22ms is slightly longer than the standard 20ms Opus frame duration.
@@ -221,13 +231,27 @@ impl AudioCaptureInstance {
                         let buffered_time = std::time::Duration::from_secs_f64(
                             remaining as f64 / (crate::audio::OPUS_SAMPLE_RATE as f64 * crate::audio::OPUS_CHANNELS as f64),
                         );
+                        let mut samples = sample_buf[..OPUS_FRAME_SAMPLES].to_vec();
+                        sample_buf.drain(..OPUS_FRAME_SAMPLES);
+                        let _applied_gain = makeup.process(&mut samples);
+                        let applied_gain_db = 20.0 * makeup.gain().max(1e-6).log10();
+                        let gain_moved = (applied_gain_db - reported_gain_db).abs() >= 1.5;
+                        let log_due = last_gain_log
+                            .is_none_or(|at| read_at.saturating_duration_since(at) >= std::time::Duration::from_secs(10));
+                        if gain_moved && log_due {
+                            reported_gain_db = applied_gain_db;
+                            last_gain_log = Some(read_at);
+                            tracing::info!(
+                                "[Capture] Auto makeup gain {:.1} dB",
+                                applied_gain_db
+                            );
+                        }
                         let frame = Arc::new(CapturedFrame {
-                            samples: sample_buf[..OPUS_FRAME_SAMPLES].to_vec(),
+                            samples,
                             position: frame_position,
                             ready_at: read_at - buffered_time,
                         });
                         frame_position = frame_position.wrapping_add(1);
-                        sample_buf.drain(..OPUS_FRAME_SAMPLES);
 
                         // Broadcast raw PCM frame to all encoder tasks
                         let _ = pcm_broadcast_tx.send(frame);

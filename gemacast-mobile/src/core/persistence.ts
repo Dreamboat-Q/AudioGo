@@ -15,7 +15,7 @@ const MAX_REMEMBERED_PC_NAMES = 64;
 
 /** Playback gain limits, mirrored by the Rust side (commands.rs). */
 export const MIN_GAIN_DB = -5;
-export const MAX_GAIN_DB = 24;
+export const MAX_GAIN_DB = 30;
 
 const DEFAULT_AUTO_CONFIG = JITTER_PRESETS.find((p) => p.id === 'auto')!.config!;
 

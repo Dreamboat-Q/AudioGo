@@ -28,6 +28,13 @@ Section "AudioGo" SEC_MAIN
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" w
   FileWrite $9 "NSIS started. WINDIR=$WINDIR SYSDIR=$SYSDIR INSTDIR=$INSTDIR$\r$\n"
   FileClose $9
+  ; A running Audio-Go.exe locks the binary: `File` below cannot overwrite it and
+  ; in silent mode the install would finish "successfully" while keeping the old
+  ; exe. Stop any running instance first so the payload is actually replaced.
+  ExecWait '"$WINDIR\Sysnative\taskkill.exe" /IM Audio-Go.exe /T /F' $0
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "Stopped running instance (taskkill exit code: $0)$\r$\n"
+  FileClose $9
   SetOutPath "$INSTDIR"
   File "wix\nsis\staging\Audio-Go.exe"
   File ".github\scripts\manage-firewall.ps1"
@@ -68,6 +75,10 @@ Section "AudioGo" SEC_MAIN
   CreateDirectory "$SMPROGRAMS\AudioGo"
   CreateShortcut "$SMPROGRAMS\AudioGo\AudioGo.lnk" "$INSTDIR\Audio-Go.exe"
   CreateShortcut "$DESKTOP\AudioGo.lnk" "$INSTDIR\Audio-Go.exe"
+  ; Windows keeps a per-user icon cache: without this the desktop shortcut can keep
+  ; showing the old low-res icon even after the exe was replaced.
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
+  ExecWait '"$WINDIR\System32\ie4uinit.exe" -show' $0
   ; Remove the pre-1.2 shortcut names so the old "Audio-Go" label does not linger.
   Delete "$SMPROGRAMS\Audio-Go\Audio-Go.lnk"
   RMDir "$SMPROGRAMS\Audio-Go"
@@ -78,7 +89,7 @@ Section "AudioGo" SEC_MAIN
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
   ${EndIf}
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayName" "AudioGo"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.2.0"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.3.0"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "Publisher" "AudioGo Project"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayIcon" "$INSTDIR\Audio-Go.exe"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "UninstallString" '"$INSTDIR\Uninstall.exe"'

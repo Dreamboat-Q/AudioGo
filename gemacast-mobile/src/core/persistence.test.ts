@@ -64,7 +64,7 @@ describe('settings persistence', () => {
 
   it('clamps persisted gain to the supported range', () => {
     localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: 40 }));
-    expect(loadSettings().gainDb).toBe(24);
+    expect(loadSettings().gainDb).toBe(30);
 
     localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: -30 }));
     expect(loadSettings().gainDb).toBe(-5);

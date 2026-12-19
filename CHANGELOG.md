@@ -2,7 +2,35 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
-## 1.2.0 — 未发布草稿（等真人验收后再打 tag）
+## 1.3.0 (2026-12-20)
+
+> v1.2.0 发布后的集中修复与体验版：叠字根因、发包积压、自动响度补偿、锁屏恢复、设备发现、日志落盘。完整用户向说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.3.0.md`。
+
+### 延迟与稳定性（重点）
+
+* **修复叠字（比 1.0 更重）的根因**：Windows 默认 15.6 ms 定时粒度让 10 ms 发包节拍每帧迟到 7–15 ms，发送循环只有约 82 帧/秒，超过发送期限的帧被丢弃 → 手机抖动缓冲饥饿 → PLC 重复上一帧。PC 进程启动即请求 1 ms 定时粒度（`timeBeginPeriod(1)`），实测 `expired_frames=0`、手机 `pitch_conceals=0`、`loss=0`。
+* **发包 pacer 追回积压**：`PacketPacer::expedite()` 在收到迟到 ≥5 ms 的帧时把 deadline 拉回当前时刻立即补发，不再滚成 25–40 ms 的队列积压；日志新增 `max_queue_depth` / `backlog_expedites` / `max_recv_age_us`。
+* **自动响度补偿（始终开启）**：采集端在编码前把节目电平向 −15 dBFS RMS 抬升：只升不降、上限 +24 dB、静音不放大、逐帧峰值守卫 ≤0.98；1 s/3 s 功率包络 + ±1.5 dB 死区 + 3 dB/s 升 / 8 dB/s 降，首个 200 ms 一步收敛，不再震荡"呼吸"。
+
+### 自动档
+
+* **10 ms ↔ 20 ms 防抖**：已在 1 帧时，抖动 ≤4 ms 且丢包 <0.5% 保持在 1 帧（hold band）；超出保持带才按原路径回升。
+* **修 UI 20 ms 被后端改回 30 ms**：`is_auto_sentinel` 改为只精确匹配自动档默认配置形状。
+* 修复暂停后 `[JitterMgr] Under-delivery` 误报：`trigger_reset()` 重置统计窗口。
+
+### 连接恢复与唤醒
+
+* **锁屏 / 切回前台不再掉成"仅搜索到"**：WebView 被系统重建后先查后端活会话（`get_active_session`），有就直接 `adoptActiveSession()` 接管。
+* **暂停→恢复保持 Oboe fast path**：恢复后 burst 明显变大（>2× 健康基线）时自动重建输出流并替换环形缓冲。
+
+### 设备发现与桌面端
+
+* **修 mDNS 守护线程崩溃**：PC 设备标识 67 字节超过 DNS 单标签 63 字节上限，`mdns-sd` 建包 panic；实例名改短标签（完整 ID 放 TXT），广播/浏览两侧加看门狗自动重建。
+* **单播 presence 兜底**：无播放器连接时每约 5 秒扫一次所在 /24 网段，避免 Wi-Fi 桥接丢广播/组播导致手机永远"正在搜索"。
+* **托盘图标**：改用内嵌 128×128 原始 RGBA（`gemacast-pc/assets/tray-128.rgba`），不再解码 PNG；异常时退化为纯色方块，不拖垮整个程序。
+* 安装器：安装前 `taskkill` 旧进程，避免静默覆盖安装时旧 exe 锁文件；安装后刷新 Windows 图标缓存。
+* 日志：手机端滚动日志文件 `Android/data/com.apir.gemacast/files/logs/audiogo.log`（8 MiB 轮转）；PC 端 `%APPDATA%\gemacast\audiogo.log`（5 MiB 截断），release 版保留 info 级诊断。
+## 1.2.0 (2026-12-19)
 
 > 本文件是 `release/1.2.0` 分支的完整变更草稿；正式 Release 说明由它裁剪而来。
 

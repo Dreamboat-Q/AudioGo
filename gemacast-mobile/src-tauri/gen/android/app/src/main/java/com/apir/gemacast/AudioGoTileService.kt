@@ -68,7 +68,10 @@ class AudioGoTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (active) "正在传输" else "未连接"
         }
-        tile.icon = Icon.createWithResource(this, R.mipmap.ic_launcher)
+        // A tile icon must be a flat 24dp single-colour drawable. The adaptive
+        // launcher icon has no bitmap at that size, so the system drew nothing
+        // but its background — the solid square from the field report.
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile)
         tile.updateTile()
     }
 }

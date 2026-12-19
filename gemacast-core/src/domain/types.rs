@@ -337,13 +337,24 @@ impl JitterConfig {
         }
     }
 
-    /// Returns `true` if this config looks like the "Auto" preset sentinel.
+    /// Returns `true` if this config is the "Auto" preset sentinel that the
+    /// frontend sends at connect time.
     ///
-    /// Auto is uniquely identified by `peak_decay_halflife_ms == 0` (fully
-    /// adaptive) with no static target. This is used by the LinkPair cache
-    /// to decide whether to re-apply the network-aware override.
+    /// Auto is uniquely identified by the exact default shape the frontend
+    /// constant carries (`presets.ts`: minDepthMs 25, comfortCapMs 1000,
+    /// peakDecayHalflifeMs 0, resumeThresholdPct 0.25, no static target). The
+    /// match has to be exact: the JS `AutoPresetSelector` also emits adaptive
+    /// configs with `peak_decay_halflife_ms == 0` and no static target (for
+    /// example 20 ms floor / 400 ms cap for a two-frame decision). Those are
+    /// *decided* depths and must pass through untouched — otherwise the
+    /// link-pair override silently snaps them to 30 ms on 5 GHz while the UI
+    /// still advertises 20 ms / 2 frames.
     pub fn is_auto_sentinel(&self) -> bool {
-        self.peak_decay_halflife_ms == 0 && self.static_target_ms.is_none()
+        self.min_depth_ms == 25
+            && self.comfort_cap_ms == 1000
+            && self.peak_decay_halflife_ms == 0
+            && (self.resume_threshold_pct - 0.25).abs() < f32::EPSILON
+            && self.static_target_ms.is_none()
     }
 }
 
@@ -707,6 +718,21 @@ mod tests {
                 peak_decay_halflife_ms: 0,
                 resume_threshold_pct: 0.0,
                 static_target_ms: Some(0),
+            };
+            assert!(!config.is_auto_sentinel());
+        }
+
+        #[test]
+        fn auto_selector_frame_decision_should_not_be_overridden() {
+            // Shape emitted by auto-preset.ts `configForFrames` for a 2-frame
+            // decision: adaptive (halflife 0, no static target) but with a
+            // decided floor/cap. The link-pair override must not apply.
+            let config = JitterConfig {
+                min_depth_ms: 20,
+                comfort_cap_ms: 400,
+                peak_decay_halflife_ms: 0,
+                resume_threshold_pct: 0.25,
+                static_target_ms: None,
             };
             assert!(!config.is_auto_sentinel());
         }

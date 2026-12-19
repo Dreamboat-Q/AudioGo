@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Status-bar / notification small icon.
+
+  setSmallIcon() only honours the alpha channel and always paints the shape
+  white, so it needs a flat single-colour 24dp drawable. Handing it the adaptive
+  launcher icon (R.mipmap.ic_launcher) makes the status bar render a solid white
+  square, which is what the field report showed.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:translateX="-0.112"
+        android:translateY="0.159"
+        android:scaleX="0.0226905"
+        android:scaleY="0.0226905">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M500.05 706.365Q459.01 726.315 414.835 736.29Q370.66 746.265 323.635 746.265Q217.33 746.265 155.2 686.8425Q93.07 627.42 93.07 525.675Q93.07 422.79 156.34 363.795Q219.61 304.8 329.62 304.8Q372.085 304.8 410.9875 312.78Q449.89 320.76 484.375 336.435V424.5Q448.75 404.265 413.5525 394.29Q378.355 384.315 343.015 384.315Q277.465 384.315 241.9825 420.9375Q206.5 457.56 206.5 525.675Q206.5 593.22 240.7 629.985Q274.9 666.75 337.885 666.75Q354.985 666.75 369.6625 664.6125Q384.34 662.475 396.025 657.915V575.265H329.05V501.735H500.05Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M760 297.5 A214.5 214.5 0 1 1 760 726.5 A214.5 214.5 0 1 1 760 297.5 Z M760 347.5 A164.5 164.5 0 1 0 760 676.5 A164.5 164.5 0 1 0 760 347.5 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M677,450 L711,450 L711,574 L677,574 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M743,388 L777,388 L777,636 L743,636 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M809,426 L843,426 L843,598 L809,598 Z" />
+    </group>
+</vector>

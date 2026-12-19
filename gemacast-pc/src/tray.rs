@@ -11,15 +11,96 @@ use tray_icon::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
 };
 
-/// Load the tray icon from the embedded PNG.
+/// Side length of the raw RGBA tray icon shipped in `gemacast-pc/assets`.
+const TRAY_ICON_SIZE: u32 = 128;
+
+/// Raw RGBA pixels, 128x128, already flattened.
+///
+/// Deliberately *not* a PNG: v1.2.0 shipped an icon whose IDAT stream inflated
+/// to 221 371 bytes instead of the required 262 400, so the `png` decoder hit a
+/// garbage filter byte ("Unknown filter method 188") and the whole program
+/// exited before the tray ever appeared. A raw buffer cannot fail that way - the
+/// only thing left to validate is its length.
+const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray-128.rgba");
+
+const TRAY_ICON_BYTES: usize = (TRAY_ICON_SIZE * TRAY_ICON_SIZE * 4) as usize;
+
+/// Load the tray icon from the embedded raw RGBA buffer.
 fn load_icon() -> Result<Icon, Box<dyn std::error::Error>> {
-    let image_bytes = include_bytes!("../../gemacast-mobile/src-tauri/icons/icon.png");
-    let image = image::load_from_memory(image_bytes)?.into_rgba8();
-    let (width, height) = image.dimensions();
-    let rgba = image.into_raw();
-    let icon = Icon::from_rgba(rgba, width, height)?;
-    Ok(icon)
+    match load_icon_from_raw() {
+        Ok(icon) => Ok(icon),
+        Err(e) => {
+            // A missing/broken tray icon must never take the whole app down: the
+            // engine is already broadcasting by this point. Fall back to a plain
+            // square so the user still gets a clickable tray.
+            tracing::warn!("raw tray icon unusable ({e}); falling back to solid icon");
+            fallback_icon()
+        }
+    }
 }
+
+fn load_icon_from_raw() -> Result<Icon, Box<dyn std::error::Error>> {
+    if TRAY_ICON_RGBA.len() != TRAY_ICON_BYTES {
+        return Err(format!(
+            "tray icon is {} bytes, expected {TRAY_ICON_BYTES} ({}x{} RGBA)",
+            TRAY_ICON_RGBA.len(),
+            TRAY_ICON_SIZE,
+            TRAY_ICON_SIZE
+        )
+        .into());
+    }
+    Ok(Icon::from_rgba(
+        TRAY_ICON_RGBA.to_vec(),
+        TRAY_ICON_SIZE,
+        TRAY_ICON_SIZE,
+    )?)
+}
+
+fn fallback_icon() -> Result<Icon, Box<dyn std::error::Error>> {
+    const SIZE: u32 = 16;
+    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
+    for px in rgba.chunks_exact_mut(4) {
+        px[0] = 0xF2;
+        px[1] = 0xF2;
+        px[2] = 0xF2;
+        px[3] = 0xFF;
+    }
+    Ok(Icon::from_rgba(rgba, SIZE, SIZE)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_tray_icon_has_exact_rgba_length() {
+        assert_eq!(
+            TRAY_ICON_RGBA.len(),
+            TRAY_ICON_BYTES,
+            "tray-128.rgba must be {TRAY_ICON_SIZE}x{TRAY_ICON_SIZE} RGBA"
+        );
+    }
+
+    #[test]
+    fn embedded_tray_icon_is_not_blank() {
+        let visible = TRAY_ICON_RGBA
+            .chunks_exact(4)
+            .filter(|px| px[3] > 0)
+            .count();
+        assert!(
+            visible > 100,
+            "tray icon has only {visible} non-transparent pixels"
+        );
+    }
+
+    #[test]
+    fn icon_builders_accept_the_payload() {
+        // `tray_icon::Icon` exposes no dimensions, so the only meaningful assertion
+        // here is that a full-size payload actually converts into an Icon.
+        load_icon_from_raw().expect("raw payload should build an icon");
+    }
+}
+
 
 /// Manages the system tray icon and its context menu.
 ///

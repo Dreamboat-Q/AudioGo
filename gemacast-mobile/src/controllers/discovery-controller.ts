@@ -19,7 +19,16 @@ export class DiscoveryController {
       await tauriBridge.startListeningForStreamers({
         deviceId: state.deviceInfo.deviceId,
       });
-      useAppStore.getState().patch({ status: Status.Listening, isLoading: false });
+      // Re-arming discovery must not demote a live session: after a WebView
+      // reload the app adopts the still-running backend session in
+      // `initialize()`, and the discovery start that follows used to flip the
+      // UI from Playing back to "Listening" (= the "only found" screen).
+      const current = useAppStore.getState();
+      if (ACTIVE_SESSION_STATUSES.includes(current.status)) {
+        current.setLoading(false);
+      } else {
+        current.patch({ status: Status.Listening, isLoading: false });
+      }
       return ok(true);
     } catch (cause) {
       const error = GemaCastError.failedToStartDiscovery(cause);

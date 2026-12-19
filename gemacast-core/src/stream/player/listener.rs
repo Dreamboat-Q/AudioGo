@@ -6,7 +6,7 @@ use crate::{
     network::Ports,
 };
 use cpal::StreamError;
-use ringbuf::{HeapProd, HeapRb, traits::*};
+use ringbuf::{HeapRb, traits::*};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering},
@@ -14,9 +14,9 @@ use std::sync::{
 use tokio::sync::{mpsc, oneshot};
 
 use super::heartbeat::KeepaliveHeartbeat;
-use super::packet_receiver::PacketReceiver;
+use super::packet_receiver::{PacketProducerSlot, PacketReceiver};
 use super::playback_control::{PlaybackCommand, PlaybackControl};
-use super::playback_worker::PlaybackWorker;
+use super::playback_worker::{PlaybackWorker, StreamRebuilder};
 use super::stream::PlaybackStream;
 
 const PACKET_CHANNEL_CAPACITY: usize = 1024;
@@ -26,7 +26,7 @@ const PACKET_CHANNEL_CAPACITY: usize = 1024;
 const SOURCE_IDLE_SUSPEND_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub struct AudioStreamPlayer {
-    packet_producer: HeapProd<RawPacket>,
+    packet_producer: PacketProducerSlot,
     playback_stream: PlaybackStream,
     stream_error_rx: mpsc::Receiver<StreamError>,
     playback_shutdown_rx: oneshot::Receiver<()>,
@@ -36,6 +36,7 @@ pub struct AudioStreamPlayer {
     playback_command_rx: mpsc::UnboundedReceiver<PlaybackCommand>,
     render_enabled: Arc<AtomicBool>,
     reset_requested: Arc<AtomicBool>,
+    rebuild: Option<StreamRebuilder>,
     pub exclusive_granted: bool,
 }
 
@@ -50,6 +51,7 @@ impl AudioStreamPlayer {
         let (_stream_error_tx, stream_error_rx) = mpsc::channel::<StreamError>(1);
         let packet_rb = HeapRb::<RawPacket>::new(PACKET_CHANNEL_CAPACITY);
         let (packet_producer, packet_consumer) = packet_rb.split();
+        let packet_producer = PacketProducerSlot::new(packet_producer);
         let latency_metric = Arc::new(AtomicU32::new(0));
         let jitter_metric = Arc::new(AtomicU32::new(0));
         let render_enabled = Arc::new(AtomicBool::new(true));
@@ -72,8 +74,11 @@ impl AudioStreamPlayer {
         #[cfg(not(target_os = "android"))]
         let exclusive_granted = false;
 
+        #[cfg(not(target_os = "android"))]
+        let rebuild: Option<StreamRebuilder> = None;
+
         #[cfg(target_os = "android")]
-        let (packet_producer, playback_stream, exclusive_granted) = {
+        let (playback_stream, exclusive_granted) = {
             // Try Oboe first; if it fails, the consumer is consumed by the
             // failed callback so we must create a fresh ring buffer for cpal.
             match PlaybackOutput::build(
@@ -88,25 +93,61 @@ impl AudioStreamPlayer {
                 _exclusive_mode,
                 _stream_error_tx.clone(),
             ) {
-                Ok((stream, granted)) => (packet_producer, stream, granted),
+                Ok((stream, granted)) => (stream, granted),
                 Err(oboe_err) => {
                     tracing::warn!("Oboe failed ({}), retrying with cpal fallback", oboe_err);
                     let fallback_rb = HeapRb::<RawPacket>::new(PACKET_CHANNEL_CAPACITY);
                     let (fb_producer, fb_consumer) = fallback_rb.split();
                     let stream = PlaybackOutput::build_cpal_fallback(
                         fb_consumer,
-                        config_ref,
+                        config_ref.clone(),
                         network_link,
                         render_enabled.clone(),
                         reset_requested.clone(),
-                        volume,
+                        volume.clone(),
                         latency_metric.clone(),
                         jitter_metric.clone(),
-                        _stream_error_tx,
+                        _stream_error_tx.clone(),
                     )?;
-                    (fb_producer, stream, false)
+                    packet_producer.replace(fb_producer);
+                    (stream, false)
                 }
             }
+        };
+
+        // Android only: how to reopen the output stream after a pause→start
+        // cycle fell off the AAudio fast path (see PlaybackWorker). Everything
+        // it needs is a shared handle, so the closure is cheap to keep around.
+        #[cfg(target_os = "android")]
+        let rebuild: Option<StreamRebuilder> = {
+            let slot = packet_producer.clone();
+            let config_ref = config_ref.clone();
+            let render_enabled = render_enabled.clone();
+            let reset_requested = reset_requested.clone();
+            let volume = volume.clone();
+            let latency_metric = latency_metric.clone();
+            let jitter_metric = jitter_metric.clone();
+            let stream_error_tx = _stream_error_tx.clone();
+            Some(Box::new(move || {
+                let rb = HeapRb::<RawPacket>::new(PACKET_CHANNEL_CAPACITY);
+                let (producer, consumer) = rb.split();
+                let (stream, _granted) = PlaybackOutput::build(
+                    consumer,
+                    config_ref.clone(),
+                    network_link,
+                    render_enabled.clone(),
+                    reset_requested.clone(),
+                    volume.clone(),
+                    latency_metric.clone(),
+                    jitter_metric.clone(),
+                    _exclusive_mode,
+                    stream_error_tx.clone(),
+                )?;
+                // Publish the new ring only after the stream actually opened: a
+                // failed open must leave the receive path feeding the old ring.
+                slot.replace(producer);
+                Ok(stream)
+            }))
         };
 
         Ok(Self {
@@ -120,6 +161,7 @@ impl AudioStreamPlayer {
             playback_command_rx,
             render_enabled,
             reset_requested,
+            rebuild,
             exclusive_granted,
         })
     }
@@ -160,6 +202,7 @@ impl AudioStreamPlayer {
             self.render_enabled,
             self.reset_requested,
             playback_control_error_tx,
+            self.rebuild,
         );
         let player_active = Arc::new(AtomicBool::new(true));
         let (network_dropped_tx, mut network_dropped_rx) = mpsc::channel::<()>(1);

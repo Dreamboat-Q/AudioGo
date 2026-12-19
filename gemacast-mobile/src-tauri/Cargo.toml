@@ -17,6 +17,14 @@ publish = false
 name = "gemacast_mobile_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# MUST stay enabled for shipped builds (desktop and Android alike).
+# tauri-build defines `cfg(dev)` as "custom-protocol feature is off", and
+# `cfg(dev)` is what makes the WebView load build.devUrl (http://localhost:1420)
+# instead of the bundled frontend. Without it a release APK opens a blank page
+# reading "Failed to request http://localhost:1420/". Do not remove.
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -34,10 +42,20 @@ serde = { version = "1", features = ["derive"] }
 gemacast-core = { path = "../../gemacast-core" }
 tokio = { version = "1.50.0", features = ["full"] }
 
-# `release_max_level_off` compiles every `tracing::*` call in this crate and its
-# dependencies out of release builds — a shipped APK emits no log output. Debug
-# builds are unaffected, so `adb logcat` field captures need a `--debug` APK.
-tracing = { version = "0.1.44", features = ["log", "release_max_level_off"] }
+# `release_max_level_off` used to compile every `tracing::*` call out of release
+# builds, which left a shipped APK with *no* log output at all — every field
+# report (stutter, doubling, wrong buffer depth) then had to be diagnosed from
+# the UI alone. Switched to `release_max_level_info`: the jitter manager emits
+# one observability line per second plus a handful of state transitions, so the
+# volume stays tiny while `adb logcat` finally shows the real numbers.
+tracing = { version = "0.1.44", features = ["log", "release_max_level_info"] }
+# Without a subscriber, `tracing::info!` events are constructed and then thrown
+# away: the `log` feature on `tracing` only forwards `log` calls *into* tracing,
+# never the other way round, and `tauri_plugin_log` only installs a `log` logger.
+# That is why `adb logcat` showed none of the `[Oboe]` / `[Playback]` /
+# `[JitterMgr]` lines even with `release_max_level_info`. This installs the
+# missing subscriber so the shipped APK can actually explain itself.
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
 
 reqwest = { version = "0.12", default-features = false, features = [
   "stream",

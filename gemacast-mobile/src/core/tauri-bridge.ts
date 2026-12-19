@@ -32,6 +32,16 @@ export type DisconnectArgs = {
   deviceId: string;
 };
 
+export type ActiveSessionSnapshot = {
+  deviceId: string;
+  targetIp: string | null;
+  isPlaying: boolean;
+  exclusiveMode: boolean;
+  exclusiveGranted: boolean;
+  bitrate: number | null;
+  networkLink: string;
+};
+
 export type PlaybackArgs = {
   ip: string | null;
   deviceId: string;
@@ -147,4 +157,10 @@ export const tauriBridge = {
     invoke<NetworkLinkPairInfo | null>('refresh_network_link_pair'),
 
   checkExclusiveSupport: () => invoke<boolean>('check_exclusive_support'),
+
+  /**
+   * Live backend session (foreground service survived a WebView reload).
+   * `null` when nothing is connected.
+   */
+  getActiveSession: () => invoke<ActiveSessionSnapshot | null>('get_active_session'),
 };

@@ -13,6 +13,18 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Release signing. The keystore lives in the repository on purpose: AudioGo is
+// side-loaded, not published to a store, and the update path only works if every
+// build is signed with the same key. A debug-signed APK cannot install over a
+// release-signed one (INSTALL_FAILED_UPDATE_INCOMPATIBLE), which is exactly the
+// wall 1.2.0 hit.
+val keystorePropertiesFile = rootProject.file("keystore/keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     compileSdk = 36
     namespace = "com.apir.gemacast"
@@ -23,6 +35,16 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1001000").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.1.0")
+    }
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -38,6 +60,12 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = true
+            // The release APK is the one people actually install, and the webview
+            // still needs plain-http access to the app origin on some OEM webviews.
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))

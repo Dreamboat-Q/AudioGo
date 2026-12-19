@@ -612,6 +612,16 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Create the on-device log directory before Rust's tracing subscriber
+        // handles its first event. An app cannot mkdir its own top-level
+        // /storage/emulated/0/Android/data/<pkg> directory -- only this
+        // framework call creates it -- and the rolling log file
+        // (Rust logging.rs -> files/logs/audiogo.log) writes inside it.
+        try {
+            getExternalFilesDir(null)?.let { File(it, "logs").mkdirs() }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         webViewSystemBars = WebViewSystemBars(findViewById(android.R.id.content)).also { it.install() }

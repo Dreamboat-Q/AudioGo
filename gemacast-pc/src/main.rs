@@ -37,7 +37,36 @@ mod updater;
 #[cfg(test)]
 pub mod testing;
 
+/// Ask Windows for a 1 ms scheduler tick for the lifetime of this process.
+///
+/// The UDP sender paces one 10 ms audio frame per timer tick
+/// (`tokio::time::sleep_until`). With the default 15.6 ms Windows timer
+/// resolution every wake lands 5–15 ms late, so the sender can only drain
+/// ~80 frames/s while the capture produces 100, the backlog exceeds the 40 ms
+/// send budget, and 15–20 % of captured frames are discarded as expired.
+/// The phone then receives a stream with permanent holes: it starves on a
+/// third of its 10 ms callbacks and conceals them by repeating the previous
+/// pitch period, which is heard as doubled syllables ("叠字"). Measured on the
+/// reporting machine: 10 × Sleep(5 ms) took 146 ms before this call and 51 ms
+/// after it.
+#[cfg(target_os = "windows")]
+fn raise_timer_resolution() {
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn timeBeginPeriod(u_period: u32) -> u32;
+    }
+    // SAFETY: timeBeginPeriod only adjusts the process's timer resolution; the
+    // matching timeEndPeriod is intentionally omitted because the sender needs
+    // the finer tick for as long as the process lives.
+    unsafe {
+        timeBeginPeriod(1);
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "windows")]
+    raise_timer_resolution();
+
     crash_log::install_panic_hook();
     logging::init();
 

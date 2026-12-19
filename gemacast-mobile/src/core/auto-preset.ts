@@ -38,8 +38,17 @@ export const AUTO_MIN_REQUIRED_MS = 10;
 export const AUTO_MAX_REQUIRED_MS = 220;
 /** Climb (deeper buffer) needs no confirmation; dropping needs this many. */
 export const AUTO_DOWNGRADE_CONFIRMATIONS = 3;
-/** Minimum time between two "towards lower latency" switches. */
-export const AUTO_COOLDOWN_MS = 5 * 60 * 1000;
+/**
+ * Minimum time between two "towards lower latency" switches.
+ *
+ * This was five minutes, which the field showed to be a trap: the first
+ * decision adopts whatever the link measured at connect time — when the
+ * catch-up burst inflates jitter — so Auto could land on the deepest preset
+ * and then sit there for a full five minutes while the user listened to a
+ * 200 ms buffer. Three consecutive clean samples are already a strong filter;
+ * the cooldown only has to stop a yo-yo, not lock the preset in.
+ */
+export const AUTO_COOLDOWN_MS = 30 * 1000;
 /**
  * A single frame of headroom means one late packet is an audible PLC drop. Auto
  * therefore only adopts it after the link has proved over several samples that
@@ -64,6 +73,19 @@ export const AUTO_FRAMES_SAFE = 2;
 export const AUTO_UP_STEP_FRAMES = 2;
 /** Consecutive samples needed before honouring a one-frame increase. */
 export const AUTO_UP_STEP_CONFIRMATIONS = 2;
+
+/**
+ * Ceiling for the very first decision.
+ *
+ * The connect moment is the worst possible sample to trust: the receiver's
+ * catch-up burst hands the jitter buffer hundreds of frames within one
+ * callback, so the inter-arrival jitter it reports is far above what the same
+ * link measures a second later. Adopting that number as the starting floor is
+ * exactly the field report "it starts at maximum latency and never comes
+ * down". Starting at 6 frames (60 ms) costs at most one re-buffer — climbing is
+ * immediate — and keeps the first seconds intelligible.
+ */
+export const AUTO_START_MAX_FRAMES = 6;
 
 export type LinkSample = {
   link: NetworkLink;
@@ -137,6 +159,25 @@ export function ultraEligible(sample: LinkSample): boolean {
   if (sample.link !== 'wifi5Ghz') return false;
   const jitter = sample.jitterMs;
   if (!Number.isFinite(jitter) || jitter <= 0 || jitter > 2) return false;
+  return (sample.lossPct ?? 0) < 0.5;
+}
+
+/**
+ * Wider jitter band for *staying* on one frame.
+ *
+ * The reported jitter is whole milliseconds and on a healthy 5 GHz link it
+ * hovers right around the 2 ms entry gate (2→3→2). Without a hold band that
+ * wobble bounced the preset 10 ms ↔ 20 ms every few seconds; every switch
+ * re-buffers and flushes the queue, which is audible. Entering still demands
+ * the strict {@link ultraEligible} gate; leaving waits until the jitter
+ * clearly exceeds this band (or loss appears).
+ */
+export const AUTO_ULTRA_HOLD_JITTER_MS = 4;
+
+export function ultraHoldEligible(sample: LinkSample): boolean {
+  if (sample.link !== 'wifi5Ghz') return false;
+  const jitter = sample.jitterMs;
+  if (!Number.isFinite(jitter) || jitter <= 0 || jitter > AUTO_ULTRA_HOLD_JITTER_MS) return false;
   return (sample.lossPct ?? 0) < 0.5;
 }
 
@@ -230,16 +271,31 @@ export class AutoPresetSelector {
     if (target <= AUTO_FRAMES_ULTRA && this.ultraStreak < AUTO_ULTRA_CONFIRMATIONS) {
       target = AUTO_FRAMES_SAFE;
     }
+    // While already on one frame, mild jitter inside the hold band must not
+    // push the target back to two — otherwise whole-ms noise around the gate
+    // flaps 10 ms ↔ 20 ms and every switch flushes the queue.
+    if (
+      this.currentFrames === AUTO_FRAMES_ULTRA &&
+      target > AUTO_FRAMES_ULTRA &&
+      ultraHoldEligible(sample)
+    ) {
+      target = AUTO_FRAMES_ULTRA;
+    }
 
     const reason = this.describe(sample, required, target);
 
     if (this.currentFrames === null) {
-      // The first decision is measured, never provisional: adopt it at once.
-      this.currentFrames = target;
+      // The first decision is measured, but the connect-moment measurement is
+      // the least trustworthy sample this selector will ever see (catch-up
+      // burst). Adopt it with a ceiling instead of at face value; the climb
+      // path is immediate, so a genuinely deep link is back at its real depth
+      // within a second or two.
+      const start = Math.min(target, AUTO_START_MAX_FRAMES);
+      this.currentFrames = start;
       this.lastChangeAt = now;
       this.downgradeStreak = 0;
       this.upStreak = 0;
-      return this.decisionFor(target, required, reason, true);
+      return this.decisionFor(start, required, reason, true);
     }
 
     if (target === this.currentFrames) {

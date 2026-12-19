@@ -9,6 +9,10 @@ gemacast-mobile/src-tauri/gen/android/app/src/main/assets/
 
 # Android / Keystore secrets
 *.jks*
+# ...except AudioGo's own release key: side-loaded app, every build must share the
+# key or updates cannot install over the previous version.
+!gemacast-mobile/src-tauri/gen/android/keystore/*.jks
+!gemacast-mobile/src-tauri/gen/android/keystore/keystore.properties
 *.keystore
 keystore_b64.txt
 *.apk

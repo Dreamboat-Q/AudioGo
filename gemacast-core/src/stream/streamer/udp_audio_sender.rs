@@ -30,6 +30,13 @@ use tokio::{
 
 static LAST_GENERATION: AtomicU64 = AtomicU64::new(0);
 const ENCODE_QUEUE_CAPACITY: u32 = 16;
+/// Age of a frame at the moment the sender picks it up above which the frame
+/// is treated as backlog rather than as normal hand-over. A healthy stream
+/// hands frames over within tens of microseconds of `ready_at`
+/// (`max_recv_age_us` 18–42 µs in the 2026-12-19 field log); with a backlog
+/// the same field read 17–32 ms. Five milliseconds sits in the gap with room
+/// for scheduler jitter on both sides.
+const BACKLOG_EVIDENCE: Duration = Duration::from_millis(5);
 
 #[derive(Default)]
 struct SendCounters {
@@ -42,6 +49,12 @@ struct SendCounters {
     would_block: u64,
     send_errors: u64,
     max_age_us: u64,
+    max_recv_age_us: u64,
+    expired_recv_frames: u64,
+    max_queue_depth: usize,
+    /// Frames that arrived already older than `BACKLOG_EVIDENCE` and were
+    /// therefore sent in the current slot instead of waiting for the next one.
+    backlog_expedites: u64,
 }
 
 /// One phone owns its pacing clock, encoder, and socket priority.
@@ -137,6 +150,9 @@ impl UdpAudioSender {
     fn report(&mut self) -> SendCounters {
         let counters = std::mem::take(&mut self.counters);
         tracing::info!(target = %self.target, packets = counters.packets, bytes = counters.bytes,
+            max_recv_age_us = counters.max_recv_age_us, expired_recv_frames = counters.expired_recv_frames,
+            max_queue_depth = counters.max_queue_depth,
+            backlog_expedites = counters.backlog_expedites,
             pcm_frames = counters.pcm_frames, incomplete_pcm_frames = counters.incomplete_pcm_frames,
             expired_frames = counters.expired_frames, lagged_frames = counters.lagged_frames,
             would_block = counters.would_block, send_errors = counters.send_errors,
@@ -180,6 +196,13 @@ impl UdpAudioSender {
         let mut inbound = [0; 64];
         let mut pending: Option<Arc<CapturedFrame>> = None;
         let mut chunked = false;
+        // The previous Opus datagram, re-sent ten milliseconds after its first
+        // airing so a single lost burst does not cost a whole frame. Spacing the
+        // copies a frame apart (instead of sending them back to back) is what
+        // makes this useful: a burst that eats one copy has usually ended before
+        // the next frame's slot arrives. The receiver drops the duplicate by
+        // sequence number, so nothing is ever played twice.
+        let mut previous_datagram: Option<Vec<u8>> = None;
         let mut pacer = PacketPacer::new(Instant::now());
         let mut report = tokio::time::interval_at(
             Instant::now() + Duration::from_secs(1),
@@ -190,6 +213,7 @@ impl UdpAudioSender {
         loop {
             // Snapshot before select! constructs the mutable broadcast recv future.
             let queue_depth = frames.len().min(u32::MAX as usize) as u32;
+            sender.counters.max_queue_depth = sender.counters.max_queue_depth.max(queue_depth as usize);
             tokio::select! {
                 _ = &mut shutdown => break,
                 _ = report.tick() => {
@@ -267,9 +291,22 @@ impl UdpAudioSender {
                         }
                         Err(broadcast::error::RecvError::Closed) => break,
                     };
-                    if frame.expired(Instant::now()) {
-                        sender.counters.expired_frames += 1;
+                    let received_at = Instant::now();
+                    let recv_age = received_at.saturating_duration_since(frame.ready_at);
+                    sender.counters.max_recv_age_us = sender.counters.max_recv_age_us.max(
+                        recv_age.as_micros() as u64);
+                    if frame.expired(received_at) {
+                        sender.counters.expired_recv_frames += 1;
                         continue;
+                    }
+                    if recv_age >= BACKLOG_EVIDENCE {
+                        // This frame has been waiting in the channel: the sender
+                        // is behind the capture clock. Send it in the current
+                        // slot instead of waiting for the next deadline, so the
+                        // backlog drains instead of becoming permanent added
+                        // latency (see `PacketPacer::expedite`).
+                        sender.counters.backlog_expedites += 1;
+                        pacer.expedite(received_at);
                     }
                     // Capture positions survive queue drops; the receiver observes the discontinuity.
                     AudioFrameEncoder::encode(&frame.samples, encoder.as_mut(), active_bitrate,
@@ -283,6 +320,13 @@ impl UdpAudioSender {
                     sender.counters.max_age_us = sender.counters.max_age_us.max(now.saturating_duration_since(frame.ready_at).as_micros() as u64);
                     if frame.expired(now) {
                         sender.counters.expired_frames += 1;
+                        if sender.counters.expired_frames <= 5 {
+                            tracing::warn!(
+                                age_us = now.saturating_duration_since(frame.ready_at).as_micros() as u64,
+                                deadline_lag_us = now.saturating_duration_since(pacer.deadline).as_micros() as u64,
+                                "[AudioSend] Frame expired at send deadline"
+                            );
+                        }
                         pending = None;
                         continue;
                     }
@@ -300,7 +344,16 @@ impl UdpAudioSender {
                             sender.counters.incomplete_pcm_frames += 1;
                         }
                     } else {
+                        // Re-send the frame that went out one slot earlier, then
+                        // this one. Both are ordinary sequence-numbered packets:
+                        // the phone plays the first copy it sees and silently
+                        // drops the redundant one, so a dropped datagram costs
+                        // nothing audible instead of a concealed syllable.
+                        if let Some(previous) = previous_datagram.take() {
+                            let _ = sender.send(&previous);
+                        }
                         let _ = sender.send(&packet);
+                        previous_datagram = Some(packet.clone());
                     }
                     pending = None;
                     pacer.sent(now, CapturedFrame::DURATION);
@@ -400,3 +453,5 @@ mod tests {
         assert_eq!(bytes[8], crate::audio::FORMAT_SILENCE);
     }
 }
+
+

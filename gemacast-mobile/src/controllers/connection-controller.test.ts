@@ -408,6 +408,37 @@ describe('reconnectOnAppOpen', () => {
 
     expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
   });
+
+  it('adopts a live backend session instead of reconnecting after a WebView reload', async () => {
+    setupInvokeMock({
+      get_connection_status: WIFI_AVAILABLE,
+      get_active_session: {
+        deviceId: 'pc-1',
+        targetIp: '192.168.1.10',
+        isPlaying: true,
+        exclusiveMode: false,
+        exclusiveGranted: false,
+        bitrate: null,
+        networkLink: 'WiFi 5 GHz',
+      },
+      get_network_link_pair: null,
+      get_audio_sources: [[], { supportsProcessCapture: false }],
+      get_process_list: [],
+      connect_to_streamer: undefined,
+      kill_playback: undefined,
+    });
+    // Fresh page state after the WebView was recreated (lock screen).
+    useAppStore.getState().init(makeDeviceInfo());
+
+    await reconnectOnAppOpen();
+
+    const state = useAppStore.getState();
+    expect(state.status).toBe(Status.Playing);
+    expect(state.connectedStreamer?.deviceId).toBe('pc-1');
+    expect(state.connectedStreamer?.addr.split(':')[0]).toBe('192.168.1.10');
+    expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
+    expect(invokeCalls.some((c) => c.cmd === 'kill_playback')).toBe(false);
+  });
 });
 
 describe('manual connection identity persistence', () => {

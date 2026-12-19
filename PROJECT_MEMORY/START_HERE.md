@@ -5,14 +5,14 @@ Repository: `Dreamboat-Q/AudioGo`
 Main checkpoint: always resolve the live `main` SHA from GitHub; never rely on a stored SHA here.
 
 ## 本地路径（2026-12-19 变更，先看这个）
-- 本机产物已从 Downloads 根目录迁到 `C:\Users\Administrator\Downloads\豆包本地文件\`：
-  - 源码仓库：`C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`
-  - 构建脚本与日志：`C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\_tools`
+- 本机产物已从 Downloads 根目录迁到 `C:\Users\Administrator\Downloads\doubao\`：
+  - 源码仓库：`C:\Users\Administrator\Downloads\doubao\AudioGo\audiogo-git`
+  - 构建脚本与日志：`C:\Users\Administrator\Downloads\doubao\AudioGo\_tools`
 - **安装包与 APK 不再在本地长期保留**：v1.2.0 三个资产已在 GitHub Release（tag `v1.2.0`），
   需要时从 Release 下载；本地只留 `target\release\Audio-Go.exe` 用于开发调试。
 - 旧的 `Downloads\audiogo-git`、`Downloads\_tools` 已不存在；各 bat/ps1 与 PROJECT_MEMORY 文档里的路径已批量替换。
 - Android 只能在纯 ASCII 路径编译（NDK lld 不认中文路径），临时副本用完即删。
-- 今后所有新生成文件一律写进 `豆包本地文件\<项目>\`，不要再写到 Downloads 根目录。
+- 今后所有新生成文件一律写进 `doubao\<项目>\`，不要再写到 Downloads 根目录。
 ## 延迟标杆（2026-12-19 用户澄清，别再用 audio-share 当尺子）
 - 用户明确：**audio-share 延迟并不低**；他体感最低的是本项目前身 Gemacast v1.0/v1.1 的那代，
   对应档位是「低延迟」= **固定 10 ms**。

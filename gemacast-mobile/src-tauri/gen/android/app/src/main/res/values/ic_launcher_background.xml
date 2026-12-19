@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="ic_launcher_background">#fff</color>
+  <!-- Dark plate behind the white GO mark. A white plate here turned the whole
+       adaptive icon into a featureless white square on the launcher. -->
+  <color name="ic_launcher_background">#111111</color>
 </resources>

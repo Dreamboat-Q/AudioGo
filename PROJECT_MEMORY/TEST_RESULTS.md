@@ -476,5 +476,5 @@ Artifact links:
 - `cargo test -p gemacast-core -p gemacast-pc`：gemacast-core 479 passed / 0 failed / 2 ignored；gemacast-pc 78 passed / 0 failed。
 - `bun test`（gemacast-mobile）：341 pass / 0 fail / 676 expect。
 - `bun run typecheck`：无错误。
-- 日志：`C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\_tools\check-pc2.log`、`test-rust.log`。
+- 日志：`C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\check-pc2.log`、`test-rust.log`。
 - NOT TESTED：Kotlin 编译、NSIS 构建、物理 Windows+Android 听感与延迟测量。

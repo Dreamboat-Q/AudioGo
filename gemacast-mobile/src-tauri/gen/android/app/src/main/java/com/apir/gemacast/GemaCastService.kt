@@ -414,7 +414,9 @@ class GemaCastService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("AudioGo")
             .setContentText(if (isPlayingState) "正在接收电脑音频…" else "已暂停（点播放或双击眼镜继续）")
-            .setSmallIcon(R.mipmap.ic_launcher)
+            // Small icons are alpha-only and always tinted white: an adaptive
+            // launcher icon renders as a plain white square here.
+            .setSmallIcon(R.drawable.ic_stat_audio)
             .setContentIntent(pendingOpenIntent)
             // Always ongoing: a swipeable notification lets Android drop the
             // MediaStyle panel, and a dropped panel is exactly the state where
@@ -494,24 +496,18 @@ class GemaCastService : Service() {
                 scheduleIdleStop()
             }
             PlaybackState.PLAYING -> {
-                val isExclusive = intent?.getBooleanExtra("EXCLUSIVE_MODE", false) ?: false
                 isRunning = true
                 // Must precede `updatePlaybackState(true)` below — see the token
                 // note in `buildAndShowNotification()`.
                 ensureMediaSession().isActive = true
                 acquireWakeLock()
-                if (isExclusive) {
-                    requestAudioFocus()
-                } else {
-                    // If Exclusive is OFF, we abandon audio focus so the user can freely use Twitter/TikTok 
-                    // without Android killing the audio stream.
-                    if (audioFocusRequest != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        audioManager.abandonAudioFocusRequest(audioFocusRequest!!)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        audioManager.abandonAudioFocus(audioFocusChangeListener)
-                    }
-                }
+                // Always hold audio focus while audio is playing. Measured on the
+                // Xiaomi 13 Ultra (Android 16): without focus the system applies
+                // AudioHardening "background playback would be muted, level:
+                // partial" and pins the session's PortVol to about -27 dB, so the
+                // stream arrives but is barely audible until the gain slider is
+                // pushed far up. Focus is released again in PAUSED/STOPPED.
+                requestAudioFocus()
                 updatePlaybackState(true)
             }
             PlaybackState.STOPPED -> stopStreaming()

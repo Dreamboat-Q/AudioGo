@@ -37,6 +37,14 @@ describe('startListening', () => {
     expect(args.deviceId).toBe('test-device-id');
   });
 
+  it('keeps a live session status when discovery re-arms after adoption', async () => {
+    useAppStore.getState().setStatus(Status.Playing);
+    const result = await startListening();
+    expect(result.ok).toBe(true);
+    expect(useAppStore.getState().status).toBe(Status.Playing);
+    expect(useAppStore.getState().isLoading).toBe(false);
+  });
+
   it('returns err on IPC failure and stores error', async () => {
     setupInvokeMock({
       start_listening_for_streamers: () => {

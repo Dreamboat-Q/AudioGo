@@ -62,14 +62,17 @@ impl ReceiveDiagnostics {
         self.bytes += bytes as u64;
     }
 
-    /// Track a decoded audio-frame sequence number. A gap remains provisional
-    /// for at most 60 ms in this transport-level estimate; playback recovery is
-    /// determined by the jitter buffer's link-specific wait and logged separately.
-    pub fn sequence_received(&mut self, sequence: u64) {
+    /// Track a decoded audio-frame sequence number. Returns whether this packet
+    /// is new audio: a retransmitted copy, or anything older than the reorder
+    /// window, is already represented in the jitter buffer and must not be
+    /// played a second time. A gap remains provisional for at most 60 ms in this
+    /// transport-level estimate; playback recovery is determined by the jitter
+    /// buffer's link-specific wait and logged separately.
+    pub fn sequence_received(&mut self, sequence: u64) -> bool {
         let slot = (sequence % SEQUENCE_HISTORY_SLOTS as u64) as usize;
         if self.seen_sequences[slot] == Some(sequence) {
             self.duplicate_sequences += 1;
-            return;
+            return false;
         }
 
         match self.highest_sequence {
@@ -87,7 +90,7 @@ impl ReceiveDiagnostics {
             Some(highest) => {
                 if highest.saturating_sub(sequence) > SEQUENCE_REORDER_WINDOW {
                     self.too_late_sequences += 1;
-                    return;
+                    return false;
                 }
 
                 self.seen_sequences[slot] = Some(sequence);
@@ -99,6 +102,7 @@ impl ReceiveDiagnostics {
                 );
             }
         }
+        true
     }
 
     pub fn queue_dropped(&mut self) {
@@ -264,3 +268,4 @@ mod tests {
         assert_eq!(diagnostics.queue_drops, 2);
     }
 }
+

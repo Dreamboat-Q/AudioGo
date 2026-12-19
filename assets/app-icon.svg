@@ -1,6 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <title>Audio-Go square-safe GO mark</title>
-  <g transform="translate(139 147) scale(0.70)" fill="#000000">
+  <title>AudioGo icon - dark rounded square with the white GO mark</title>
+  <!--
+    The previous source was a transparent canvas with black strokes: its alpha
+    bounding box covered only 60% x 31% of the frame, so on a dark taskbar the
+    mark was barely visible and Windows shrank it into a tiny speck. Painting
+    the tile itself keeps the same mark but gives it a visible footprint at
+    16x16. This file is the source `tauri icon` regenerates every icon from, so
+    a change here survives every build.
+  -->
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="#111111"/>
+  <g transform="translate(139 147) scale(0.70)" fill="#FFFFFF">
     <path d="M500.05 706.365Q459.01 726.315 414.835 736.29Q370.66 746.265 323.635 746.265Q217.33 746.265 155.2 686.8425Q93.07 627.42 93.07 525.675Q93.07 422.79 156.34 363.795Q219.61 304.8 329.62 304.8Q372.085 304.8 410.9875 312.78Q449.89 320.76 484.375 336.435V424.5Q448.75 404.265 413.5525 394.29Q378.355 384.315 343.015 384.315Q277.465 384.315 241.9825 420.9375Q206.5 457.56 206.5 525.675Q206.5 593.22 240.7 629.985Q274.9 666.75 337.885 666.75Q354.985 666.75 369.6625 664.6125Q384.34 662.475 396.025 657.915V575.265H329.05V501.735H500.05Z"/>
     <path d="M760 297.5 A214.5 214.5 0 1 1 760 726.5 A214.5 214.5 0 1 1 760 297.5 Z M760 347.5 A164.5 164.5 0 1 0 760 676.5 A164.5 164.5 0 1 0 760 347.5 Z" fill-rule="evenodd"/>
     <rect x="677" y="450" width="34" height="124" rx="17"/>

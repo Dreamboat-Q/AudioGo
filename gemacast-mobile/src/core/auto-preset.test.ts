@@ -2,6 +2,7 @@ import { describe, it, expect } from 'bun:test';
 import {
   AUTO_COOLDOWN_MS,
   AUTO_DOWNGRADE_CONFIRMATIONS,
+  AUTO_START_MAX_FRAMES,
   AUTO_ULTRA_CONFIRMATIONS,
   AutoPresetSelector,
   framesForMs,
@@ -223,5 +224,58 @@ describe('auto → one frame gate', () => {
     const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 30 }, 61000);
     expect(decision.targetFrames).toBeGreaterThan(1);
     expect(decision.changed).toBe(true);
+  });
+
+  it('holds one frame through whole-ms jitter noise around the 2 ms gate', () => {
+    const selector = new AutoPresetSelector();
+    const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
+    selector.decide(perfect, 0);
+    selector.decide(perfect, 20000);
+    selector.decide(perfect, 40000);
+    selector.decide(perfect, 60000);
+    expect(selector.getCurrentFrames()).toBe(1);
+
+    // 3–4 ms is inside the hold band: one frame stays put instead of bouncing
+    // 10 ms ↔ 20 ms on every other 5 s sample.
+    for (let i = 0; i < 8; i += 1) {
+      const jitterMs = i % 2 === 0 ? 3 : 4;
+      const decision = selector.decide({ link: 'wifi5Ghz', jitterMs, lossPct: 0 }, 61000 + i * 5000);
+      expect(decision.changed).toBe(false);
+      expect(decision.targetFrames).toBe(1);
+    }
+
+    // A real spike (outside the hold band) still leaves after the usual
+    // one-frame confirmations.
+    const first = selector.decide({ link: 'wifi5Ghz', jitterMs: 6, lossPct: 0 }, 110000);
+    expect(first.changed).toBe(false);
+    const second = selector.decide({ link: 'wifi5Ghz', jitterMs: 6, lossPct: 0 }, 115000);
+    expect(second.changed).toBe(true);
+    expect(second.targetFrames).toBe(2);
+  });
+});
+
+describe('auto → first-decision ceiling', () => {
+  it('does not adopt a connect-burst measurement as the starting floor', () => {
+    const selector = new AutoPresetSelector();
+    // The connect moment: the catch-up burst inflates jitter far above what the
+    // same link measures a second later. 80 ms would ask for 17 frames.
+    const burst = { link: 'wifi5Ghz' as const, jitterMs: 80 };
+    expect(targetFrames(burst)).toBe(17);
+
+    const first = selector.decide(burst, 0);
+    expect(first.targetFrames).toBe(AUTO_START_MAX_FRAMES);
+    expect(first.targetMs).toBe(AUTO_START_MAX_FRAMES * 10);
+
+    // Climbing is immediate: the very next sample reaches the real depth, so
+    // the ceiling only ever costs the first moment of the session.
+    const second = selector.decide(burst, 1000);
+    expect(second.targetFrames).toBe(17);
+    expect(second.changed).toBe(true);
+  });
+
+  it('still adopts a small first decision at face value', () => {
+    const selector = new AutoPresetSelector();
+    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 4 }, 0);
+    expect(decision.targetFrames).toBe(2); // 12 ms → 2 frames
   });
 });

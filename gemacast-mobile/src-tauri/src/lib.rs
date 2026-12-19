@@ -1,4 +1,6 @@
 mod adapters;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod logging;
 mod services;
 mod state;
 pub mod traits;
@@ -12,6 +14,43 @@ pub(crate) const HEARTBEAT_CHECK_INTERVAL_SECS: u64 = 1;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Must run before anything else emits an event. `tracing_subscriber`'s fmt
+    // layer writes to stdout, and on Android stdout is forwarded to logcat under
+    // the `RustStdoutStderr` tag -- that is the only channel a shipped release
+    // APK has. Skipped on desktop, where `tauri_plugin_log` owns the output.
+    //
+    // `set_global_default` rather than `try_init`: `SubscriberInitExt::try_init`
+    // also installs a `tracing_log::LogTracer` as the global `log` logger, which
+    // makes `tauri_plugin_log`'s own `set_logger` fail with "attempted to set a
+    // logger after the logging system was already initialized" and aborts the
+    // whole app at startup. Setting only the tracing subscriber side keeps both
+    // sinks alive: `log` stays owned by the Tauri plugin, `tracing` by this one.
+    #[cfg(target_os = "android")]
+    {
+        use tracing_subscriber::layer::SubscriberExt;
+        // Second sink: a rolling file under the app's external files dir
+        // (`.../Android/data/com.apir.gemacast/files/logs/audiogo.log`), so a
+        // session can still be inspected with `adb pull` after logcat has
+        // rotated it away. It opens lazily once Kotlin's `getExternalFilesDir`
+        // has created the directory; until then this layer is a no-op.
+        let subscriber = tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .with_target(true)
+                    .with_thread_names(false),
+            )
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .with_target(true)
+                    .with_thread_names(false)
+                    .with_writer(logging::RollingFileWriter::new()),
+            )
+            .with(tracing_subscriber::filter::LevelFilter::INFO);
+        let _ = tracing::subscriber::set_global_default(subscriber);
+    }
+
     tauri::Builder::default()
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -131,6 +170,7 @@ pub fn run() {
             services::audio::commands::refresh_network_link_pair,
             services::audio::commands::restart_session,
             services::audio::commands::check_exclusive_support,
+            services::audio::commands::get_active_session,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

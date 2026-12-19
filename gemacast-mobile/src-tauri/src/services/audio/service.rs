@@ -623,6 +623,13 @@ impl AudioService {
         *self.cached_link_pair.lock().unwrap()
     }
 
+    /// Snapshot of the live backend session, or `None` when nothing is
+    /// connected. Lets the frontend re-adopt a session that outlived its
+    /// WebView (lock screen / background recreation) instead of reconnecting.
+    pub async fn active_session_info(&self) -> Option<crate::traits::SessionInfo> {
+        self.session.session_info().await
+    }
+
     pub async fn get_audio_sources(
         &self,
         ip: IpAddr,

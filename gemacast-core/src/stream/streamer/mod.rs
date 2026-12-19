@@ -9,6 +9,7 @@ mod cpu_sampler;
 mod encode;
 mod engine;
 mod failure;
+mod makeup_gain;
 mod packet_pacer;
 mod stream_session;
 mod udp_audio_sender;

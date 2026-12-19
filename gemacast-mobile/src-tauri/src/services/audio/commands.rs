@@ -6,7 +6,10 @@ use tauri::State;
 /// Playback gain limits. Mirrored by the frontend (`MIN_GAIN_DB` / `MAX_GAIN_DB`
 /// in `gemacast-mobile/src/core/persistence.ts`) and by `GainSlider`.
 pub const MIN_GAIN_DB: f32 = -5.0;
-pub const MAX_GAIN_DB: f32 = 24.0;
+/// Raised from +24 to +30 on request: the PC capture level is low enough that
+/// plain 0 dB is barely audible on the phone, and +24 still left headroom on the
+/// table. The soft limiter in `fill_output` keeps +30 from hard-clipping.
+pub const MAX_GAIN_DB: f32 = 30.0;
 
 #[tauri::command]
 pub async fn notify_streaming_stopped(state: State<'_, AppState>) -> Result<(), String> {
@@ -374,6 +377,42 @@ pub async fn refresh_network_link_pair(
     }))
 }
 
+/// Snapshot of the live backend session, or `null` when nothing is connected.
+///
+/// The WebView can be frozen or recreated while the foreground service keeps
+/// the Rust session alive (lock screen, task switcher). On resume the frontend
+/// asks for this first: a non-null answer means "adopt what is already
+/// running" instead of reconnecting over a healthy stream.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveSessionSnapshot {
+    device_id: String,
+    target_ip: Option<String>,
+    is_playing: bool,
+    exclusive_mode: bool,
+    exclusive_granted: bool,
+    bitrate: Option<i32>,
+    network_link: String,
+}
+
+#[tauri::command]
+pub async fn get_active_session(
+    state: State<'_, AppState>,
+) -> Result<Option<ActiveSessionSnapshot>, String> {
+    let Some(info) = state.audio.active_session_info().await else {
+        return Ok(None);
+    };
+    Ok(Some(ActiveSessionSnapshot {
+        device_id: info.device_id,
+        target_ip: info.target_ip.map(|ip| ip.to_string()),
+        is_playing: info.is_playing,
+        exclusive_mode: info.exclusive_mode,
+        exclusive_granted: info.exclusive_granted,
+        bitrate: info.bitrate,
+        network_link: network_link_label(info.network_link),
+    }))
+}
+
 #[cfg(test)]
 mod playback_gain_tests {
     use super::{MAX_GAIN_DB, MIN_GAIN_DB, playback_gain_linear};
@@ -387,7 +426,8 @@ mod playback_gain_tests {
     #[test]
     fn playback_gain_supports_the_full_new_range() {
         assert_eq!(MIN_GAIN_DB, -5.0);
-        assert_eq!(MAX_GAIN_DB, 24.0);
+        assert_eq!(MAX_GAIN_DB, 30.0);
+        assert!((playback_gain_linear(30.0).unwrap() - 10f32.powf(30.0 / 20.0)).abs() < 1e-6);
         assert!((playback_gain_linear(24.0).unwrap() - 10f32.powf(24.0 / 20.0)).abs() < 1e-6);
         assert!((playback_gain_linear(12.0).unwrap() - 10f32.powf(12.0 / 20.0)).abs() < 1e-6);
     }

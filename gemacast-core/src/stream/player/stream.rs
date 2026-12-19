@@ -452,6 +452,28 @@ impl PlaybackOutput {
         })
     }
 
+    /// Frames the output stream requests per callback ("burst").
+    ///
+    /// Android Oboe only; `None` for the cpal paths (desktop, or the Android
+    /// fallback) where the notion does not apply. A fast-path AAudio stream on
+    /// a 48 kHz device reports 192 frames (4 ms); a stream that lost the fast
+    /// path after pause→start reports 960 (20 ms) — see `PlaybackWorker`.
+    pub fn frames_per_burst(stream: &mut PlaybackStream) -> Option<i32> {
+        #[cfg(target_os = "android")]
+        {
+            match stream {
+                PlaybackStream::Oboe(stream) => Some(stream.get_frames_per_burst()),
+                PlaybackStream::OboeI16(stream) => Some(stream.get_frames_per_burst()),
+                PlaybackStream::Cpal(_) => None,
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = stream;
+            None
+        }
+    }
+
     pub fn start(stream: &mut PlaybackStream) -> Result<(), GemaCastError> {
         #[cfg(not(target_os = "android"))]
         stream
@@ -628,7 +650,7 @@ impl PlaybackOutput {
             .set_sample_rate(OPUS_SAMPLE_RATE as i32)
             .set_callback(SilentProbe);
 
-        match builder.open_stream() {
+        let granted = match builder.open_stream() {
             Ok(stream) => {
                 let granted = stream.get_sharing_mode() == SharingMode::Exclusive;
                 tracing::info!(
@@ -644,7 +666,36 @@ impl PlaybackOutput {
                 tracing::warn!("[Oboe] exclusive probe failed: {}", e);
                 false
             }
+        };
+
+        // The probe stream above is dropped (closed) before this one opens.
+        // Android's own low-latency checklist asks apps to declare
+        // AAUDIO_USAGE_GAME; some OEM audio policies gate their ultra-low-
+        // latency route on attributes, so record whether declaring Game usage
+        // alone changes the grant. Diagnostic only — the answer goes to the
+        // log, the return value stays the default-usage result.
+        let game_builder = AudioStreamBuilder::default()
+            .set_direction::<oboe::Output>()
+            .set_performance_mode(PerformanceMode::LowLatency)
+            .set_sharing_mode(SharingMode::Exclusive)
+            .set_usage(oboe::Usage::Game)
+            .set_format::<i16>()
+            .set_channel_count::<oboe::Stereo>()
+            .set_sample_rate(OPUS_SAMPLE_RATE as i32)
+            .set_callback(SilentProbe);
+        match game_builder.open_stream() {
+            Ok(stream) => {
+                tracing::info!(
+                    "[Oboe] exclusive probe (usage=Game): granted={}, sharing={:?}, format={:?}, rate={}Hz",
+                    stream.get_sharing_mode() == SharingMode::Exclusive,
+                    stream.get_sharing_mode(),
+                    stream.get_format(),
+                    stream.get_sample_rate(),
+                );
+            }
+            Err(e) => tracing::warn!("[Oboe] exclusive probe (usage=Game) failed: {}", e),
         }
+        granted
     }
 
     #[cfg(not(target_os = "android"))]

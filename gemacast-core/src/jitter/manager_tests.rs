@@ -1320,6 +1320,50 @@ mod starvation_and_rebuffer {
         );
     }
 
+    /// The depth-log window is a wall-clock measurement of callbacks that ran.
+    /// Pausing the output stream for a few seconds and resuming goes through
+    /// `trigger_reset`; if the window were kept, its `started_at` would still
+    /// sit before the pause and the next `Depth` line would compare 50
+    /// callbacks' worth of arrivals against the whole pause's wall time —
+    /// which the field log printed as a false "Under-delivery — the link is
+    /// not carrying the stream" after every source-idle pause.
+    #[test]
+    fn stream_reset_restarts_the_depth_log_window() {
+        let (mut manager, mut encoder, mut prod, mut cons) = setup_env();
+        let base_time = Instant::now();
+        for i in 1..=MIN_DEPTH {
+            assert!(prod.try_push(make_loud_packet(&mut encoder, i as u64, base_time)).is_ok());
+        }
+        manager.ingest_packets(&mut cons);
+        let mut output = vec![0.0; OPUS_FRAME_SAMPLES];
+        for _ in 1..=MIN_DEPTH {
+            manager.fill_output(&mut output, 1.0);
+        }
+
+        // Mid-window, opened before a simulated pause.
+        manager.log_window.started_at = Some(Instant::now() - Duration::from_secs(10));
+        manager.log_window.frame_count = 7;
+        manager.log_window.frames_played = 3;
+        for i in 10..14 {
+            let _ = prod.try_push(make_loud_packet(&mut encoder, i, base_time));
+        }
+        manager.ingest_packets(&mut cons);
+
+        manager.reset();
+
+        assert!(
+            manager.log_window.started_at.is_none(),
+            "the log window must restart after a stream reset, not span the pause"
+        );
+        assert_eq!(manager.log_window.frame_count, 0);
+        assert_eq!(manager.log_window.frames_played, 0);
+        assert_eq!(
+            manager.stats.take_arrival_count(),
+            0,
+            "arrivals from before the reset must not be billed to the new window"
+        );
+    }
+
     /// The rebuffer pause returns early, before the normal `missing_count`
     /// bookkeeping. Without the guard inside that branch a permanent outage
     /// entered during rebuffering would wait forever instead of resetting the
@@ -5630,3 +5674,25 @@ mod long_run_steady_state {
     }
 }
 
+
+// Guard the soft-knee limiter added for the "+30 dB must not tear" fix.
+mod soft_limit_checks {
+    use super::soft_limit;
+
+    #[test]
+    fn transparent_below_the_knee() {
+        assert!(soft_limit(0.0).abs() < 1e-9);
+        assert!((soft_limit(0.5) - 0.5).abs() < 1e-6);
+        assert!((soft_limit(-0.85) + 0.85).abs() < 1e-6);
+    }
+
+    #[test]
+    fn stays_inside_full_scale_and_keeps_odd_symmetry() {
+        for x in [0.86_f32, 1.0, 3.0, 15.85, 31.6, 1_000.0] {
+            let y = soft_limit(x);
+            assert!(y <= 1.0, "x={x} -> {y}");
+            assert!(y >= 0.85, "x={x} -> {y}");
+            assert!((y + soft_limit(-x)).abs() < 1e-6, "odd symmetry broke at {x}");
+        }
+    }
+}
