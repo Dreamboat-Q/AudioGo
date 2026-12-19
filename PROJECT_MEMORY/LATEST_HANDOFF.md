@@ -40,7 +40,7 @@ HEAD `56e7ef0`（`release/1.2.0`）。
    全绿基线刷新：前端 352 passed / typecheck 0；core 481 passed；mobile 94 passed。
 3. **PC release exe 重编**（`cargo build -p gemacast-pc --release`，1m32s，13,225,984 B，
    日志 `_tools\pc-release.log`），并据此重打 NSIS：`AudioGo-Setup.exe` 5,331,384 B，
-   `Total size 39.8%`，已复制到 `Downloads\AudioGo-1.2.0-Setup.exe` 与 `AudioGo-1.2.0-pc\`。
+   `Total size 39.8%`，已复制到 `Downloads\豆包本地文件\AudioGo\AudioGo-1.2.0-Setup.exe` 与 `AudioGo-1.2.0-pc\`。
 4. CHANGELOG 的延迟/自动档/可观测性三节按实现改写（原来还写着"120 秒复测链路"）。
 5. **Android 唤醒链两个真缺陷修掉**（`2c2a689`）
    - `targetSdk 36` 却从未声明/申请 `POST_NOTIFICATIONS`：13+ 上媒体通知被静默丢弃，
@@ -111,7 +111,7 @@ HEAD `628ba6f`（已推远端 `release/1.2.0`）。这轮所有验证都是真�
 
 1. 把 `AudioKeepAlive_v4.exe.lnk` 从启动文件夹移走——**沙箱/360 拒绝写 Startup 目录**
    （Move/Rename/Delete 全部 Access denied），快捷方式已备份到
-   `Downloads\_tools\startup-backup\`。需要用户手动删一次，或我用 GUI 操作。
+   `Downloads\豆包本地文件\AudioGo\_tools\startup-backup\`。需要用户手动删一次，或我用 GUI 操作。
 2. 自动档打分尚未纳入真实丢包率（`lossPct` 调用方还没提供，现在只用 jitter）。
 3. PC release exe 需重编后再打最终安装包（当前 Setup 里的 exe 是上一版构建；PC 侧本轮无逻辑改动）。
 4. Android APK 需按 recipe 重打（含新 telemetry 与 Oboe 日志）。
@@ -138,7 +138,7 @@ HEAD `628ba6f`（已推远端 `release/1.2.0`）。这轮所有验证都是真�
 
 ### 三个关键坑（都已修在仓库里）
 1. **NDK ABI 冲突**：`vendor/audiopus_sys/build.rs` 原先只调 `cmake::build()`，Android 目标下 NDK toolchain 默认回落到 `armeabi-v7a` 生成 `-march=armv7-a`，与 rustc 注入的 `--target=aarch64-linux-android26` 打架 → `unsupported argument 'armv7-a'`。现在显式 `define(ANDROID_ABI / CMAKE_ANDROID_ARCH_ABI / CMAKE_TOOLCHAIN_FILE / ANDROID_PLATFORM=android-26 / CMAKE_ANDROID_NDK)`。
-2. **本机无法创建符号链接**（管理员令牌里 `SeCreateSymbolicLinkPrivilege` 是 Disabled，`mklink` 直接 `The handle is invalid`，注册表 Developer Mode 也不生效）。`tauri android build` 会给 `.so` 建符号链接所以必失败。绕过办法：先把 `target/aarch64-linux-android/debug/libgemacast_mobile_lib.so` 复制到 `gen/android/app/src/main/jniLibs/arm64-v8a/`，在 `~/.gradle/init.gradle` 里把 `:app` 的 `rustBuild*` 任务 `enabled = false`，然后直接跑 gradle `assembleArm64Debug`（脚本 `C:\Users\Administrator\Downloads\_tools\build-gradle.bat`，日志 `gradle-build.log`）。
+2. **本机无法创建符号链接**（管理员令牌里 `SeCreateSymbolicLinkPrivilege` 是 Disabled，`mklink` 直接 `The handle is invalid`，注册表 Developer Mode 也不生效）。`tauri android build` 会给 `.so` 建符号链接所以必失败。绕过办法：先把 `target/aarch64-linux-android/debug/libgemacast_mobile_lib.so` 复制到 `gen/android/app/src/main/jniLibs/arm64-v8a/`，在 `~/.gradle/init.gradle` 里把 `:app` 的 `rustBuild*` 任务 `enabled = false`，然后直接跑 gradle `assembleArm64Debug`（脚本 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\_tools\build-gradle.bat`，日志 `gradle-build.log`）。
 3. **gradle 解析插件挂死**：`gen/android/settings.gradle` 里 `maven-central.storage-download.googleapis.com` 本机不可达，会把构建卡在 TCP 超时上十几分钟不出任何输出。已删掉并前置阿里云镜像（commit `b06a6d5`）。
 
 ### 本轮其它修复
@@ -154,7 +154,7 @@ HEAD `628ba6f`（已推远端 `release/1.2.0`）。这轮所有验证都是真�
 
 ## 2026-12-18 — v1.2.0 工作分支交接（未发布，等用户拍板）
 
-分支 `release/1.2.0`（本地 `C:\Users\Administrator\Downloads\audiogo-git`，HEAD `e1cff20`）。`main` 仍是 v1.1.0 状态，未合并、未打 tag、无 Release。
+分支 `release/1.2.0`（本地 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`，HEAD `e1cff20`）。`main` 仍是 v1.1.0 状态，未合并、未打 tag、无 Release。
 
 ### 已验证（本地，2026-12-18）
 - `cargo check -p gemacast-pc --all-targets` Finished（含 tests 目标），唯一 warning 为 `gemacast-core/src/stream/streamer/udp_audio_sender.rs:92 fetch_update` deprecated（与本轮改动无关）。
@@ -355,6 +355,6 @@ Live GitHub refs, PRs, checks, artifacts and release state must be queried befor
 1. 保活**只能放 PC 端**：要保的是 WASAPI 端点/渲染会话；APP 端播静音保不了 PC 端点。
    APP 端对应的问题是 AudioTrack 通道被回收，那由前台服务 + 常驻媒体会话负责（已做）。
 2. 老 `AudioKeepAlive_v4.exe` 对 AudioGo 是冗余的，但它对其他软件仍生效；
-   明天先"停用不删"（移出启动文件夹、备份到 `Downloads\_tools\`），并对比开关它是否影响延迟/音量。
+   明天先"停用不删"（移出启动文件夹、备份到 `Downloads\豆包本地文件\AudioGo\_tools\`），并对比开关它是否影响延迟/音量。
 3. 现在的内置实现不够最优：它是**常驻**的，没有连接时也一直开流（每 10ms 一次回调）。
    明天改成"有设备连接时才启用、无连接 N 秒后暂停"，并在延迟诊断页显示 keepalive 是否在跑。

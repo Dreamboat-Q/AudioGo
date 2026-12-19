@@ -932,7 +932,7 @@ Baseline head `9c92b62b2732dbc7a760e04d557da40f3cf81033`; final head `f571ad471a
 Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_unpublished=true` and `expected_tag_object_sha=eaf703dbc74745afa36d0913a66c208884271836`. Then inspect the resulting tag and exact-source signed Release workflow; continue fixing only demonstrated failures.
 
 ## 2026-12-18 — 1.2.0 工作分支：16 条问题批量落地
-- 环境：Windows 本机，PowerShell 7.6.4，full_access。本地 git 仓库 `C:\Users\Administrator\Downloads\audiogo-git`（`git clone` 走 gh-proxy），分支 `release/1.2.0`。
+- 环境：Windows 本机，PowerShell 7.6.4，full_access。本地 git 仓库 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`（`git clone` 走 gh-proxy），分支 `release/1.2.0`。
 - 工具链自举：Rust 1.100.1 MSVC（MSI 版 rustc/cargo）、VS BuildTools（MSVC + 自带 cmake 3.31.6）、bun 1.4.5；crates 走 rsproxy 稀疏镜像。JDK / Android SDK 未装。
 - 首次 `cargo check` 因 PATH 无 cmake 在 `audiopus_sys` build script panic，把 VS 自带 cmake 目录加入 PATH 后通过。
 - 完成：改名、安装包 UTF-8、1.2.0 版本号、删三开关（保留叠加调音量）、增益 -5..+24、Android/PC 去自动更新、档位自适应重做、自动档定时重测+首页显示、媒体会话常驻+后端兜底、QS 磁贴、PC 音量轮询 100 ms、托盘自解释、安装包改名 AudioGo-Setup.exe。

@@ -1,9 +1,16 @@
 # Audio-Go — Start Here
 
-Updated: 2026-12-12
+Updated: 2026-12-19
 Repository: `Dreamboat-Q/AudioGo`
 Main checkpoint: always resolve the live `main` SHA from GitHub; never rely on a stored SHA here.
 
+## 本地路径（2026-12-19 变更，先看这个）
+- 本机产物已从 Downloads 根目录迁到 `C:\Users\Administrator\Downloads\豆包本地文件\`：
+  - 源码仓库：`C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`
+  - 构建脚本与日志：`C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\_tools`
+  - 安装包/APK：`...\豆包本地文件\AudioGo\AudioGo-1.2.0-Setup.exe`、`...\AudioGo-1.2.0-android-arm64-test.apk`
+- 旧的 `Downloads\audiogo-git`、`Downloads\_tools` 已不存在；各 bat/ps1 与 PROJECT_MEMORY 文档里的路径已批量替换。
+- 今后所有新生成文件一律写进 `豆包本地文件\<项目>\`，不要再写到 Downloads 根目录。
 ## Fast recovery
 1. Read `PROJECT_MEMORY/LATEST_HANDOFF.md` for live state and the next executable action.
 2. Read `PROJECT_MEMORY/WORKING_SET.md` for durable product constraints and the implemented capability map.

@@ -2,7 +2,7 @@
 
 ## 2026-12-18 — 1.2.0 工作分支（未发布）
 
-- 分支 `release/1.2.0`。本地 git 仓库 `C:\Users\Administrator\Downloads\audiogo-git`，提交序列：
+- 分支 `release/1.2.0`。本地 git 仓库 `C:\Users\Administrator\Downloads\豆包本地文件\AudioGo\audiogo-git`，提交序列：
   `34f15fd`(改名/NSIS UTF-8/1.2.0) → `e07505e`(去静音联动、保留叠加调音量) → `9e28969`(删三个开关) →
   `bf3ecb7`(Android 去自动更新) → `4d33df9`(档位自适应重做) → `778ce0f`(增益 -5..+24) →
   `1367e66`(增益测试) → `b0b87df`(自动档定时重测+首页显示) → `46c9a5c`(媒体会话常驻/磁贴/后端兜底/PC 音量轮询/PC 去更新/托盘) →
