@@ -50,13 +50,22 @@ impl FrontendNotifier for TauriFrontendNotifier {
         let _ = self.app_handle.emit("streamer-connected", ip);
     }
 
-    fn emit_audio_telemetry(&self, latency: f32, is_active: bool, jitter_ms: f32) {
+    fn emit_audio_telemetry(
+        &self,
+        latency: f32,
+        is_active: bool,
+        jitter_ms: f32,
+        dropped_frames: u32,
+        replayed_frames: u32,
+    ) {
         #[derive(serde::Serialize, Clone)]
         #[serde(rename_all = "camelCase")]
         struct AudioTelemetry {
             latency: f32,
             is_active: bool,
             jitter: f32,
+            dropped_frames: u32,
+            replayed_frames: u32,
         }
         let _ = self.app_handle.emit(
             "audio-telemetry",
@@ -64,6 +73,8 @@ impl FrontendNotifier for TauriFrontendNotifier {
                 latency,
                 is_active,
                 jitter: jitter_ms,
+                dropped_frames,
+                replayed_frames,
             },
         );
     }

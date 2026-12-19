@@ -20,6 +20,8 @@ const EMPTY_METRICS: Metrics = {
   networkRttMs: null,
   jitterMs: null,
   outputBufferMs: null,
+  droppedFrames: 0,
+  replayedFrames: 0,
 };
 
 function createInitialState(deviceInfo: DeviceInfo): AppState {

@@ -29,6 +29,8 @@ describe('ConnectionMetrics', () => {
           networkRttMs: -10,
           jitterMs: Number.POSITIVE_INFINITY,
           outputBufferMs: 5,
+          droppedFrames: 0,
+          replayedFrames: 0,
         }}
         visible
         history={[30, Number.NaN, -1, 35]}
@@ -46,7 +48,14 @@ describe('ConnectionMetrics', () => {
   it('renders recent latency history separately from the primary reading', () => {
     render(
       <ConnectionMetricsView
-        metrics={{ bufferMs: 20, networkRttMs: 10, jitterMs: 2, outputBufferMs: 5 }}
+        metrics={{
+          bufferMs: 20,
+          networkRttMs: 10,
+          jitterMs: 2,
+          outputBufferMs: 5,
+          droppedFrames: 0,
+          replayedFrames: 0,
+        }}
         visible
         history={[30, 35, 32]}
       />,

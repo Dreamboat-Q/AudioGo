@@ -18,16 +18,23 @@ export class AppEventsController {
     const unlisteners: Promise<UnlistenFn>[] = [];
 
     unlisteners.push(
-      this.listenEvent<{ latency: number; isActive: boolean; jitter: number }>(
-        'audio-telemetry',
-        (event) => {
-          useAppStore.getState().updateMetrics({
-            bufferMs: Math.round(event.payload.latency),
-            jitterMs: Math.round(event.payload.jitter),
-          });
-          playbackController.reportActivity(event.payload.isActive);
-        },
-      ),
+      this.listenEvent<{
+        latency: number;
+        isActive: boolean;
+        jitter: number;
+        droppedFrames?: number;
+        replayedFrames?: number;
+      }>('audio-telemetry', (event) => {
+        useAppStore.getState().updateMetrics({
+          bufferMs: Math.round(event.payload.latency),
+          jitterMs: Math.round(event.payload.jitter),
+          // Optional on purpose: an APK built before the counters existed still
+          // emits telemetry without them, and must not blank the display.
+          droppedFrames: event.payload.droppedFrames ?? 0,
+          replayedFrames: event.payload.replayedFrames ?? 0,
+        });
+        playbackController.reportActivity(event.payload.isActive);
+      }),
     );
 
     unlisteners.push(

@@ -1,6 +1,7 @@
 mod buffer;
 mod consts;
 mod decoder;
+pub mod diagnostics;
 mod flow;
 pub mod manager;
 mod stats;

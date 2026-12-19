@@ -58,6 +58,10 @@ export type Metrics = {
   networkRttMs: number | null;
   jitterMs: number | null;
   outputBufferMs: number | null;
+  /** Frames (10ms each) of audio dropped instead of played this session. */
+  droppedFrames: number;
+  /** Frames (10ms each) of audio played twice to refill this session. */
+  replayedFrames: number;
 };
 
 export type JitterConfig = {

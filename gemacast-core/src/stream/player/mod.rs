@@ -8,8 +8,10 @@ mod playback_worker;
 mod receive_diagnostics;
 mod source_idle;
 mod stream;
+mod telemetry;
 mod transport;
 
 pub use listener::AudioStreamPlayer;
 pub use playback_control::PlaybackControl;
 pub use stream::PlaybackOutput;
+pub use telemetry::PlaybackTelemetry;

@@ -567,6 +567,9 @@ impl JitterBufferManager {
     ) -> Self {
         let initial_config = config_ref.read().unwrap().clone();
         let stats = JitterStats::new();
+        // A new manager means a new session: the continuity totals the phone
+        // shows must describe this stream, not the app's lifetime.
+        super::diagnostics::reset();
 
         Self {
             decoder: FrameDecoder::new(decoder),
@@ -1872,6 +1875,19 @@ impl JitterBufferManager {
         }
         let arrivals = self.stats.take_arrival_count();
         let (played, tally, window) = self.log_window.rotate(now);
+        // Fold this window's continuity counters into the session totals the
+        // phone displays. The two numbers are what a listener actually hears:
+        // frames dropped (a hole → dropped syllable) and frames replayed (a
+        // repeated syllable). Both come from the tally that was just taken, so
+        // nothing is counted twice and nothing needs its own pass over the audio.
+        super::diagnostics::add_dropped_frames(
+            tally
+                .stale_rejects
+                .saturating_add(tally.skipped_frames)
+                .saturating_add(tally.flush_discards)
+                .saturating_add(tally.shed),
+        );
+        super::diagnostics::add_replayed_frames(tally.inserted_frames.round() as u32);
         // Nominal frame count for the elapsed wall clock. Falls back to the
         // callback count for the very first window, which has no prior anchor.
         let window_ms = window.map_or(LOG_INTERVAL_CALLBACKS * MILLIS_PER_FRAME, |d| {
