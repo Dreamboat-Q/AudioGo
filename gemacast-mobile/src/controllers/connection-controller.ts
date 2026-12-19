@@ -1,7 +1,8 @@
 import { useAppStore } from '../stores/app-store';
 import { tauriBridge, resolveBitrate } from '../core/tauri-bridge';
 import { GemaCastError } from '../core/error';
-import { getPresetConfig } from '../core/presets';
+import { getPresetConfig, JITTER_PRESETS } from '../core/presets';
+import { AutoPresetSelector } from '../core/auto-preset';
 import { loadLastStreamer, rememberPcName, saveLastStreamer } from '../core/persistence';
 import { Status } from '../core/types';
 import type { AudioSource, DiscoveredStreamer, Result } from '../core/types';
@@ -17,6 +18,14 @@ const AUTO_RECONNECT_DISCOVERY_SETTLE_MS = 1800;
  * band change while the user is still watching the same video.
  */
 const LINK_REFRESH_INTERVAL_MS = 120_000;
+
+/**
+ * How often Auto re-scores the preset from measured jitter. This is a pure
+ * in-memory read of the metrics the receive path already publishes — no probe,
+ * no traffic — so it can run often enough to react to a link that degrades
+ * mid-video without waiting for the next full re-measure.
+ */
+const AUTO_PRESET_INTERVAL_MS = 15_000;
 
 const TERMINAL_CONNECT_ERROR_CODES = [
   'pairing_cancelled',
@@ -81,6 +90,8 @@ export class ConnectionController {
    * no-op on the Rust side, so this is safe to run unconditionally.
    */
   private linkRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private autoPresetTimer: ReturnType<typeof setInterval> | null = null;
+  private autoSelector = new AutoPresetSelector();
   private linkRefreshInFlight = false;
 
   private startLinkRefresh() {
@@ -88,6 +99,9 @@ export class ConnectionController {
     this.linkRefreshTimer = setInterval(() => {
       void this.refreshLinkPair();
     }, LINK_REFRESH_INTERVAL_MS);
+    this.autoPresetTimer = setInterval(() => {
+      void this.resolveAutoPreset();
+    }, AUTO_PRESET_INTERVAL_MS);
   }
 
   private stopLinkRefresh() {
@@ -95,7 +109,54 @@ export class ConnectionController {
       clearInterval(this.linkRefreshTimer);
       this.linkRefreshTimer = null;
     }
+    if (this.autoPresetTimer !== null) {
+      clearInterval(this.autoPresetTimer);
+      this.autoPresetTimer = null;
+    }
+    this.autoSelector.reset();
     this.linkRefreshInFlight = false;
+  }
+
+  /**
+   * Auto preset resolution: score the measured link, pick the lowest-latency
+   * window that can still cover it, and publish *why* to the home screen.
+   *
+   * Only runs while the preset is `auto`; any explicit preset owns the config
+   * and this must not fight it.
+   */
+  private async resolveAutoPreset() {
+    const state = store.getState();
+    if (![Status.Connected, Status.Playing, Status.Paused].includes(state.status)) return;
+    if (state.settings.bufferPreset !== 'auto') {
+      this.autoSelector.reset();
+      if (state.autoResolution !== null) store.getState().patch({ autoResolution: null });
+      return;
+    }
+    const pair = state.networkLinkPair;
+    if (!pair) return;
+
+    const jitterMs = state.metrics.jitterMs ?? 0;
+    const decision = this.autoSelector.decide(
+      { link: pair.effective, jitterMs },
+      Date.now(),
+    );
+    const presetLabel =
+      JITTER_PRESETS.find((preset) => preset.id === decision.presetId)?.name ?? decision.presetId;
+    store.getState().patch({
+      autoResolution: {
+        presetId: decision.presetId,
+        presetLabel,
+        reason: decision.reason,
+      },
+    });
+
+    if (!decision.changed) return;
+    try {
+      await tauriBridge.updateJitterConfig({ jitterConfig: decision.config });
+      console.info('[Auto] preset →', decision.presetId, decision.reason);
+    } catch (error) {
+      console.warn('Failed to apply auto preset', error);
+    }
   }
 
   private async refreshLinkPair() {
@@ -335,7 +396,12 @@ export class ConnectionController {
 
       tauriBridge
         .getNetworkLinkPair()
-        .then((pair) => store.getState().setNetworkLinkPair(pair))
+        .then((pair) => {
+          store.getState().setNetworkLinkPair(pair);
+          // Resolve Auto right away, so the first seconds of playback already
+          // run on the scored preset instead of the generic window.
+          void this.resolveAutoPreset();
+        })
         .catch((e) => console.warn('Failed to fetch network link pair:', e));
 
       this.startLinkRefresh();

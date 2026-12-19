@@ -44,6 +44,7 @@ function createInitialState(deviceInfo: DeviceInfo): AppState {
     streamerCapabilities: null,
     processList: [],
     networkLinkPair: null,
+    autoResolution: null,
     exclusiveSupported: true,
     pcOutputVolume: null,
     pcOutputMuted: null,

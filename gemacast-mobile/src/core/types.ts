@@ -77,6 +77,16 @@ export type NetworkLinkPairInfo = {
   effectiveLabel: string;
 };
 
+/**
+ * What Auto resolved to, and why. Rendered on the home screen so the user can
+ * see the decision instead of guessing at it.
+ */
+export type AutoResolution = {
+  presetId: string;
+  presetLabel: string;
+  reason: string;
+};
+
 export type SavedPreset = {
   name: string;
   config: JitterConfig;
@@ -139,6 +149,7 @@ export type AppState = {
   streamerCapabilities: StreamerCapabilities | null;
   processList: ProcessInfo[];
   networkLinkPair: NetworkLinkPairInfo | null;
+  autoResolution: AutoResolution | null;
   exclusiveSupported: boolean;
   pcOutputVolume: number | null;
   pcOutputMuted: boolean | null;

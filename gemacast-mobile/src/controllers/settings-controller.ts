@@ -21,6 +21,7 @@ export class SettingsController {
         patch.customJitterConfig !== undefined ||
         patch.bitratePreset !== undefined ||
         patch.customBitrateKbps !== undefined ||
+        patch.minBitrateKbps !== undefined ||
         patch.exclusiveMode !== undefined ||
         patch.gainDb !== undefined ||
         patch.matchPcVolume !== undefined),

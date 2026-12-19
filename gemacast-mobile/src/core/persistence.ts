@@ -72,11 +72,12 @@ function sanitizeSettings(value: unknown): AppSettings {
     typeof incoming.gainDb === 'number' && Number.isFinite(incoming.gainDb)
       ? Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, incoming.gainDb))
       : DEFAULT_SETTINGS.gainDb;
-  const matchPcVolume =
-    typeof incoming.matchPcVolume === 'boolean'
-      ? incoming.matchPcVolume
-      : DEFAULT_SETTINGS.matchPcVolume;
-  const savedPresets = Array.isArray(incoming.savedPresets)
+  // Hard-forced: the "match PC volume" switch is gone from the UI, but the
+  // *behaviour* it gated — phone gain being scaled by the PC level — is the
+  // layered volume control the app has always had and must keep. A stored
+  // `false` from an older install would silently disable that layering, so the
+  // value is pinned to true rather than read back.
+  const matchPcVolume = true;  const savedPresets = Array.isArray(incoming.savedPresets)
     ? incoming.savedPresets
         .filter((preset): preset is SavedPreset => Boolean(preset?.name && preset.config))
         .map((preset) => ({
