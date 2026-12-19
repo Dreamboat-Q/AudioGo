@@ -1,5 +1,32 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-19（第七轮）— 五分钟长跑仿真测试上线，clippy 全 target 归零
+
+HEAD `db4440b`（`release/1.2.0`）。本轮**没有打包、没有交付任何安装包**（用户明确：发版前不再往对话里发文件，最后只发 GitHub Release）。工作树干净。
+
+1. **新增两个五分钟长跑仿真测试**（`8ba6a75`，`gemacast-core/src/jitter/manager_tests.rs`
+   末尾 `mod long_run_steady_state`）。这是仓库里第一个把整条 jitter 管线连续驱动 10 分钟
+   （30,000 次回调）的测试，用 `set_test_clock` 让墙钟与新包到达沿同一条时间线推进。
+   - 场景 A：2.4GHz / 1% 丢包 / 0–12ms 抖动 / 300s。
+   - 场景 B：5GHz / 0.1% 丢包 / 0–4ms 抖动 / 300s（用户实际那条链路）。
+   - 每个场景断言三件事：①**深度不漂移**（末段均值 ≤ 中段 + 2 帧）；②**播放头不越界也不落后**
+     （`played ≤ sent + lost`，且 `played + comfort + 4 ≥ sent`，因为每丢一包会在时间轴上留一个
+     必须跨过的空槽）；③**丢包不被放大**（dropped ≤ lost×3+20 @2.4G、×2+20 @5G；replayed ≤ lost×10+200 / ×4+200）。
+   - 实测基线（改任何缓存/时标策略后必须重跑对比）：
+     - 2.4GHz：`sent=29707 lost=293 played=29994 dropped=702 replayed=1`，depth 中段 3.3 → 末段 3.1，end 5 帧。
+     - 5GHz：`sent=29971 lost=29 played=29998 dropped=34 replayed=1`，depth 中段 1.3 → 末段 1.3，end 1 帧。
+   - 两个实现细节是踩过的坑：①累计量必须从 `log_window.tally` 逐回调取差分，**不能读
+     `diagnostics::{dropped,replayed}_frames()`**——兄弟测试会 `reset()` 全局静态，读它会周周飘；
+     差分在计数器回退时视为"刚 rotate 过"，取当前值即可。②测试载荷必须是**音调**不能是静音，
+     静音会被静音快进路径吃掉，把洞处理整段掩盖（用静音跑时 `dropped` 会虚高到 1456，全是静音跳过）。
+2. **clippy 全 target 归零**（`db4440b`）：
+   - `manager.rs` 掩蔽淡入的 `for i in 0..fade_len { buf[i] *= g }` 改迭代器（`needless_range_loop`）。
+   - `chunks_exact_to_as_chunks`（1.100 新 lint，8 处热路径）在 `lib.rs` crate 级 allow 并写明理由：
+     音频管线借用的是外层 slice，`as_chunks` 要重排借用且无收益。
+   - `Atomic::fetch_update` → `try_update`（`udp_audio_sender.rs`，语义与返回值不变）。
+   - workspace `Cargo.toml` 删掉与 `repository` 完全相同的 `homepage`，连带三个成员删 `homepage.workspace`。
+3. **全量基线**：core 483 passed（2 ignored）/ mobile 94 / pc 82 / 前端 352（本轮未动前端）；clippy core+pc all-targets 零警告。
+
 ## 2026-12-19（第六轮）— 丢包率进自动档与面板，PC/安装包按最新代码重出
 
 HEAD `56e7ef0`（`release/1.2.0`）。
