@@ -18,7 +18,14 @@ import type { JitterConfig } from './types';
  */
 
 /** Latency tiers in ascending comfort cap, i.e. ascending latency. */
-export const AUTO_CANDIDATES: PresetId[] = ['wired', 'fast', 'balanced', 'stable', 'resilient'];
+export const AUTO_CANDIDATES: PresetId[] = [
+  'ultra',
+  'wired',
+  'fast',
+  'balanced',
+  'stable',
+  'resilient',
+];
 
 export const AUTO_MIN_REQUIRED_MS = 20;
 export const AUTO_MAX_REQUIRED_MS = 220;
@@ -26,6 +33,15 @@ export const AUTO_MAX_REQUIRED_MS = 220;
 export const AUTO_DOWNGRADE_CONFIRMATIONS = 3;
 /** Minimum time between two "towards lower latency" switches. */
 export const AUTO_COOLDOWN_MS = 5 * 60 * 1000;
+/**
+ * Ultra is one 10 ms frame of headroom: a single late packet is an audible PLC
+ * drop. Auto therefore only adopts it after the link has proved over several
+ * samples that nothing is late, and only on an explicit 5 GHz association.
+ */
+export const AUTO_ULTRA_CONFIRMATIONS = 3;
+/** Ultra's own cooldown: shorter than the generic one, because the gate above
+ * already requires a *sustained* clean link rather than one quiet second. */
+export const AUTO_ULTRA_COOLDOWN_MS = 60 * 1000;
 
 export type LinkSample = {
   link: NetworkLink;
@@ -67,6 +83,22 @@ function capOf(presetId: PresetId): number {
   return getPresetConfig(presetId, JITTER_PRESETS[0].config!).comfortCapMs;
 }
 
+/**
+ * Whether the current sample proves a link can carry a single-frame buffer.
+ *
+ * Deliberately strict: an explicit 5 GHz association (2.4 GHz has DTIM batching
+ * that no jitter measurement captures), a *measured* jitter (zero means "no
+ * samples yet", not "perfect link"), at most 2 ms of it, and essentially no
+ * loss. `requiredDepthMs` keeps its own 20 ms floor, so this gate is additive —
+ * it can only ever lower the auto target to Ultra, never raise any other tier.
+ */
+export function ultraEligible(sample: LinkSample): boolean {
+  if (sample.link !== 'wifi5Ghz') return false;
+  const jitter = sample.jitterMs;
+  if (!Number.isFinite(jitter) || jitter <= 0 || jitter > 2) return false;
+  return (sample.lossPct ?? 0) < 0.5;
+}
+
 /** Lowest-latency preset whose cap covers `requiredDepth`. */
 export function presetForDepth(requiredDepth: number): PresetId {
   for (const id of AUTO_CANDIDATES) {
@@ -84,11 +116,13 @@ export function presetForDepth(requiredDepth: number): PresetId {
 export class AutoPresetSelector {
   private current: PresetId | null = null;
   private downgradeStreak = 0;
+  private ultraStreak = 0;
   private lastChangeAt = 0;
 
   reset(): void {
     this.current = null;
     this.downgradeStreak = 0;
+    this.ultraStreak = 0;
     this.lastChangeAt = 0;
   }
 
@@ -98,10 +132,19 @@ export class AutoPresetSelector {
 
   decide(sample: LinkSample, now: number): AutoDecision {
     const required = requiredDepthMs(sample);
-    const target = presetForDepth(required);
+    // Count consecutive samples that clear the Ultra gate. Any sample that does
+    // not clear it resets the count, so a single late packet costs the whole
+    // streak rather than being averaged away.
+    this.ultraStreak = ultraEligible(sample) ? this.ultraStreak + 1 : 0;
+
+    let target = presetForDepth(required);
+    if (target === 'wired' && this.ultraStreak >= AUTO_ULTRA_CONFIRMATIONS) {
+      target = 'ultra';
+    }
     const reason = this.describe(sample, required, target);
 
     if (this.current === null) {
+      // The first decision is measured, never provisional: adopt it at once.
       this.current = target;
       this.lastChangeAt = now;
       this.downgradeStreak = 0;
@@ -132,9 +175,15 @@ export class AutoPresetSelector {
     }
 
     // Towards lower latency: require several clean samples *and* a cooldown.
+    // Ultra carries its own, shorter cooldown because its gate already demands
+    // a sustained clean streak, and its confirmation count is that streak.
     this.downgradeStreak += 1;
-    const cooledDown = now - this.lastChangeAt >= AUTO_COOLDOWN_MS;
-    if (this.downgradeStreak >= AUTO_DOWNGRADE_CONFIRMATIONS && cooledDown) {
+    const toUltra = target === 'ultra';
+    const coolDownMs = toUltra ? AUTO_ULTRA_COOLDOWN_MS : AUTO_COOLDOWN_MS;
+    const cooledDown = now - this.lastChangeAt >= coolDownMs;
+    const confirmations = toUltra ? this.ultraStreak : this.downgradeStreak;
+    const neededConfirmations = toUltra ? AUTO_ULTRA_CONFIRMATIONS : AUTO_DOWNGRADE_CONFIRMATIONS;
+    if (confirmations >= neededConfirmations && cooledDown) {
       this.current = target;
       this.downgradeStreak = 0;
       this.lastChangeAt = now;

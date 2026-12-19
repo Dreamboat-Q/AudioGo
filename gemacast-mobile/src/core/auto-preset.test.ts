@@ -2,9 +2,11 @@ import { describe, it, expect } from 'bun:test';
 import {
   AUTO_COOLDOWN_MS,
   AUTO_DOWNGRADE_CONFIRMATIONS,
+  AUTO_ULTRA_CONFIRMATIONS,
   AutoPresetSelector,
   presetForDepth,
   requiredDepthMs,
+  ultraEligible,
 } from './auto-preset';
 
 const ms = (n: number) => n;
@@ -102,6 +104,49 @@ describe('AutoPresetSelector', () => {
       selector.decide({ link: 'wifi5Ghz', jitterMs: 11 + (i % 3) }, i * 1000);
     }
     expect(selector.getCurrent()).toBe(before);
+  });
+});
+
+describe('auto → ultra gate', () => {
+  it('only clears on a measured, near-perfect 5 GHz link', () => {
+    expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 2, lossPct: 0 })).toBe(true);
+    // An unmeasured link reports zero jitter; that is not a perfect link.
+    expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 0, lossPct: 0 })).toBe(false);
+    expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 3, lossPct: 0 })).toBe(false);
+    expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 2, lossPct: 1 })).toBe(false);
+    // 2.4 GHz has DTIM batching that no jitter measurement captures.
+    expect(ultraEligible({ link: 'wifi2_4Ghz', jitterMs: 1, lossPct: 0 })).toBe(false);
+    expect(ultraEligible({ link: 'ethernet', jitterMs: 1, lossPct: 0 })).toBe(false);
+  });
+
+  it('requires a sustained streak before auto adopts ultra', () => {
+    const selector = new AutoPresetSelector();
+    const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
+    selector.decide(perfect, 0);
+    expect(selector.getCurrent()).toBe('wired');
+    for (let i = 1; i < AUTO_ULTRA_CONFIRMATIONS; i += 1) {
+      selector.decide(perfect, i * 15000);
+      expect(selector.getCurrent()).toBe('wired');
+    }
+    // Streak is now satisfied; the ultra cooldown still has to elapse.
+    selector.decide(perfect, 59999);
+    expect(selector.getCurrent()).toBe('wired');
+    selector.decide(perfect, 60000);
+    expect(selector.getCurrent()).toBe('ultra');
+  });
+
+  it('leaves ultra immediately when the link stops being clean', () => {
+    const selector = new AutoPresetSelector();
+    const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
+    selector.decide(perfect, 0);
+    for (let i = 1; i <= AUTO_ULTRA_CONFIRMATIONS; i += 1) {
+      selector.decide(perfect, i * 20000);
+    }
+    selector.decide(perfect, 90000);
+    expect(selector.getCurrent()).toBe('ultra');
+    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 30 }, 91000);
+    expect(decision.presetId).not.toBe('ultra');
+    expect(decision.changed).toBe(true);
   });
 });
 
