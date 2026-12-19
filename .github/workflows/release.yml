@@ -20,9 +20,18 @@ permissions:
 # This task will run whenever you push a git tag that looks like a version
 # like "1.0.0", "v0.1.0-prerelease.1", "my-app/0.1.0", "releases/v1.0.0", etc.
 on:
-  push:
-    tags:
-      - '**[0-9]*.[0-9]*.[0-9]*'
+  # Tag pushes no longer auto-start this pipeline.
+  #
+  # v1.2.0 was built and published from the developer machine (NSIS + gradle +
+  # the GitHub REST API) because the local Android toolchain cannot live under a
+  # non-ASCII path. When the tag was pushed, this workflow also woke up, decided
+  # the (not-yet-created) Release was missing, and started a second, competing
+  # release: it would have flipped the already-public Release back to Draft and
+  # re-uploaded different assets. It had to be cancelled by hand.
+  #
+  # Publishing is therefore an explicit, single-owner action now: build locally,
+  # upload with the API, and run this workflow manually only if CI should own a
+  # future release end to end.
   workflow_dispatch:
     inputs:
       tag:
