@@ -40,7 +40,7 @@
 
 ## 安装
 
-- Windows：下载 `AudioGo-Setup.exe`，安装目录与自启项沿用旧名，覆盖安装不丢配置、不产生双份自启；也可直接用绿色版 `Audio-Go.exe`。
+- Windows：下载 `AudioGo-1.2.0-Setup.exe`，安装目录与自启项沿用旧名，覆盖安装不丢配置、不产生双份自启；不想安装就用绿色版 `Audio-Go-1.2.0-portable.exe`。
 - Android：下载 `AudioGo-1.2.0-android-arm64.apk`，覆盖安装即可（同一签名）。
 
 ## 已知限制
