@@ -3,6 +3,10 @@
 node_modules/
 dist/
 
+# Frontend bundle copied into the Android project by the build script.
+# Never commit it: a stale copy is how v1.2.0 nearly shipped an APK with no UI.
+gemacast-mobile/src-tauri/gen/android/app/src/main/assets/
+
 # Android / Keystore secrets
 *.jks*
 *.keystore
@@ -30,6 +34,11 @@ wix/**/bin/
 
 # NSIS output lands in the repo root by design (OutFile is repo-relative)
 /AudioGo-Setup.exe
+
+# Versioned copies of the release assets are staged in the repo root before upload
+/AudioGo-*-Setup.exe
+/Audio-Go-*-portable.exe
+/AudioGo-*-android-arm64.apk
 
 # Playground pwsl scripts
 nuke.ps1
