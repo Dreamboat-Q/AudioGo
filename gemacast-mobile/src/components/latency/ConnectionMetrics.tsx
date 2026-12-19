@@ -35,6 +35,10 @@ export function ConnectionMetricsView({
   const outputBufferMs = validLatencyMs(metrics.outputBufferMs);
   const networkRttMs = validLatencyMs(metrics.networkRttMs);
   const jitterMs = validLatencyMs(metrics.jitterMs);
+  const lossPct =
+    typeof metrics.lossPct === 'number' && Number.isFinite(metrics.lossPct)
+      ? Math.max(0, metrics.lossPct)
+      : null;
   const validHistory = history.filter((value) => validLatencyMs(value) !== null);
   const knownMinimum = knownMinimumLatencyMs(metrics.bufferMs, metrics.outputBufferMs);
   const estimatedPath = measuredPathLatencyMs(
@@ -57,6 +61,7 @@ export function ConnectionMetricsView({
   const outputQueueValue = outputBufferMs === null ? '不可用' : `${outputBufferMs} ms`;
   const networkRttValue = networkRttMs === null ? '无数据' : `${networkRttMs} ms`;
   const jitterValue = jitterMs === null ? '--' : `${jitterMs} ms`;
+  const lossValue = lossPct === null ? '--' : `${lossPct.toFixed(1)} %`;
   // Session totals, in seconds: 10ms per frame. These are the two things you
   // actually hear as a glitch — a syllable that vanished (frames dropped) and
   // one that repeated (frames played twice).
@@ -137,6 +142,10 @@ export function ConnectionMetricsView({
           <div className="flex justify-between gap-2">
             <span className="text-muted-foreground">抖动</span>
             <span className="tabular-nums">{jitterValue}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">丢包</span>
+            <span className="tabular-nums">{lossValue}</span>
           </div>
           <div className="col-span-2 flex justify-between gap-2 border-t border-border/40 pt-2">
             <span className="text-muted-foreground">播放不连续（本次连接）</span>

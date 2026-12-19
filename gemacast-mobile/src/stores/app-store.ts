@@ -20,6 +20,7 @@ const EMPTY_METRICS: Metrics = {
   networkRttMs: null,
   jitterMs: null,
   outputBufferMs: null,
+  lossPct: null,
   droppedFrames: 0,
   replayedFrames: 0,
 };

@@ -152,6 +152,7 @@ impl PlaybackEvents {
                     sample.buffer_delay_ms,
                     sample.rms > 0.0001,
                     sample.jitter_ms,
+                    sample.loss_pct,
                     sample.dropped_frames,
                     sample.replayed_frames,
                 );

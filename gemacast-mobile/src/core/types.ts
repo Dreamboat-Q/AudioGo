@@ -58,6 +58,8 @@ export type Metrics = {
   networkRttMs: number | null;
   jitterMs: number | null;
   outputBufferMs: number | null;
+  /** Session-cumulative packet loss from sequence gaps, percent. */
+  lossPct: number | null;
   /** Frames (10ms each) of audio dropped instead of played this session. */
   droppedFrames: number;
   /** Frames (10ms each) of audio played twice to refill this session. */

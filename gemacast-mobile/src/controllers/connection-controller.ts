@@ -136,8 +136,12 @@ export class ConnectionController {
     if (!pair) return;
 
     const jitterMs = state.metrics.jitterMs ?? 0;
+    // Loss comes from the receive path's sequence-gap estimate. Unknown (null)
+    // is treated as zero rather than as a reason to widen the window: a link
+    // that has not reported loss yet is not a link that is losing audio.
+    const lossPct = state.metrics.lossPct ?? 0;
     const decision = this.autoSelector.decide(
-      { link: pair.effective, jitterMs },
+      { link: pair.effective, jitterMs, lossPct },
       Date.now(),
     );
     const presetLabel =

@@ -15,6 +15,8 @@ pub struct PlaybackTelemetry {
     pub rms: f32,
     /// Rolling network arrival-jitter estimate, milliseconds.
     pub jitter_ms: f32,
+    /// Session-cumulative packet loss from sequence gaps, percent.
+    pub loss_pct: f32,
     /// Frames of audio dropped (never played) in this session so far.
     pub dropped_frames: u32,
     /// Frames of audio played twice to refill the buffer in this session so far.

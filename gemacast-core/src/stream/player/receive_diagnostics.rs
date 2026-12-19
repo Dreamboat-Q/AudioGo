@@ -124,6 +124,16 @@ impl ReceiveDiagnostics {
         self.timeouts += 1;
     }
 
+    /// Session-cumulative packet loss, in percent, from sequence gaps.
+    ///
+    /// Cumulative on purpose: the Auto preset asks "how lossy has this link
+    /// been", not "how lossy was the last second" — a burst that already
+    /// resolved itself should not keep the window wide, and a link that has
+    /// been clean for ten minutes should be allowed to narrow.
+    pub fn loss_percent(&self) -> f32 {
+        self.sequence_counts().3 as f32
+    }
+
     pub fn report(&mut self, now: Instant, completed_pcm_frames: u64, expired_pcm_frames: u64) {
         if now.duration_since(self.window_start) < Duration::from_secs(1) {
             return;

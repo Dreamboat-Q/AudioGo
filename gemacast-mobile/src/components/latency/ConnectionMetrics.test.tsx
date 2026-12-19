@@ -29,6 +29,7 @@ describe('ConnectionMetrics', () => {
           networkRttMs: -10,
           jitterMs: Number.POSITIVE_INFINITY,
           outputBufferMs: 5,
+          lossPct: 0,
           droppedFrames: 0,
           replayedFrames: 0,
         }}
@@ -53,6 +54,7 @@ describe('ConnectionMetrics', () => {
           networkRttMs: 10,
           jitterMs: 2,
           outputBufferMs: 5,
+          lossPct: 0,
           droppedFrames: 0,
           replayedFrames: 0,
         }}

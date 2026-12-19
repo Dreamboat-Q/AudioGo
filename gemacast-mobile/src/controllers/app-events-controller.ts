@@ -22,12 +22,17 @@ export class AppEventsController {
         latency: number;
         isActive: boolean;
         jitter: number;
+        lossPct?: number;
         droppedFrames?: number;
         replayedFrames?: number;
       }>('audio-telemetry', (event) => {
         useAppStore.getState().updateMetrics({
           bufferMs: Math.round(event.payload.latency),
           jitterMs: Math.round(event.payload.jitter),
+          lossPct:
+            typeof event.payload.lossPct === 'number' && Number.isFinite(event.payload.lossPct)
+              ? Math.round(event.payload.lossPct * 10) / 10
+              : null,
           // Optional on purpose: an APK built before the counters existed still
           // emits telemetry without them, and must not blank the display.
           droppedFrames: event.payload.droppedFrames ?? 0,

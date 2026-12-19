@@ -29,6 +29,7 @@ pub mod mocks {
             latency: f32,
             is_active: bool,
             jitter_ms: f32,
+            loss_pct: f32,
             dropped_frames: u32,
             replayed_frames: u32,
         },
@@ -112,6 +113,7 @@ pub mod mocks {
             latency: f32,
             is_active: bool,
             jitter_ms: f32,
+            loss_pct: f32,
             dropped_frames: u32,
             replayed_frames: u32,
         ) {
@@ -122,6 +124,7 @@ pub mod mocks {
                     latency,
                     is_active,
                     jitter_ms,
+                    loss_pct,
                     dropped_frames,
                     replayed_frames,
                 });

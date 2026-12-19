@@ -202,6 +202,9 @@ impl PacketReceiver {
                         buffer_delay_ms,
                         rms,
                         jitter_ms,
+                        // Read on the same 100-packet cadence as everything else
+                        // here; a sequence-gap estimate does not need to be fresher.
+                        loss_pct: diagnostics.loss_percent(),
                         dropped_frames: crate::jitter::diagnostics::dropped_frames(),
                         replayed_frames: crate::jitter::diagnostics::replayed_frames(),
                     });
