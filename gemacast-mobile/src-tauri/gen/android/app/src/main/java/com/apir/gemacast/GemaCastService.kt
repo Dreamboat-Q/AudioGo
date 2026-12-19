@@ -42,16 +42,21 @@ class GemaCastService : Service() {
             private set
 
         /**
-         * How long a stopped stream keeps its MediaSession and notification.
+         * How long a paused stream keeps its MediaSession and notification.
          *
          * The glasses send play/pause as media keys, so a wake-up only exists
          * while a *live* session is registered: a released MediaSessionCompat
-         * cannot come back, and the media panel disappears with it. audio-share
-         * keeps its session for exactly this reason. Half an hour covers "I
-         * paused to answer someone and want it back"; after that the notification
-         * goes away rather than squatting in the shade forever.
+         * cannot come back, and the media panel disappears with it. A timeout
+         * here therefore turns into "double-tap does nothing", and it does so
+         * silently — the user only notices after being away longer than the
+         * timeout, which is exactly when they expect it to work.
+         *
+         * So there is no timeout: a dormant stream keeps both until the user
+         * disconnects, the PC stops the stream, or Android tears the service
+         * down. `stopStreaming()` and `onTaskRemoved()` are the release sites;
+         * they run on a real event rather than on a clock.
          */
-        private const val IDLE_RETENTION_MS = 30 * 60 * 1000L
+        private const val IDLE_RETENTION_MS = -1L
 
         /** Explicit stop from the notification/tray, as opposed to an idle stop. */
         private const val EXTRA_FINAL = "FINAL_STOP"
@@ -564,6 +569,12 @@ class GemaCastService : Service() {
 
     private fun scheduleIdleStop() {
         cancelIdleStop()
+        // IDLE_RETENTION_MS <= 0 means "keep the session until a real event ends
+        // it"; see the constant. Nothing to schedule in that case.
+        if (IDLE_RETENTION_MS <= 0L) {
+            android.util.Log.i("AudioGoLockTest", "SERVICE event=dormant retention=unbounded")
+            return
+        }
         val runnable = Runnable {
             idleStopRunnable = null
             android.util.Log.i("AudioGoLockTest", "SERVICE event=idle-stop after retention")

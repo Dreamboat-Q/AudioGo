@@ -81,7 +81,7 @@ impl TrayManager {
         // profile available. That only works if the tray explains itself, so the
         // first row names the app and states where the controls live.
         let about_item = MenuItem::new(
-            &format!("AudioGo {} · 后台运行（右键此图标）", env!("CARGO_PKG_VERSION")),
+            format!("AudioGo {} · 后台运行（右键此图标）", env!("CARGO_PKG_VERSION")),
             false,
             None,
         );

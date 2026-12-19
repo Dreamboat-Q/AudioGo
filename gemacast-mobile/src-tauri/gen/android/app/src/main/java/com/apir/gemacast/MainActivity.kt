@@ -1,10 +1,12 @@
 package com.apir.gemacast
 
 import android.app.AlertDialog
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -553,6 +555,25 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    /**
+     * Android 13+ requires a runtime grant before the media notification exists.
+     *
+     * The notification is not cosmetic here: it carries the MediaSession panel, so
+     * without it the lock screen, the play controls and the glasses' double-tap
+     * wake all disappear. Asked once, on first launch, and never blocking — a
+     * denial is respected, and the app still runs as a foreground service.
+     */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        try {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED) return
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     private fun promptBatteryOptimization() {
         if (batteryOptimizationPrompted) return
         batteryOptimizationPrompted = true
@@ -598,6 +619,7 @@ class MainActivity : TauriActivity() {
         handleDebugPlaybackServiceIntent(intent)
         if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) {
             promptBatteryOptimization()
+            requestNotificationPermission()
         }
     }
 
