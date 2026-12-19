@@ -1,5 +1,21 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-19（第六轮）— 丢包率进自动档与面板，PC/安装包按最新代码重出
+
+HEAD `56e7ef0`（`release/1.2.0`）。
+
+1. **丢包率打通**：`ReceiveDiagnostics::loss_percent()`（序列跨度的唯一计数缺口，会话累计）
+   → `PlaybackTelemetry.loss_pct` → Tauri 事件 `audio-telemetry.lossPct` → 前端 `Metrics.lossPct`
+   → ①「延迟构成」新增**丢包**一行；②`auto-preset` 的 `requiredDepthMs` 真正吃到了 `lossPct`
+   （≥2% 抬到 60ms、≥5% 抬到 120ms），此前该参数有实现但调用方没传，等于没生效。
+   `diagnostics` 在每条接收循环内 `new()`，所以跨连接不会继承上一条流的序列跨度。
+2. **测试夹具补齐**：`ConnectionMetrics.test.tsx` 两处 `metrics` 字面量补 `lossPct: 0`。
+   全绿基线刷新：前端 352 passed / typecheck 0；core 481 passed；mobile 94 passed。
+3. **PC release exe 重编**（`cargo build -p gemacast-pc --release`，1m32s，13,225,984 B，
+   日志 `_tools\pc-release.log`），并据此重打 NSIS：`AudioGo-Setup.exe` 5,331,384 B，
+   `Total size 39.8%`，已复制到 `Downloads\AudioGo-1.2.0-Setup.exe` 与 `AudioGo-1.2.0-pc\`。
+4. CHANGELOG 的延迟/自动档/可观测性三节按实现改写（原来还写着"120 秒复测链路"）。
+
 ## 2026-12-19（第五轮）— 自动选档闭环、不连续计数可视化、NSIS 安装包实编通过
 
 HEAD `628ba6f`（已推远端 `release/1.2.0`）。这轮所有验证都是真跑出来的，没有靠推断。
