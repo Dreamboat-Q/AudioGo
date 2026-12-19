@@ -1,5 +1,34 @@
 # Project memory changelog
 
+## 2026-12-19（第十轮）— v1.2.0 真正发布：本地构建三资产 + REST 上传，tag 触发已隔离
+
+- **发布链路**（本地机器，非 CI）：
+  1. PC：`cargo build -p gemacast-pc --release`（`_tools\build-pc-release.bat` 用 cmd 跑会报
+     `'pc' is not recognized`，疑似 .bat 编码问题；改 PowerShell 设 PATH 直接跑 cargo）。
+  2. Android `.so`：必须在**纯 ASCII 路径**编译（NDK lld 不接受 `豆包本地文件` 的 GBK 字节，
+     8.3 短路径和 junction 都会被解析回中文真实路径）。做法是 `robocopy` 仓库到
+     `C:\Users\Administrator\Downloads\ag`（排除 target），在那边
+     `cargo build -p gemacast-mobile --lib --release --target aarch64-linux-android`。
+     还需要把 VS BuildTools 的 `CMake\bin` 与 `CMake\Ninja` 加进 PATH，否则 `audiopus_sys` 报
+     `is 'cmake' not installed?`。
+  3. 前端 bundle：`bun run build` → 四个文件拷进 `gen/android/app/src/main/assets/`。
+     **v1.2.0 早前的 APK 里根本没有前端**（`assets/` 为空，APK 只有 .so），根因就是这一步从没被脚本化。
+  4. APK：把 release `.so` 放进 `jniLibs\arm64-v8a\`，在 ASCII 副本里跑
+     `gradle assembleArm64Debug -x rustBuildArm64Debug --no-daemon`（跳过 rust 任务，避免它用 debug
+     profile 覆盖 release `.so`）。
+  5. NSIS：`makensis /NOCD /INPUTCHARSET UTF8 wix\nsis\AudioGo.nsi`，cwd 必须是仓库根。
+- **产物**：`AudioGo-1.2.0-Setup.exe` 5.08 MB / `Audio-Go-1.2.0-portable.exe` 12.61 MB /
+  `AudioGo-1.2.0-android-arm64.apk` 21.40 MB（versionName 1.2.0、versionCode 1002000、
+  label `AudioGo`、native-code arm64-v8a、含 assets 四个文件）。
+- **Release**：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.2.0`，id `488785538`，
+  三个资产 state=uploaded；GitHub 自己算的 `digest` 与本地 SHA256 一致（可作为下载完整性证据）。
+- **tag 触发的第二套发布已隔离**：push `v1.2.0` 同时唤醒了 cargo-dist `release.yml`，它看到 Release
+  还不存在（race）就另起一条流水线，`host` 阶段会把**已公开的 Release 翻回 Draft** 并重传不同资产。
+  本次手动 cancel（run `50445341559`），Release 未被改动（复查 draft=false、3 资产）。随后把
+  `release.yml` 的 `push.tags` 触发删除，只留 `workflow_dispatch`（`388cbac`）。
+- **`main` 没有快进**：分支保护要求 PR + 2 个必需检查，直推被拒（`Changes must be made through a
+  pull request`）。第九轮里"main 快进"的写法是错的，已改。`main` 仍停在 `1961c24`（v1.1.0）。
+
 ## 2026-12-19（第九轮）— 自动档改成算连续深度；查漏补缺；发 1.2.0
 
 - `ccb549f`：`auto` 不再"选档位"，改为按实测算连续 ms（`requiredDepthMs`），再换算成帧
@@ -11,7 +40,8 @@
 - 全仓复核补：`OPUS_FRAME_SIZE = 480`（10 ms）是深度量化粒度，13/17 ms 经 `ms_to_frames_ceil` 都会落到
   2 帧；要让它们真实存在只能把帧长改 5 ms，方案写在 `PLAN_1.3.md`，不进 1.2.0。
 - 基线：core 485（2 ignored）/ mobile 94 / pc 82 / 前端 363 / typecheck 0 / clippy 0 warning（`--all-targets` 三 crate）。
-- 发布：`main` 快进到 `release/1.2.0`，tag `v1.2.0`，Release 上传 Setup / portable / apk 三个资产。
+- 发布：tag `v1.2.0`，Release 上传 Setup / portable / apk 三个资产（实际执行见第十轮；`main` 受分支
+  保护没有快进，停在 v1.1.0 的 `1961c24`）。
 
 ## 2026-12-19（第八轮）— 延迟回归定案：恢复 10 ms 档 + 自动档可降到 10 ms + 保活改 dither
 

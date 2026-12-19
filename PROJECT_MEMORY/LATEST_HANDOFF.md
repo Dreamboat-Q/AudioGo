@@ -1,5 +1,28 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-19（第十轮）— v1.2.0 已发布（本地构建 + REST 上传）
+
+**状态：1.2.0 已公开，可下载。** 分支 `release/1.2.0` HEAD `388cbac`；tag `v1.2.0` 指向 `ceba05d`
+（tag 之后只多了一个 CI 触发改动，不影响产物，**不要再移动 tag**：`ceba05d` 里的 `release.yml`
+仍带 `push.tags` 触发，移动 tag 会再拉起一套 cargo-dist 发布）。
+
+Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.2.0`，id `488785538`，三个资产：
+
+| 资产 | 大小 | SHA256 |
+| --- | --- | --- |
+| `AudioGo-1.2.0-Setup.exe` | 5.08 MB | `5027D4A2…574E1F` |
+| `Audio-Go-1.2.0-portable.exe` | 12.61 MB | `6BD3AC17…25D1AB` |
+| `AudioGo-1.2.0-android-arm64.apk` | 21.40 MB | `5A9B15D5…31E058` |
+
+三条必须记住的构建事实：
+1. **Android 必须在纯 ASCII 路径编译**（NDK lld 不认中文路径，8.3 短名/junction 都不行）。
+2. **前端 bundle 必须手动拷进 `gen/android/.../assets/`**，否则 APK 只有 .so 没有界面（本版踩过）。
+3. **APK 用 `gradle assembleArm64Debug -x rustBuildArm64Debug`**：不跳 rust 任务它会用 debug profile
+   覆盖我们编好的 release `.so`。
+
+`main` 仍停在 `1961c24`（v1.1.0）：分支保护要求 PR + 2 个必需检查，直推被拒。要不要合并另说，
+但别在文档里写"main 已快进"。真机验收仍未做（清单 `ACCEPTANCE_1.2.0.md`）。
+
 ## 2026-12-19（第八轮）— 延迟回归根因定案并修复，保活流改 dither，自动档可降到 10 ms
 
 HEAD `af88610`（`release/1.2.0`，已推）。工作树干净。本轮**没有打包、没有往对话里发任何文件**。
