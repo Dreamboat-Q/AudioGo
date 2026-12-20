@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.view.KeyEvent
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -60,6 +61,7 @@ class GemaCastService : Service() {
 
         /** Explicit stop from the notification/tray, as opposed to an idle stop. */
         private const val EXTRA_FINAL = "FINAL_STOP"
+        private const val MEDIA_KEY_TAG = "AudioGoMediaKey"
     }
 
     inner class LocalBinder : Binder() {
@@ -157,20 +159,63 @@ class GemaCastService : Service() {
         val session = MediaSessionCompat(this, "GemaCastSession").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
+                    logMediaKey("callback onPlay")
                     sendUdpCommand("RESUME")
                 }
 
                 override fun onPause() {
+                    logMediaKey("callback onPause")
                     sendUdpCommand("STOP_STREAM")
                 }
 
                 override fun onStop() {
+                    logMediaKey("callback onStop")
                     sendUdpCommand("DISCONNECT")
+                }
+
+                override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
+                    @Suppress("DEPRECATION")
+                    val event: KeyEvent? =
+                        mediaButtonEvent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                    if (event == null) return super.onMediaButtonEvent(mediaButtonEvent)
+                    logMediaKey(
+                        "event action=${event.action} keyCode=${event.keyCode} " +
+                            "repeat=${event.repeatCount} playing=$isPlayingState running=$isRunning"
+                    )
+                    val isToggleKey = when (event.keyCode) {
+                        KeyEvent.KEYCODE_MEDIA_PLAY,
+                        KeyEvent.KEYCODE_MEDIA_PAUSE,
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                        KeyEvent.KEYCODE_HEADSETHOOK -> true
+                        else -> false
+                    }
+                    if (isToggleKey) {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            // The Xiaomi AI Glasses send AVRCP PLAY, and MIUI's AVRCP
+                            // bridge can hand us KEYCODE_MEDIA_PLAY even while AudioGo
+                            // is already playing (its cached active player was null
+                            // after an APK reinstall). Treat one press as a real
+                            // play/pause toggle instead of letting PLAY no-op.
+                            if (isRunning && isPlayingState) {
+                                logMediaKey("toggle -> STOP_STREAM")
+                                sendUdpCommand("STOP_STREAM")
+                            } else {
+                                logMediaKey("toggle -> RESUME")
+                                sendUdpCommand("RESUME")
+                            }
+                        }
+                        return true
+                    }
+                    return super.onMediaButtonEvent(mediaButtonEvent)
                 }
             })
         }
         mediaSession = session
         return session
+    }
+
+    private fun logMediaKey(message: String) {
+        android.util.Log.i(MEDIA_KEY_TAG, message)
     }
 
     // Releases the session and drops it from the system's MediaSessionManager.

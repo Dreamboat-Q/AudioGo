@@ -957,3 +957,10 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 音质毛刺集中在两段 Wi-Fi 突发：16:36–16:52（每秒 70–90ms 周期 gap，3 段）与 16:46:32 / 18:04:55 两次 630–676ms 批量到达（timeouts=5–6，rebuffer 608–672ms，conceal 峰值 8%）；PC 同期发包正常（除 15:44:29 一次 48ms 调度卡顿 expired_frames=1），属手机 Wi-Fi 侧。
 - PC：14:40:28（装机前）与 15:44:29 各 1 次 48ms 卡顿（各 expired_frames=1 / recvAge 40ms），其余全程 0；无 send_errors/lagged；约 88% 窗口 q=0（age<1ms），其余多为 q=1（age≈10ms），卡顿后会自动回落。
 - 15:44–15:56 有 8 对 `Restart session`（WS 重连/切前后台），15:45–15:56 共 13 次 starvation；16:00–16:35、17:21–18:04 等时段安静。未改代码、未发版。
+
+## 2026-12-20 18:30–18:57 — 眼镜双击无法暂停：AVRCP 状态缓存 + onPlay no-op（已修，测试包装机）
+- 复现：18:30:15/20 两次眼镜操作，logcat `AvrcpTargetService: key=68 pushed=true to null`、`PlayStatus: 0 musicActive: true`，系统向 `com.apir.gemacast/GemaCastSession/201` 发 `KEYCODE_MEDIA_PLAY(126)`；播放未停。根因是旧 `/200` 在 14:41 覆盖安装时被移除后 MIUI `MediaPlayerList` 无 active player → 眼镜按 STOPPED 发 PLAY；AudioGo 原 `onPlay()` 只发 `RESUME`，播放中为空操作。18:31 的暂停实为 systemui MediaController.pause。
+- 修复 `GemaCastService.kt`：重写 `MediaSessionCompat.Callback.onMediaButtonEvent`，对 126/127/85/79 在 DOWN repeat=0 按 `isRunning && isPlayingState` toggle（STOP_STREAM / RESUME），消费 DOWN/UP，加 `AudioGoMediaKey` 日志；onPlay/onPause/onStop 加日志。未改 Rust/前端。
+- 构建/安装：`_tools\out\AudioGo-android-arm64.apk` 19,618,272 B SHA256 `ED2CD82C…58BE6448`，18:56:29 `adb install -r`（1.3.0/1003000）；18:56:43 启动自动连回 PC，MIUI `setActivePlayer()` 已切回 `com.apir.gemacast`。
+- 真机 adb 验证：播放中 `dispatch play` → `AudioGoMediaKey ... playing=true` → STOP_STREAM → `SYNC_PAUSED` → 会话 PAUSED；暂停中 `dispatch play` → RESUME → `SYNC_PLAYING` → 会话 PLAYING 且 AudioReceive 恢复；`dispatch pause` / `dispatch play-pause` 同样通过，无重复 onPlay。
+- 待用户用眼镜物理双击复验；代码未提交/未推送/未发 Release，Release v1.3.0 未动。

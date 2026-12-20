@@ -1,5 +1,28 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-20（第十六轮）— 眼镜双击无法暂停：媒体键 toggle 修复（测试包装机，待用户用眼镜复验）
+
+**现象**：小米 AI 眼镜（`Xiaomi AI Glasses 84D0`）双击无法暂停 AudioGo；audio-share 从未出现。18:30:15 / 18:30:20 两次复现期间手机日志无任何 STOP_STREAM / pause，播放继续。
+
+**根因（证据链）**
+- logcat：`AvrcpTargetService: sendMediaKeyEvent: device=…:84:D0 key=68 pushed=true to null` → `PlayStatus: 0 musicActive: true` → `MediaSessionService: Sending KeyEvent { keyCode=KEYCODE_MEDIA_PLAY } to com.apir.gemacast/GemaCastSession/201`。MIUI 蓝牙 `MediaPlayerList.mActivePlayerId` 为 null（14:41 APK 覆盖更新移除旧 `/200` 后未再为 `/201` 设 active player），`PlayStatus` 默认 0=STOPPED，眼镜据此发 AVRCP 0x44=PLAY（keyCode 126）。
+- 原 `GemaCastService.kt` 只重写 `onPlay()` 直接发 `RESUME`，播放中收到 `KEYCODE_MEDIA_PLAY` 相当于空操作，所以双击无效。18:31 的暂停是 systemui 走 `MediaController.pause` 触发的 `onPause()`，不是眼镜。
+
+**修复（`GemaCastService.kt`，未改 Rust/前端）**
+- `ensureMediaSession()` 重写 `MediaSessionCompat.Callback.onMediaButtonEvent`：解析 `Intent.EXTRA_KEY_EVENT`，对 `KEYCODE_MEDIA_PLAY` / `PAUSE` / `PLAY_PAUSE` / `HEADSETHOOK` 在 `ACTION_DOWN && repeatCount==0` 时按真实状态 toggle（`isRunning && isPlayingState` → `STOP_STREAM`，否则 `RESUME`），DOWN/UP 均返回 true 消费；其余键交 `super`。加 logcat tag `AudioGoMediaKey` 记录每次按键与 toggle 决策；`onPlay/onPause/onStop` 加回调日志。
+- 背景：AndroidX 1.7.0 `MediaSessionCompat.Callback` 的 `onMediaButtonEvent` 返回 true 后不再走平台默认 `onPlay`；通知栏/MediaController 的 `onPlay/onPause` 语义不变。
+- 附带观察：重装后启动 APP 时 MIUI `setActivePlayer()` 已自动从 `com.voice.broadcastassistant` 切回 `com.apir.gemacast`（18:56:43），后续眼镜会按正常 PLAYING 状态发 PAUSE；toggle 仍对两种键兜底，避免再次遇到缓存为 null 的情况。
+
+**测试包与真机验证**
+- 静默构建成功：`_tools\out\AudioGo-android-arm64.apk` 19,618,272 B SHA256 `ED2CD82C1205A986C7D6445ADA8D71C41D28BF4DF78F7D966800659458BE6448`（versionName=1.3.0 / versionCode=1003000，签名 CN=AudioGo，release .so 逐字节一致）。
+- 18:56:29 `adb -s b53cde2a install -r` 成功；18:56:43 启动后自动连回 PC `192.168.0.29`，`GemaCastSession/204` PLAYING，`AudioReceive` 正常。
+- `adb shell cmd media_session dispatch` 实测（每步均停 1.2–3s 核对 logcat/手机日志/dumpsys）：
+  - 播放中 `dispatch play`（keyCode=126，复现眼镜原故障路径）：`AudioGoMediaKey ... playing=true running=true` → `toggle -> STOP_STREAM` → `[Cmd] stop_audio_playback` → `SYNC_PAUSED` → `GemaCastSession state=PAUSED(2)`，无重复 onPlay 回调。
+  - 暂停中 `dispatch play`（126）：`playing=false` → `toggle -> RESUME` → `[Cmd] start_audio_playback` → `Resume playback` → `SYNC_PLAYING` → `state=PLAYING(3)`，恢复后 `AudioReceive` 200 包/秒、`Depth effective_target=2`。
+  - 播放中 `dispatch pause`（127）：同样 toggle → 暂停，`SYNC_PAUSED`；暂停中 `dispatch play-pause`（85）：toggle → 恢复，`SYNC_PLAYING`。
+- 当前手机上为修复包，已连接播放中。**待用户用眼镜实际双击确认**（App 侧媒体键链路已通过 adb 全路径验证）。
+- 未提交/未推送/未发 Release；Release v1.3.0 保持原样。读文档时 `_build` 因 Gradle 锁未能自动清掉，可随后删除。
+
 ## 2026-12-20（第十五轮）— 1.3.0 真机日志验收 + Auto 两帧地板修复（测试包装机）
 
 **日志来源**：`_tools\logs\audiogo_phone_130_1.log` / `audiogo_phone_130.log`（12-19 23:06 → 12-20 14:21，1.3.0 段 10:57:18–11:47:09、14:05:23–14:21:30）与 `audiogo_pc_130.log`（00:29–14:21，10:57 后 3,960 个 1s `[AudioSend] Window`）。分析脚本为一次性 PowerShell（未落盘）。
