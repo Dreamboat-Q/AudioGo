@@ -312,6 +312,12 @@ pub async fn apply_playback_settings(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let linear = playback_gain_linear(gain_db)?;
+    tracing::info!(
+        "[Cmd] apply_playback_settings: gain_db={}, linear={:.4}, match_pc_volume={}",
+        gain_db,
+        linear,
+        match_pc_volume
+    );
     state
         .audio
         .apply_playback_settings(linear, match_pc_volume)

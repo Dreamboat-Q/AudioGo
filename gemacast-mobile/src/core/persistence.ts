@@ -5,6 +5,8 @@ const LS_LAST_STREAMER = 'gemacast_last_streamer';
 const LS_SETTINGS = 'gemacast_settings';
 const LS_DEVICE_ID = 'gemacast_device_id';
 const LS_PC_NAMES = 'gemacast_pc_names';
+const LS_VOLUME_CALIBRATION = 'gemacast_volume_calibration';
+const VOLUME_CALIBRATION_VERSION = '2';
 
 /**
  * Cap on the remembered-name cache. Bounded because every manually-entered IP
@@ -35,9 +37,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // encoder never drops below this under CPU pressure.
   minBitrateKbps: 0,
   gainDb: 0,
-  // Windows volume is still folded into the phone volume (multiplicative), which
-  // is what the user actually wants. Only the mute-following behaviour is gone.
-  matchPcVolume: true,
+  // Phone playback gain is independent from the Windows volume slider. The PC
+  // capture side already runs AutoMakeupGain on the loopback signal; multiplying
+  // the phone output by the PC level as well made lowering PC volume drop the
+  // phone/glasses twice (e.g. 50% -> 27% silently cut ~9 dB). PC volume now
+  // controls only PC speakers; phone volume keys + the gain slider control the
+  // phone/glasses, so both sides can be adjusted without disturbing each other.
+  matchPcVolume: false,
 };
 
 function sanitizeJitterConfig(value: unknown, fallback: JitterConfig): JitterConfig {
@@ -72,12 +78,11 @@ function sanitizeSettings(value: unknown): AppSettings {
     typeof incoming.gainDb === 'number' && Number.isFinite(incoming.gainDb)
       ? Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, incoming.gainDb))
       : DEFAULT_SETTINGS.gainDb;
-  // Hard-forced: the "match PC volume" switch is gone from the UI, but the
-  // *behaviour* it gated — phone gain being scaled by the PC level — is the
-  // layered volume control the app has always had and must keep. A stored
-  // `false` from an older install would silently disable that layering, so the
-  // value is pinned to true rather than read back.
-  const matchPcVolume = true;  const savedPresets = Array.isArray(incoming.savedPresets)
+  // Hard-forced off: the PC loopback capture already follows the Windows volume
+  // slider and is levelled by AutoMakeupGain. Scaling the phone output by the PC
+  // level again double-applied that change and caused sudden loudness drops.
+  const matchPcVolume = false;
+  const savedPresets = Array.isArray(incoming.savedPresets)
     ? incoming.savedPresets
         .filter((preset): preset is SavedPreset => Boolean(preset?.name && preset.config))
         .map((preset) => ({
@@ -125,8 +130,26 @@ export function loadSettings(): AppSettings {
     localStorage.removeItem('gemacast_last_mode');
     const raw = localStorage.getItem(LS_SETTINGS);
     if (raw) {
-      return sanitizeSettings(JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      // Legacy builds calibrated the manual gain slider with the PC-volume
+      // multiplier still active. Now that AutoMakeupGain is the sole loudness
+      // calibration, reset the slider to 0 dB once on the first load so the
+      // phone/glasses land on the usual "phone 3 steps + ~22 dB equivalent"
+      // level at PC 30–35% without carrying an old +10/+24 dB offset.
+      const needsCalibration =
+        localStorage.getItem(LS_VOLUME_CALIBRATION) !== VOLUME_CALIBRATION_VERSION;
+      const migrated =
+        needsCalibration && parsed && typeof parsed === 'object'
+          ? { ...(parsed as Partial<AppSettings>), gainDb: 0 }
+          : parsed;
+      const settings = sanitizeSettings(migrated);
+      if (needsCalibration) {
+        localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+        localStorage.setItem(LS_VOLUME_CALIBRATION, VOLUME_CALIBRATION_VERSION);
+      }
+      return settings;
     }
+    localStorage.setItem(LS_VOLUME_CALIBRATION, VOLUME_CALIBRATION_VERSION);
   } catch {
     // Ignore JSON parse errors
   }
@@ -196,6 +219,7 @@ export function forgetPcName(deviceId: string) {
 
 export function saveSettings(settings: AppSettings) {
   localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+  localStorage.setItem(LS_VOLUME_CALIBRATION, VOLUME_CALIBRATION_VERSION);
 }
 
 export function generateUuid(): string {

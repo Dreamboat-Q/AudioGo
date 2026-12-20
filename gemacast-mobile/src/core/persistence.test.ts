@@ -62,7 +62,8 @@ describe('settings persistence', () => {
     expect(loaded.keepScreenOn).toBe(false);
   });
 
-  it('clamps persisted gain to the supported range', () => {
+  it('clamps persisted gain to the supported range once calibrated', () => {
+    localStorage.setItem('gemacast_volume_calibration', '2');
     localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: 40 }));
     expect(loadSettings().gainDb).toBe(30);
 
@@ -90,11 +91,27 @@ describe('settings persistence', () => {
     expect(loaded.matchPcVolume).toBe(DEFAULT_SETTINGS.matchPcVolume);
   });
 
-  it('preserves valid persisted PC-volume matching preference', () => {
-    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: -5, matchPcVolume: true }));
+  it('migrates legacy PC-volume matching and resets the old gain calibration once', () => {
+    localStorage.setItem(
+      'gemacast_settings',
+      JSON.stringify({ gainDb: 12, matchPcVolume: true }),
+    );
+    const first = loadSettings();
+    expect(first.gainDb).toBe(0);
+    expect(first.matchPcVolume).toBe(false);
+
+    saveSettings({ ...first, gainDb: 6 });
+    const second = loadSettings();
+    expect(second.gainDb).toBe(6);
+    expect(second.matchPcVolume).toBe(false);
+  });
+
+  it('forces stored matchPcVolume=true off after calibration', () => {
+    localStorage.setItem('gemacast_volume_calibration', '2');
+    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: 5, matchPcVolume: true }));
     const loaded = loadSettings();
-    expect(loaded.gainDb).toBe(-5);
-    expect(loaded.matchPcVolume).toBe(true);
+    expect(loaded.gainDb).toBe(5);
+    expect(loaded.matchPcVolume).toBe(false);
   });
 
   it('drops legacy connection mode preferences and storage keys', () => {
@@ -108,9 +125,9 @@ describe('settings persistence', () => {
     expect(localStorage.getItem('gemacast_last_mode')).toBeNull();
   });
 
-  it('matches PC volume by default so Windows volume controls phone playback', () => {
-    expect(DEFAULT_SETTINGS.matchPcVolume).toBe(true);
-    expect(loadSettings().matchPcVolume).toBe(true);
+  it('keeps phone playback independent from PC volume by default', () => {
+    expect(DEFAULT_SETTINGS.matchPcVolume).toBe(false);
+    expect(loadSettings().matchPcVolume).toBe(false);
   });
 
   it('loadSettings returns defaults when empty', () => {

@@ -963,4 +963,11 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 修复 `GemaCastService.kt`：重写 `MediaSessionCompat.Callback.onMediaButtonEvent`，对 126/127/85/79 在 DOWN repeat=0 按 `isRunning && isPlayingState` toggle（STOP_STREAM / RESUME），消费 DOWN/UP，加 `AudioGoMediaKey` 日志；onPlay/onPause/onStop 加日志。未改 Rust/前端。
 - 构建/安装：`_tools\out\AudioGo-android-arm64.apk` 19,618,272 B SHA256 `ED2CD82C…58BE6448`，18:56:29 `adb install -r`（1.3.0/1003000）；18:56:43 启动自动连回 PC，MIUI `setActivePlayer()` 已切回 `com.apir.gemacast`。
 - 真机 adb 验证：播放中 `dispatch play` → `AudioGoMediaKey ... playing=true` → STOP_STREAM → `SYNC_PAUSED` → 会话 PAUSED；暂停中 `dispatch play` → RESUME → `SYNC_PLAYING` → 会话 PLAYING 且 AudioReceive 恢复；`dispatch pause` / `dispatch play-pause` 同样通过，无重复 onPlay。
-- 待用户用眼镜物理双击复验；代码未提交/未推送/未发 Release，Release v1.3.0 未动。
+- 待用户用眼镜物理双击复验；已提交推送 `62ae0e1`；Release v1.3.0 未动。
+
+## 2026-12-20 20:00–20:22 — 音量解耦（PC 音量只管外放；手机/眼镜独立 + 自动补偿对齐 audio-share 22 dB）
+- 19:16–19:27 声音变小原因：PC 输出从 linear 0.3025（50.4%）降到 0.1054（27.5%）并静音；1.3.0 PC 端 AutoMakeupGain 已顶住采集（10.4→22.6 dB，手机解码 avg_rms 仍 0.11–0.15），但手机端仍硬编码 `matchPcVolume=true` 再乘 `pc_level`（×0.35，约 -9 dB），故听感骤降。
+- 修复：`persistence.ts` 默认与 `sanitizeSettings` 强制 `matchPcVolume=false`；新增 `gemacast_volume_calibration` v2 迁移首次加载把旧 `gainDb` 重置 0 dB（旧手动增益按乘 PC 音量校准，避免残留过响；滑杆之后仍可用）；`commands.rs` 的 `apply_playback_settings` 加日志。
+- 测试：`bun test` 367 pass / 0 fail；`tsc --noEmit` 0。静默构建 APK 19,619,648 B SHA256 `33AED63B…C72219`；20:20 `adb install -r` 成功并自动连回 PC。
+- 真机：日志 `[Cmd] apply_playback_settings: gain_db=0, linear=1.0000, match_pc_volume=false`；手机输出路由 `bt_a2dp`（小米 AI 眼镜）+ 手机 `bt_a2dp` 音量 30/150（3 格）；测试中 PC 音量被连续调到 33%→27.5%→23%（`VOLUME_CHANGED` 0.3025→0.13215→0.10544→0.08136，仍 muted），自动补偿 17.9–22.6 dB 跟随采集，手机 `avg_rms` 随内容波动无台阶下跌；PC 当前 23% 仍静音，自动补偿约 21 dB。
+- 未改 PC/Rust 音量语义、未发 Release；待用户听感确认。

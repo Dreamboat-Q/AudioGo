@@ -1,5 +1,25 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-20（第十七轮）— 音量解耦：电脑音量只管外放，手机/眼镜独立音量 + 自动补偿对齐 audio-share 22 dB（测试包装机）
+
+**用户澄清的目标**：电脑外放音量、眼镜听到的音量、手机本身音量差不多；两边音量都能各自调节而不互相拉低；参考 audio-share「手机 3 格 + 增益 22 dB + 电脑 30–35%」的响度。
+
+**根因**：1.3.0 自动响度补偿已经在 PC 采集端把 loopback（随 Windows 音量滑块衰减）拉到固定目标，但手机端仍硬编码 `matchPcVolume=true` 再乘一次 `pc_level`，导致降低 PC 音量时手机/眼镜被二次衰减。19:16–19:27 Windows 输出从 linear 0.3025（滑块 50.4%）降到 0.1054（27.5%）并静音；PC 自动补偿从 10.4→22.6 dB 顶住采集端（手机日志解码后 `avg_rms` 仍 0.11–0.15），但手机端 ×0.1054 让听感突然掉约 9 dB。与媒体键修复无关。
+
+**改动**
+- `gemacast-mobile/src/core/persistence.ts`：`DEFAULT_SETTINGS.matchPcVolume=false`；`sanitizeSettings` 强制 `matchPcVolume=false`（旧的 stored true 一律忽略）；新增 `gemacast_volume_calibration` v2 一次性迁移：旧安装首次加载把 `gainDb` 重置为 0 dB（旧手动增益是按乘 PC 音量时代校准的，避免残留 +10/+24 dB 造成过响），之后滑杆仍可手动加。`saveSettings` 写入校准标记。
+- `gemacast-mobile/src-tauri/src/services/audio/commands.rs`：`apply_playback_settings` 增加日志 `[Cmd] apply_playback_settings: gain_db=..., linear=..., match_pc_volume=...`。
+- `gemacast-mobile/src/core/persistence.test.ts`：更新默认值/迁移/校准后保留手动增益测试；其余不变。
+- Rust/PC 未改：`VolumeMix.match_pc=false` 时 `effective()=user_gain`，`apply_pc_state` 不再调用 `session.set_volume`；PC 端 `AutoMakeupGain` 继续负责把 loopback 拉到 0.18 RMS 目标（上限 +24 dB），PC 音量只影响 PC 外放。
+
+**测试与真机**
+- `bun test` 367 pass / 0 fail；`tsc --noEmit` exit 0。
+- 静默构建成功：`_tools\out\AudioGo-android-arm64.apk` 19,619,648 B SHA256 `33AED63B8157EEDCB4035FCA4207A39F0CF6A5678A8BED5BC27A87C762C72219`；20:20 左右 `adb -s b53cde2a install -r` 成功，启动后自动连回 PC。
+- 真机日志：`[Cmd] apply_playback_settings: gain_db=0, linear=1.0000, match_pc_volume=false`；18:56 的重装/播放链路正常，`GemaCastSession` PLAYING，手机输出路由已到 `bt_a2dp`（小米 AI 眼镜）。
+- 测试期间 PC 音量被用户连续从 50%→33%→27.5%→23% 调整（PC 日志 `VOLUME_CHANGED` linear 0.3025→0.13215→0.10544→0.08136，仍 `muted=true`）；手机端有效增益不再跟随，PC 端自动补偿 17.9–22.6 dB 随采集抬升，手机日志 `avg_rms` 随内容动态波动（0.06–0.17）无台阶式下跌。当前 PC 约 23%、仍静音；自动补偿约 21 dB，接近 audio-share 22 dB 参考。
+- 待用户用眼镜/手机实际听感确认（手机 3 格音量 + 增益 0 dB 下是否与 audio-share 参考一致；若太响/太轻可调 AutoMakeup 目标或手机增益滑杆）。
+- 未发 Release、未改 v1.3.0 GitHub Release；代码已提交（后续 commit）。`_build` 需确认已清。
+
 ## 2026-12-20（第十六轮）— 眼镜双击无法暂停：媒体键 toggle 修复（测试包装机，待用户用眼镜复验）
 
 **现象**：小米 AI 眼镜（`Xiaomi AI Glasses 84D0`）双击无法暂停 AudioGo；audio-share 从未出现。18:30:15 / 18:30:20 两次复现期间手机日志无任何 STOP_STREAM / pause，播放继续。

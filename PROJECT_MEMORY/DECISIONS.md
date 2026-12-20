@@ -101,6 +101,12 @@ Last reconciled: 2026-12-05
 - Users can turn Match Volume With PC off at any time to restore independent phone playback volume. Existing saved boolean preferences are preserved; this changes only first-run / missing-setting default behavior.
 - The PC watcher continues to report endpoint + Audio-Go process-session gain; no new UI notification or status indicator is added.
 
+## 2026-12-20 — superseded: phone playback volume is independent from PC volume
+
+- With PC-side `AutoMakeupGain` always on (1.3.0), the loopback capture is already normalized toward −15 dBFS RMS regardless of the Windows slider. Multiplying the phone output by the PC level again (`matchPcVolume=true`) double-applied PC volume and caused ~9 dB sudden drops when PC volume was lowered to the typical 30–35%.
+- `matchPcVolume` is now hard-forced **off**: Windows volume adjusts PC speakers only; phone media volume (user's 3 steps) + the app gain slider adjust the phone/glasses; both sides are independently adjustable without disturbing each other.
+- Calibration target: at PC 30–35% with AutoMakeupGain (~+22 dB) and phone gain 0 dB, phone/glasses loudness matches audio-share's reference (phone 3 steps + 22 dB gain + PC 30–35%). Old installs' stored manual `gainDb` is reset to 0 dB once via `gemacast_volume_calibration` v2; the slider remains usable afterwards.
+
 
 ## 2026-12-12 — Explicitly pin and verify release asset signatures
 - Every future GPG release asset signature must select `SIGNING_KEY_FINGERPRINT` explicitly as `gpg --local-user`; relying on GPG's default secret key is not sufficient when more than one key may be imported.
