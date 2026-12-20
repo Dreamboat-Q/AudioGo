@@ -950,3 +950,10 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 发现问题：14:06:24 Auto 从 2 帧切到 1 帧 → `static=Some(10)` 固定 10ms；2.5 分钟内 21 次 starvation、conceal 峰值 22%、1 次 pitch_conceal；14:08:54 回到 20–400ms 自适应后恢复。
 - 修复（commit `bba5040`）：`gemacast-mobile/src/core/auto-preset.ts` Auto 永不低于 2 帧（20ms），删除自动 1 帧/static 10ms 路径；手动极低延迟档保留；`auto-preset.test.ts` 更新。`bun test` 366 pass / 0 fail，`tsc --noEmit` exit 0。
 - 测试包装机：`_tools\out\AudioGo-android-arm64.apk` 19,618,272 B SHA256 `376E702EEF75DD9DF061A9B740D7089B34FFBAFD209085A3CB65AC92FCEEC09B`，14:41:30 `adb install -r` 成功（1.3.0 / 1003000）；PC 未重装，Release v1.3.0 未动。
+
+## 2026-12-20 18:07 — fix2 测试包真机日志（15:44–18:07，2h23m）
+- 修复生效：6,040 条 Depth 全部 `min_depth=2`，无 `static_target`；`effective_target=2` 占 5,657（93.7%），其余为 4–40 帧突发自适应；自动补偿中位 19.4dB（范围 13.4–22.6）。
+- 手机：`too_late=0 / queue_drops=0 / reordered=0 / expired_pcm=0 / SPSC=0`；31 次 starvation（15 个分钟点），16 帧 pitch_conceal（共 160ms），52 次静音 `Stream reset`（良性）。
+- 音质毛刺集中在两段 Wi-Fi 突发：16:36–16:52（每秒 70–90ms 周期 gap，3 段）与 16:46:32 / 18:04:55 两次 630–676ms 批量到达（timeouts=5–6，rebuffer 608–672ms，conceal 峰值 8%）；PC 同期发包正常（除 15:44:29 一次 48ms 调度卡顿 expired_frames=1），属手机 Wi-Fi 侧。
+- PC：14:40:28（装机前）与 15:44:29 各 1 次 48ms 卡顿（各 expired_frames=1 / recvAge 40ms），其余全程 0；无 send_errors/lagged；约 88% 窗口 q=0（age<1ms），其余多为 q=1（age≈10ms），卡顿后会自动回落。
+- 15:44–15:56 有 8 对 `Restart session`（WS 重连/切前后台），15:45–15:56 共 13 次 starvation；16:00–16:35、17:21–18:04 等时段安静。未改代码、未发版。
