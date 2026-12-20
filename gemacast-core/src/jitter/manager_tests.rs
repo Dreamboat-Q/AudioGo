@@ -16,6 +16,7 @@ fn test_config() -> JitterConfig {
         peak_decay_halflife_ms: 1000,
         resume_threshold_pct: 0.5,
         static_target_ms: None,
+        precise_target: false,
     }
 }
 
@@ -33,6 +34,7 @@ fn setup_env() -> (
     let manager = JitterBufferManager::new(
         decoder,
         atomic,
+        Arc::new(std::sync::atomic::AtomicU32::new(0)),
         Arc::new(std::sync::atomic::AtomicU32::new(0)),
         config_ref,
         NetworkLink::Unknown,
@@ -289,6 +291,7 @@ fn setup_env_with(
         decoder,
         atomic,
         Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        Arc::new(std::sync::atomic::AtomicU32::new(0)),
         config_ref,
         link,
     );
@@ -420,6 +423,7 @@ mod startup_flush {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.25,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi5Ghz);
@@ -469,6 +473,7 @@ mod startup_flush {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.25,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi5Ghz);
@@ -540,6 +545,7 @@ mod depth_control {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -611,11 +617,13 @@ mod depth_control {
             peak_decay_halflife_ms: 1000,
             resume_threshold_pct: 0.5,
             static_target_ms: Some(100), // Lock to 100ms
+            precise_target: false,
         };
         let config_ref = Arc::new(std::sync::RwLock::new(static_config));
         let mut manager = JitterBufferManager::new(
             decoder,
             atomic,
+            Arc::new(std::sync::atomic::AtomicU32::new(0)),
             Arc::new(std::sync::atomic::AtomicU32::new(0)),
             config_ref,
             NetworkLink::Unknown,
@@ -653,11 +661,13 @@ mod depth_control {
             peak_decay_halflife_ms: 1000,
             resume_threshold_pct: 0.5,
             static_target_ms: Some(60), // Fixed 60ms = 6 frames
+            precise_target: false,
         };
         let config_ref = Arc::new(std::sync::RwLock::new(static_config));
         let mut manager = JitterBufferManager::new(
             decoder,
             atomic,
+            Arc::new(std::sync::atomic::AtomicU32::new(0)),
             Arc::new(std::sync::atomic::AtomicU32::new(0)),
             config_ref,
             NetworkLink::Unknown,
@@ -1525,6 +1535,7 @@ mod rebuffer_resume {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -1624,6 +1635,7 @@ mod rebuffer_resume {
             peak_decay_halflife_ms: 1000,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Unknown);
@@ -3201,6 +3213,7 @@ mod preemptive_growth {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -3281,6 +3294,7 @@ mod preemptive_growth {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -3363,6 +3377,7 @@ mod preemptive_growth {
             peak_decay_halflife_ms: 1000,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -3512,6 +3527,7 @@ mod preemptive_growth {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -3615,6 +3631,7 @@ mod preemptive_growth {
             peak_decay_halflife_ms: 1000,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -3788,6 +3805,7 @@ mod preemptive_growth {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -3891,6 +3909,7 @@ mod preemptive_growth {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         let (mut manager, mut encoder, mut prod, mut cons) =
             setup_env_with(config, NetworkLink::Wifi2_4Ghz);
@@ -4474,6 +4493,7 @@ mod unplayed_frame_ledger {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         };
         const CALLBACKS: u32 = 90;
 

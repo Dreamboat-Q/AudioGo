@@ -56,6 +56,7 @@ impl PacketReceiver {
         packet_producer: PacketProducerSlot,
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
+        target_metric: Arc<AtomicU32>,
         mut streamer_ip_tx: Option<oneshot::Sender<String>>,
         latency_tx: Option<mpsc::Sender<PlaybackTelemetry>>,
         rtt_tx: Option<mpsc::Sender<f32>>,
@@ -234,10 +235,12 @@ impl PacketReceiver {
                 {
                     let buffer_delay_ms = latency_metric.load(Ordering::Relaxed) as f32;
                     let jitter_ms = jitter_metric.load(Ordering::Relaxed) as f32;
+                    let target_ms = target_metric.load(Ordering::Relaxed) as f32;
                     let _ = tx.try_send(PlaybackTelemetry {
                         buffer_delay_ms,
                         rms,
                         jitter_ms,
+                        target_ms,
                         // Read on the same 100-packet cadence as everything else
                         // here; a sequence-gap estimate does not need to be fresher.
                         loss_pct: diagnostics.loss_percent(),
@@ -275,6 +278,7 @@ mod tests {
         PacketReceiver::spawn(
             crate::testing::mocks::PacketSequence::new(results),
             PacketProducerSlot::new(producer),
+            Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicU32::new(0)),
             None,
@@ -382,6 +386,7 @@ mod tests {
             PacketProducerSlot::new(producer),
             latency_metric,
             Arc::new(AtomicU32::new(0)),
+            Arc::new(AtomicU32::new(0)),
             None,
             None,
             None,
@@ -427,6 +432,7 @@ mod tests {
             PacketProducerSlot::new(producer),
             Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicU32::new(0)),
+            Arc::new(AtomicU32::new(0)),
             None,
             None,
             None,
@@ -461,6 +467,7 @@ mod tests {
                 streamer_addr: "10.0.0.1:50000".parse().unwrap(),
             },
             PacketProducerSlot::new(producer),
+            Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicU32::new(0)),
             None,

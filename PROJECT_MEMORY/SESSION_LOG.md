@@ -978,3 +978,12 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 测试：`bun test` 367 pass / 0 fail，`tsc --noEmit` 0；`cargo test -p gemacast-mobile --lib` 96 passed / 0 failed。
 - 测试包：`_tools\out\AudioGo-android-arm64.apk` 19,619,740 B SHA256 `C889D702F9EE2267AE72EF055EE9D63E96534E18046F24360D8D06DB10B5B434`；20:50 `adb -s b53cde2a install -r` 成功并自动连回 PC，手机日志 `apply_playback_settings: gain_db=0, linear=1.0000, match_pc_volume=true`。20:50:06 PC 握手推送 `level=0.10543755 muted=true`（用户把 PC 调到约 27.5%），手机端倍率≈0.798。
 - 未发 Release；待用户听感确认。`_build` 待清。
+
+
+## 2026-12-20 21:00–22:40 — Auto 精准化：1 帧靶向 + 去掉 TS 粗档升级 + 实际目标回传（测试包装机）
+
+- 旧 Auto 诊断（_tools\logs\audiogo_phone_auto_check.log）：1,612 条 Depth 有 1,500 条 aw_target=3、112 条 raw4，但 ffective_target=2 被 quantum=2/hysteresis=3 死区永久挡住；20ms 档周期 starvation。第一次仅改 Rust 装机后（14:12–14:17）：eff3/raw3 稳定 164 条、eff4/raw4 16 条、0 starvation；但 81ms 停顿触发外层 TS selector 把 min_depth 20→70ms 保持约 50s，再回 20ms，暴露外层粗档+冷却才是“不够精准”的另一半。
+- 最终改动：JitterConfig.precise_target（Auto=true）→ Rust quantum=1 帧、hysteresis=0、probe 不低过当前量化证据；PlaybackTelemetry.target_ms 通过 target_metric 回传实际 effective target；TS uto-preset.ts 只按频段选 20/30ms 弹性底+cap400ms 的稳定配置，jitter/loss 波动不再改配置；首页 utoResolution 标签由 telemetry 	argetMs 实时更新。固定手动档 precise=false 保持原样。
+- 测试：core 504 pass/0 fail（新增 precise_auto_target 两测）；mobile lib 96 pass/0 fail；bun 352 pass/0 fail；tsc exit0。
+- 测试包：19,622,540 B SHA256 55C1B43846E8E8E4F114A99904AFAA9195E38A4B93F43D665CE8C17DD6F22839；14:34:57 已 db install -r 并自动连回 PC；日志确认 min20/cap400、1s 内 eff2→eff3、0 starvation/0 conceal/无额外配置变更；验证时 PC 输出为静音（fmt=sil，5s 后 SourceIdle suspend 属正常）。
+- 未改 PC、未发 Release；v1.3.0 Release 未动。

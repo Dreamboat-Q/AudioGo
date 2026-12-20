@@ -72,6 +72,8 @@ export type JitterConfig = {
   peakDecayHalflifeMs: number;
   resumeThresholdPct: number;
   staticTargetMs?: number | null;
+  /** Auto only: 1-frame target resolution, zero dead-zone, evidence-floored probing. */
+  preciseTarget?: boolean;
 };
 
 export type NetworkLink = 'wifi5Ghz' | 'wifi2_4Ghz' | 'ethernet' | 'wifiUnknown' | 'unknown';

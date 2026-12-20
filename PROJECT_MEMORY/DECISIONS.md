@@ -118,3 +118,10 @@ Last reconciled: 2026-12-05
 - Every future GPG release asset signature must select `SIGNING_KEY_FINGERPRINT` explicitly as `gpg --local-user`; relying on GPG's default secret key is not sufficient when more than one key may be imported.
 - Immediately verify each detached signature and require the GPG `VALIDSIG` signer or primary-key fingerprint to equal the pinned Audio-Go fingerprint before uploading signatures.
 - Rationale: a successful signing command alone does not prove which imported key signed the file or that the resulting signature verifies against the intended asset. The v1.0.0 signatures were created and published successfully; this is hardening for future releases, not a claim of invalid historical signatures.
+
+
+## 2026-12-20 — Auto precision: Rust 1-frame target, TS only picks the band floor
+
+- Field logs showed two independent layers blocking the user's "lowest latency that never swallows or overlaps a syllable" goal: Rust Auto had quantum=2 frames + hysteresis=3 frames, so aw_target=3 (30 ms needed) against a 20 ms target was permanently swallowed (1,500/1,612 depth lines); and the TS AutoPresetSelector escalated a single 81 ms stall into a 70 ms floor for ~50 s, resetting the Rust evidence window.
+- JitterConfig.precise_target (default false; Auto sets true): Rust uses a 1-frame (10 ms) quantum, zero dead-zone, and never probes below the current quantized evidence target. Upward dwell stays 200 ms, downward dwell 2 s, max-gap window decays over 8 s, so Auto settles on 30 ms for 15–20 ms delivery gaps and shifts to 40 ms when gaps approach 20+ ms, then gives the frame back after evidence decays.
+- TS Auto no longer escalates jitter/loss into config changes. It only selects the persistent radio-band floor (20 ms on 5 GHz/ethernet, 30 ms on 2.4 GHz/unknown), always ships one adaptive 400 ms-cap config with preciseTarget: true, and surfaces the Rust controller's actual ffective_target via PlaybackTelemetry.target_ms → udio-telemetry.targetMs → home badge. Manual fixed presets keep their original tuning (precise_target=false).

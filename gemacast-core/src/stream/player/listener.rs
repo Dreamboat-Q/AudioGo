@@ -32,6 +32,7 @@ pub struct AudioStreamPlayer {
     playback_shutdown_rx: oneshot::Receiver<()>,
     latency_metric: Arc<AtomicU32>,
     jitter_metric: Arc<AtomicU32>,
+    target_metric: Arc<AtomicU32>,
     playback_control: PlaybackControl,
     playback_command_rx: mpsc::UnboundedReceiver<PlaybackCommand>,
     render_enabled: Arc<AtomicBool>,
@@ -54,6 +55,7 @@ impl AudioStreamPlayer {
         let packet_producer = PacketProducerSlot::new(packet_producer);
         let latency_metric = Arc::new(AtomicU32::new(0));
         let jitter_metric = Arc::new(AtomicU32::new(0));
+        let target_metric = Arc::new(AtomicU32::new(0));
         let render_enabled = Arc::new(AtomicBool::new(true));
         let reset_requested = Arc::new(AtomicBool::new(false));
         let (playback_control, playback_command_rx) = PlaybackControl::channel();
@@ -68,6 +70,7 @@ impl AudioStreamPlayer {
             volume,
             latency_metric.clone(),
             jitter_metric.clone(),
+            target_metric.clone(),
             _stream_error_tx,
         )?;
 
@@ -90,6 +93,7 @@ impl AudioStreamPlayer {
                 volume.clone(),
                 latency_metric.clone(),
                 jitter_metric.clone(),
+                target_metric.clone(),
                 _exclusive_mode,
                 _stream_error_tx.clone(),
             ) {
@@ -107,6 +111,7 @@ impl AudioStreamPlayer {
                         volume.clone(),
                         latency_metric.clone(),
                         jitter_metric.clone(),
+                        target_metric.clone(),
                         _stream_error_tx.clone(),
                     )?;
                     packet_producer.replace(fb_producer);
@@ -127,6 +132,7 @@ impl AudioStreamPlayer {
             let volume = volume.clone();
             let latency_metric = latency_metric.clone();
             let jitter_metric = jitter_metric.clone();
+            let target_metric = target_metric.clone();
             let stream_error_tx = _stream_error_tx.clone();
             Some(Box::new(move || {
                 let rb = HeapRb::<RawPacket>::new(PACKET_CHANNEL_CAPACITY);
@@ -140,6 +146,7 @@ impl AudioStreamPlayer {
                     volume.clone(),
                     latency_metric.clone(),
                     jitter_metric.clone(),
+                    target_metric.clone(),
                     _exclusive_mode,
                     stream_error_tx.clone(),
                 )?;
@@ -157,6 +164,7 @@ impl AudioStreamPlayer {
             playback_shutdown_rx,
             latency_metric,
             jitter_metric,
+            target_metric,
             playback_control,
             playback_command_rx,
             render_enabled,
@@ -212,6 +220,7 @@ impl AudioStreamPlayer {
             self.packet_producer,
             self.latency_metric.clone(),
             self.jitter_metric.clone(),
+            self.target_metric.clone(),
             streamer_ip_tx,
             latency_tx,
             rtt_tx,

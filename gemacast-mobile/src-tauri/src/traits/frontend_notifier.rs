@@ -24,6 +24,7 @@ pub trait FrontendNotifier: Send + Sync {
         latency: f32,
         is_active: bool,
         jitter_ms: f32,
+        target_ms: f32,
         loss_pct: f32,
         dropped_frames: u32,
         replayed_frames: u32,

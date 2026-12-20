@@ -1398,6 +1398,7 @@ mod tests {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.25,
             static_target_ms: None,
+            precise_target: false,
         };
 
         service.update_jitter_config(auto_config).await.unwrap();
@@ -1432,6 +1433,7 @@ mod tests {
             peak_decay_halflife_ms: 3500,
             resume_threshold_pct: 0.75,
             static_target_ms: None,
+            precise_target: false,
         };
 
         service.update_jitter_config(balanced_config).await.unwrap();
@@ -1459,6 +1461,7 @@ mod tests {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.25,
             static_target_ms: None,
+            precise_target: false,
         };
 
         service.update_jitter_config(auto_config).await.unwrap();

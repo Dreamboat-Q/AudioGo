@@ -269,7 +269,15 @@ impl TargetController {
     /// Derived from the cap rather than branching on thresholds: the old
     /// `cap <= 8 → 1 / cap >= 100 → 2 / else 4` ladder was **non-monotone**, so
     /// an 800ms cap got coarser steps (4) than a 1000ms cap (2).
+    ///
+    /// Auto opts into [`JitterConfig::precise_target`]: its 400–1000 ms cap
+    /// would otherwise give a 2–4 frame quantum (Auto's old 20/40/60… ladder),
+    /// skipping 30 ms — the exact depth a 15–25 ms delivery gap needs. Precise
+    /// mode uses the physical frame resolution, one 10 ms frame per step.
     fn adaptive_quantum(config: &JitterConfig) -> u32 {
+        if config.precise_target {
+            return 1;
+        }
         let cap = Self::comfort_cap_frames(config) as u32;
         (cap / 16).clamp(1, TARGET_QUANTUM)
     }
@@ -277,7 +285,18 @@ impl TargetController {
     /// Adaptive hysteresis: dead-zone half-width, scaled to the comfort cap.
     /// Narrow for low-cap presets so the target can distinguish between 1, 2 and
     /// 3 frames instead of treating them all as within the dead-zone.
+    ///
+    /// Precise (Auto) mode uses zero dead-zone: it must stay strictly below one
+    /// quantum or a one-step evidence change gets swallowed. The old Auto
+    /// `quantum=2, hysteresis=3` ignored `raw_target=3/4` (25–40 ms needed)
+    /// against a 2-frame target forever — the field log showed `effective_target=2`
+    /// with `raw_target=3` in 1,500 of 1,612 depth lines plus periodic 20 ms
+    /// starvations. Short upward dwell (`adaptive_dwell`) and the 2 s downward
+    /// dwell do the noise filtering instead.
     fn adaptive_hysteresis(config: &JitterConfig) -> u32 {
+        if config.precise_target {
+            return 0;
+        }
         let cap = Self::comfort_cap_frames(config) as u32;
         (cap / 8).clamp(1, HYSTERESIS_BAND)
     }
@@ -620,10 +639,19 @@ impl TargetController {
             self.probe_down_countdown = self.probe_down_countdown.saturating_sub(1);
             if self.probe_down_countdown == 0 {
                 self.probe_down_countdown = probe_interval;
-                let probe_goal =
+                let mut probe_goal =
                     Self::quantize_target(self.effective_target.saturating_sub(quantum), quantum)
                         .max(min_depth)
                         .max(self.probe_floor);
+                // Auto's precise mode never probes below the depth the current
+                // evidence already asks for. Before this bound, Auto at 3/4
+                // frames (raw=3, 30 ms needed) probed back to 2 frames every
+                // few hundred ms and starved again. Probing is for stale excess,
+                // not for testing under the floor the delivery-gap window just
+                // measured. Fixed presets keep their original tuning.
+                if config.precise_target {
+                    probe_goal = probe_goal.max(quantized);
+                }
                 if probe_goal < self.effective_target {
                     tracing::debug!(
                         "[JitterMgr] Probe down: effective={}→probe_goal={}, floor={}, stability={:.2}",
@@ -801,6 +829,7 @@ mod tests {
             peak_decay_halflife_ms: 0,
             resume_threshold_pct: 0.5,
             static_target_ms: None,
+            precise_target: false,
         }
     }
 
@@ -1739,6 +1768,87 @@ mod tests {
                 (control.ramp_goal, control.effective_target),
                 (40, 40),
                 "an oscillating link must not shed a single frame",
+            );
+        }
+    }
+
+    /// Auto's precise mode: the field log behind these tests had 1,500 of
+    /// 1,612 depth lines at `raw_target=3` with `effective_target=2` stuck
+    /// forever, because quantum=2 and hysteresis=3 swallowed the one-frame
+    /// evidence change. Precise mode resolves 10 ms steps, commits a one-frame
+    /// raise after the short upward dwell, and never probes below the depth
+    /// live evidence already demands.
+    mod precise_auto_target {
+        use super::*;
+
+        const AUTO_MIN_DEPTH: u32 = 2; // 20 ms
+
+        fn auto_config() -> JitterConfig {
+            JitterConfig {
+                min_depth_ms: AUTO_MIN_DEPTH * MILLIS_PER_FRAME,
+                comfort_cap_ms: 400,
+                peak_decay_halflife_ms: 0,
+                resume_threshold_pct: 0.25,
+                static_target_ms: None,
+                precise_target: true,
+            }
+        }
+
+        #[test]
+        fn one_frame_of_gap_evidence_should_raise_auto_20ms_to_30ms_within_dwell() {
+            let config = auto_config();
+            let stats = JitterStats::new();
+            let now = Instant::now();
+            let up = TargetController::adaptive_dwell(&config);
+            assert_eq!(up, 20, "400 ms cap keeps Auto's short upward dwell");
+            assert_eq!(TargetController::adaptive_quantum(&config), 1);
+            assert_eq!(TargetController::adaptive_hysteresis(&config), 0);
+
+            let mut control = TargetController::new();
+            control.effective_target = 2;
+            control.ramp_goal = 2;
+
+            for _ in 0..up - 1 {
+                assert_eq!(
+                    control.advance(&config, &stats, 3, AUTO_MIN_DEPTH, now),
+                    2,
+                    "goal must not move before the upward dwell elapses",
+                );
+            }
+            assert_eq!(
+                control.advance(&config, &stats, 3, AUTO_MIN_DEPTH, now),
+                3,
+                "30 ms evidence must commit on the dwell boundary, not stay stuck at 20 ms",
+            );
+        }
+
+        #[test]
+        fn probe_must_not_undercut_gap_evidence_but_may_relax_after_evidence_drops() {
+            let config = auto_config();
+            let mut stats = JitterStats::new();
+            stats.clean_streak = 400; // stability 1.0, probe path armed
+            let now = Instant::now();
+            assert!(stats.stability_ratio() > 0.8);
+
+            let mut control = TargetController::new();
+            control.effective_target = 3;
+            control.ramp_goal = 3;
+            control.probe_down_countdown = 0;
+            for _ in 0..10 {
+                let t = control.advance(&config, &stats, 3, AUTO_MIN_DEPTH, now);
+                assert_eq!(t, 3, "raw=3 evidence must forbid probing back to 2");
+                assert_eq!(control.ramp_goal, 3);
+            }
+
+            // The evidence window calms to 2 frames: now a descent is allowed.
+            control.probe_down_countdown = 0;
+            control.advance(&config, &stats, 2, AUTO_MIN_DEPTH, now);
+            assert_eq!(control.ramp_goal, 2, "stale excess must still be given back");
+            control.ramp_countdown = 0;
+            assert_eq!(
+                control.advance(&config, &stats, 2, AUTO_MIN_DEPTH, now),
+                2,
+                "target settles at 20 ms once the gap window no longer asks for 30",
             );
         }
     }

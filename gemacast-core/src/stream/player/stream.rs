@@ -194,6 +194,7 @@ impl PlaybackOutput {
         volume: Arc<AtomicU32>,
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
+        target_metric: Arc<AtomicU32>,
         stream_error_tx: mpsc::Sender<StreamError>,
     ) -> Result<PlaybackStream, GemaCastError> {
         let decoder = create_opus_decoder().map_err(|e| AudioError::OpusInitFailed {
@@ -247,6 +248,7 @@ impl PlaybackOutput {
             decoder,
             latency_metric,
             jitter_metric,
+            target_metric,
             config_ref,
             network_link,
         );
@@ -296,6 +298,7 @@ impl PlaybackOutput {
         volume: Arc<AtomicU32>,
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
+        target_metric: Arc<AtomicU32>,
         stream_error_tx: mpsc::Sender<StreamError>,
     ) -> Result<PlaybackStream, GemaCastError> {
         use cpal::traits::*;
@@ -320,6 +323,7 @@ impl PlaybackOutput {
             decoder,
             latency_metric,
             jitter_metric,
+            target_metric,
             config_ref,
             network_link,
         );
@@ -370,6 +374,7 @@ impl PlaybackOutput {
         volume: Arc<AtomicU32>,
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
+        target_metric: Arc<AtomicU32>,
         exclusive_mode: bool,
         stream_error_tx: mpsc::Sender<StreamError>,
     ) -> Result<(PlaybackStream, bool), GemaCastError> {
@@ -383,6 +388,7 @@ impl PlaybackOutput {
                 decoder,
                 latency_metric.clone(),
                 jitter_metric,
+                target_metric,
                 config_ref.clone(),
                 network_link,
             ),

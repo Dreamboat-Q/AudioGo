@@ -1,5 +1,23 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-20（第十九轮）— Auto 延迟精度：Rust 1 帧靶向 + TS 选档瘦身 + 实际目标回传（测试包装机）
+
+**用户要求**：Auto 要“越来越精准，刚好卡在快叠字但不会叠字的最低延迟上”；举例：抖动多在 20–40ms 浮动，大部分时间 20 左右就定在约 25ms，快 40 时预判切到 40；延迟第一、音质次之（最低 128K）、其他体验末。
+
+**现场日志诊断（旧 Auto 的两层问题）**
+- `_tools\logs\audiogo_phone_auto_check.log`（20:50–21:53）：1,612 条 Depth 中 1,500 条 `raw_target=3`、112 条 `raw_target=4`，但 `effective_target=2` 全程锁死。根因：Auto cap=400ms → 旧 `adaptive_quantum=cap/16=2 帧`、`adaptive_hysteresis=cap/8=3 帧`；raw3 量化成4 与 effective2 相差2≤3 被死区永久吞掉，只有 raw≥6 才可能升档；20ms 档仍有周期 starvation（13:16:50 / 13:32:54），饿死后因 `gap >= effective_target` 拒绝抬 probe_floor，raw 仍被死区挡住。
+- 第一版只改 Rust 并装机后（14:12–14:17）：1 帧靶向立即生效，静止在 30ms（164 条 eff3/raw3），20ms 以上 gap 出现时自动 30↔40ms 往返（16 条 eff4/raw4），0 starvation/0 conceal；但日志暴露外层 `AutoPresetSelector` 仍按 TS EMA jitter 改 min_depth：14:12:56 一次 81ms 接收停顿后，14:12:59 把配置从 min20/cap400 跳到 min70/cap560，保持约 50s 直到 14:13:49 才降回 20ms；期间配置变更重置了 Rust 证据窗口并强制冲刷，远离“刚好卡边界”。
+
+**最终实现（一次构建、两层一起修）**
+- **Rust 精细控制（`gemacast-core`）**：
+  - `JitterConfig.precise_target`（serde default=false，TS 可选 `preciseTarget`）仅 Auto 开启；开启时 `adaptive_quantum=1 帧(10ms)`、`adaptive_hysteresis=0`、probe 的 `probe_goal` 不低于当前 `quantized` 证据目标（不再每几百 ms 从 3 帧探回 2 帧饿死）；固定手动档保持原调参不变。
+  - 现有 `raw_target = ceil(max(min_depth, histogram_p95, gap_floor))` 直接按 10ms 生效：gap 1.5–2.0 帧 → 30ms；>20ms gap → 40ms；8s max_gap 衰减 + 2s 向下 dwell 回落到 30/20；向上 dwell 仍 200ms、ramp 快；starvation floor 步长也变 1 帧。`manager_tests` 的 2.4GHz 5 分钟回归保持不变（precise=false）。
+  - 新增 `PlaybackTelemetry.target_ms`：`TargetController` 每 callback 将 `effective_target × 10ms` 写入 `target_metric`，随 telemetry 事件 `audio-telemetry.targetMs` 发到前端。
+- **TS Auto 瘦身（`gemacast-mobile/src/core/auto-preset.ts`）**：Auto 只按持久频段给安全底（5GHz/ethernet=20ms，2.4GHz/unknown/wifiUnknown=30ms；cap400ms、无 static、`preciseTarget:true`），不再把 jitter/loss 波动升级成粗档配置变更/re-buffer；抖动完全交给 Rust 1 帧控制器，证据在数秒内衰减，不再被 30–50s 冷却锁死在 70ms。`autoResolution` 徽标先显示底值，之后由 `audio-telemetry.targetMs` 实时刷新为实际目标（`30ms/3帧` 等），解决之前首页显示与实际 effective target 不一致。
+- 测试：`cargo test -p gemacast-core --lib` 504 pass/0 fail（含新增 precise_auto_target 两测）；`cargo test -p gemacast-mobile --lib` 96 pass/0 fail；`bun test` 352 pass/0 fail；`tsc --noEmit` 0。
+- 测试包：`_tools\out\AudioGo-android-arm64.apk` 19,622,540 B SHA256 `55C1B43846E8E8E4F114A99904AFAA9195E38A4B93F43D665CE8C17DD6F22839`；14:34:57 `adb -s b53cde2a install -r` 成功并自动连回 PC `192.168.0.29`；日志确认 `update_jitter_config min_depth=20ms, cap=400ms`，1s 内 eff2→eff3 (`raw=3`)，零 starvation、零 conceal、无额外配置变更；验证期间 PC 音频为 `fmt=sil`，5s 后 SourceIdle suspend 正常停止 Oboe 回调（AudioReceive 仍持续收 200 包/秒静音包），等用户放音后继续跑完整日日志。
+- 未改 PC 端、未发 Release；v1.3.0 Release 保持原样；`_build` 清理见后续。
+
 ## 2026-12-20（第十八轮）— 恢复 PC↔手机音量联动：按 31.3% 锚点归一化（对齐 audio-share 22 dB 参考，测试包装机）
 
 **用户最新要求**：纠正上一轮“解耦”方向——PC 系统音量和手机音量键/增益**必须相互影响（叠加）**，目标是 PC 外放、眼镜、手机外放三者听感接近；参考 audio-share「手机 3 格 + 增益 22 dB + 电脑 30–35%」。用户也说明 20:34 “没声音”是眼镜断联、声音从手机出，不是 1.3.0 代码问题。

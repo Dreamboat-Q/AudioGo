@@ -169,6 +169,12 @@ pub struct JitterConfig {
     pub resume_threshold_pct: f32,
     #[serde(default)]
     pub static_target_ms: Option<u32>,
+    /// Opt-in 1-frame (10 ms) target resolution for the Auto preset: 1-frame
+    /// quantum, zero hysteresis dead-zone, and downward probing never undercuts
+    /// the depth current delivery-gap evidence asks for. Default false keeps
+    /// every fixed preset's tuned transition behaviour unchanged.
+    #[serde(default)]
+    pub precise_target: bool,
 }
 
 impl Default for JitterConfig {
@@ -179,6 +185,7 @@ impl Default for JitterConfig {
             peak_decay_halflife_ms: 1000,
             resume_threshold_pct: 0.0,
             static_target_ms: None,
+            precise_target: false,
         }
     }
 }
@@ -280,6 +287,7 @@ impl JitterConfig {
                 peak_decay_halflife_ms: 800,
                 resume_threshold_pct: 0.25,
                 static_target_ms: None,
+                precise_target: false,
             },
             // Clean 5 GHz Wi-Fi. Split out from Ethernet because it is subject to
             // Android DTIM batching, which Ethernet is not.
@@ -301,6 +309,7 @@ impl JitterConfig {
                 peak_decay_halflife_ms: 800,
                 resume_threshold_pct: 0.25,
                 static_target_ms: None,
+                precise_target: false,
             },
             // Conservative — congested 2.4 GHz band.
             //
@@ -325,6 +334,7 @@ impl JitterConfig {
                 peak_decay_halflife_ms: 0,
                 resume_threshold_pct: 0.5,
                 static_target_ms: None,
+                precise_target: false,
             },
             // Fallback — unknown WiFi or completely unknown link
             NetworkLink::WifiUnknown | NetworkLink::Unknown => Self {
@@ -333,6 +343,7 @@ impl JitterConfig {
                 peak_decay_halflife_ms: 0,
                 resume_threshold_pct: 0.25,
                 static_target_ms: None,
+                precise_target: false,
             },
         }
     }
@@ -484,6 +495,7 @@ mod tests {
                 peak_decay_halflife_ms: 2000,
                 resume_threshold_pct: 0.5,
                 static_target_ms: Some(50),
+                precise_target: false,
             };
             let json = serde_json::to_string(&config).unwrap();
             let parsed: JitterConfig = serde_json::from_str(&json).unwrap();
@@ -693,6 +705,7 @@ mod tests {
                 peak_decay_halflife_ms: 0,
                 resume_threshold_pct: 0.25,
                 static_target_ms: None,
+                precise_target: false,
             };
             assert!(config.is_auto_sentinel());
         }
@@ -705,6 +718,7 @@ mod tests {
                 peak_decay_halflife_ms: 3500,
                 resume_threshold_pct: 0.75,
                 static_target_ms: None,
+                precise_target: false,
             };
             assert!(!config.is_auto_sentinel());
         }
@@ -718,6 +732,7 @@ mod tests {
                 peak_decay_halflife_ms: 0,
                 resume_threshold_pct: 0.0,
                 static_target_ms: Some(0),
+                precise_target: false,
             };
             assert!(!config.is_auto_sentinel());
         }
@@ -733,6 +748,7 @@ mod tests {
                 peak_decay_halflife_ms: 0,
                 resume_threshold_pct: 0.25,
                 static_target_ms: None,
+                precise_target: false,
             };
             assert!(!config.is_auto_sentinel());
         }

@@ -535,6 +535,9 @@ pub struct JitterBufferManager {
     /// out to the player backend the same way as `latency_metric`. Distinct signal:
     /// `latency_metric` is per-frame buffer dwell time, this is network arrival jitter.
     jitter_metric: Arc<AtomicU32>,
+    /// Effective adaptive target depth in whole milliseconds, published for UI
+    /// Auto-resolution (Distinct from `latency_metric`, the measured frame dwell).
+    target_metric: Arc<AtomicU32>,
     config: JitterConfig,
     config_ref: Arc<RwLock<JitterConfig>>,
     /// The detected network link for this session. Constant for the session's
@@ -585,6 +588,7 @@ impl JitterBufferManager {
         decoder: Decoder,
         latency_metric: Arc<AtomicU32>,
         jitter_metric: Arc<AtomicU32>,
+        target_metric: Arc<AtomicU32>,
         config_ref: Arc<RwLock<JitterConfig>>,
         network_link: NetworkLink,
     ) -> Self {
@@ -600,6 +604,7 @@ impl JitterBufferManager {
             playback_buf: VecDeque::with_capacity(OPUS_FRAME_SAMPLES * 100),
             latency_metric,
             jitter_metric,
+            target_metric,
             config: initial_config,
             config_ref,
             network_link,
@@ -854,6 +859,8 @@ impl JitterBufferManager {
         let target = self
             .control
             .advance(&self.config, &self.stats, raw_target, min_depth, now);
+        self.target_metric
+            .store(target.saturating_mul(MILLIS_PER_FRAME as u32), Ordering::Relaxed);
 
         self.log_depth_authority(&breakdown, target, now);
 

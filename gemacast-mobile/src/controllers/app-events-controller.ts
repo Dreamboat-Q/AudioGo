@@ -3,6 +3,7 @@ import { useAppStore } from '../stores/app-store';
 import { connectionController } from './connection-controller';
 import { playbackController } from './playback-controller';
 import { GemaCastError } from '../core/error';
+import { framesToPreset } from '../core/auto-preset';
 import type { DiscoveredStreamer } from '../core/types';
 import { Status } from '../core/types';
 
@@ -22,11 +23,13 @@ export class AppEventsController {
         latency: number;
         isActive: boolean;
         jitter: number;
+        targetMs?: number;
         lossPct?: number;
         droppedFrames?: number;
         replayedFrames?: number;
       }>('audio-telemetry', (event) => {
-        useAppStore.getState().updateMetrics({
+        const state = useAppStore.getState();
+        state.updateMetrics({
           bufferMs: Math.round(event.payload.latency),
           jitterMs: Math.round(event.payload.jitter),
           lossPct:
@@ -38,6 +41,28 @@ export class AppEventsController {
           droppedFrames: event.payload.droppedFrames ?? 0,
           replayedFrames: event.payload.replayedFrames ?? 0,
         });
+        // Auto's live target comes from the Rust 1-frame controller. Keep the
+        // badge on the *effective* depth instead of the old coarse tier guess.
+        const targetMs = event.payload.targetMs;
+        if (
+          state.settings.bufferPreset === 'auto' &&
+          state.autoResolution &&
+          typeof targetMs === 'number' &&
+          Number.isFinite(targetMs) &&
+          targetMs > 0
+        ) {
+          const frames = Math.max(2, Math.round(targetMs / 10));
+          const presetLabel = `${frames * 10}ms/${frames}帧`;
+          if (state.autoResolution.presetLabel !== presetLabel) {
+            useAppStore.getState().patch({
+              autoResolution: {
+                ...useAppStore.getState().autoResolution!,
+                presetId: framesToPreset(frames),
+                presetLabel,
+              },
+            });
+          }
+        }
         playbackController.reportActivity(event.payload.isActive);
       }),
     );

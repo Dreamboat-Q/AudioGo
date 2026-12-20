@@ -1,90 +1,31 @@
 import { describe, it, expect } from 'bun:test';
 import {
-  AUTO_COOLDOWN_MS,
-  AUTO_DOWNGRADE_CONFIRMATIONS,
-  AUTO_START_MAX_FRAMES,
+  AUTO_CAP_MS,
   AutoPresetSelector,
+  baselineDepthMs,
+  baselineFrames,
   framesForMs,
   framesToPreset,
   presetForDepth,
-  requiredDepthMs,
-  targetFrames,
 } from './auto-preset';
 
-describe('requiredDepthMs', () => {
-  it('reports the continuous estimate, not a tier', () => {
-    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 4 })).toBe(12); // 4*2+4
-    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 6 })).toBe(16);
-    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 10 })).toBe(24);
-    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 20 })).toBe(44);
-  });
-
-  it('never asks for less than one frame', () => {
-    expect(requiredDepthMs({ link: 'ethernet', jitterMs: 0 })).toBe(10);
-  });
-
-  it('adds a band floor for 2.4 GHz and unknown links', () => {
-    expect(requiredDepthMs({ link: 'wifi2_4Ghz', jitterMs: 2 })).toBe(30);
-    expect(requiredDepthMs({ link: 'unknown', jitterMs: 0 })).toBe(30);
-  });
-
-  it('scales with loss', () => {
-    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 4, lossPct: 2 })).toBe(60);
-    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 4, lossPct: 6 })).toBe(120);
-  });
-
-  it('clamps to the hard ceiling', () => {
-    expect(requiredDepthMs({ link: 'wifi5Ghz', jitterMs: 999 })).toBe(220);
-  });
-});
-
-describe('framesForMs', () => {
-  it('rounds up, because a short buffer is a dropped syllable', () => {
+describe('frames and tier helpers', () => {
+  it('rounds ms up to whole 10 ms frames', () => {
     expect(framesForMs(0)).toBe(1);
     expect(framesForMs(10)).toBe(1);
     expect(framesForMs(11)).toBe(2);
-    expect(framesForMs(12)).toBe(2);
-    expect(framesForMs(13)).toBe(2);
-    expect(framesForMs(17)).toBe(2);
     expect(framesForMs(20)).toBe(2);
     expect(framesForMs(21)).toBe(3);
     expect(framesForMs(220)).toBe(22);
   });
-});
 
-describe('targetFrames', () => {
-  it('never targets below two frames, even on a perfect 5 GHz link', () => {
-    // One frame is the static 10 ms Ultra config; 1.3.0 field logs showed Auto
-    // collapsing after adopting it (21 starvations in 2.5 min), so Auto's floor
-    // stays at two frames.
-    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 1, lossPct: 0 })).toBe(2);
-    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 0, lossPct: 0 })).toBe(2);
-    // 3 ms of jitter is also two frames.
-    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 3, lossPct: 0 })).toBe(2);
-    expect(targetFrames({ link: 'wifi2_4Ghz', jitterMs: 1, lossPct: 0 })).toBe(3);
-  });
-
-  it('follows the estimate upwards in single frames', () => {
-    // 9 ms of jitter needs 22 ms, which is three frames.
-    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 9 })).toBe(3);
-    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 15 })).toBe(4);
-    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 30 })).toBe(7);
-  });
-});
-
-describe('framesToPreset', () => {
-  it('maps a depth back to the nearest tier name', () => {
+  it('maps depths and frames onto named tiers for the badge', () => {
     expect(framesToPreset(1)).toBe('ultra');
     expect(framesToPreset(2)).toBe('wired');
     expect(framesToPreset(3)).toBe('fast');
     expect(framesToPreset(4)).toBe('fast');
     expect(framesToPreset(8)).toBe('stable');
     expect(framesToPreset(22)).toBe('resilient');
-  });
-});
-
-describe('presetForDepth', () => {
-  it('still resolves a tier from a millisecond figure', () => {
     expect(presetForDepth(20)).toBe('wired');
     expect(presetForDepth(40)).toBe('fast');
     expect(presetForDepth(70)).toBe('balanced');
@@ -92,158 +33,70 @@ describe('presetForDepth', () => {
   });
 });
 
-describe('AutoPresetSelector', () => {
-  const clean = { link: 'wifi5Ghz' as const, jitterMs: 3 };
-  const noisy = { link: 'wifi5Ghz' as const, jitterMs: 30 };
+describe('baseline radio-band floor', () => {
+  it('uses 20 ms on 5 GHz / ethernet and 30 ms on 2.4 GHz / unknown', () => {
+    expect(baselineFrames({ link: 'wifi5Ghz' })).toBe(2);
+    expect(baselineFrames({ link: 'ethernet' })).toBe(2);
+    expect(baselineFrames({ link: 'wifi2_4Ghz' })).toBe(3);
+    expect(baselineFrames({ link: 'unknown' })).toBe(3);
+    expect(baselineDepthMs({ link: 'wifi5Ghz' })).toBe(20);
+    expect(baselineDepthMs({ link: 'wifi2_4Ghz' })).toBe(30);
+  });
+});
 
-  it('adopts the first decision immediately, in frames', () => {
+describe('AutoPresetSelector', () => {
+  it('gives Rust one stable, precise adaptive config on 5 GHz', () => {
     const selector = new AutoPresetSelector();
-    const decision = selector.decide(clean, 0);
+    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 3, lossPct: 0 }, 0);
+    expect(decision.changed).toBe(true);
     expect(decision.targetFrames).toBe(2);
     expect(decision.targetMs).toBe(20);
     expect(decision.presetId).toBe('wired');
-    expect(decision.changed).toBe(true);
+    expect(decision.config.minDepthMs).toBe(20);
+    expect(decision.config.comfortCapMs).toBe(AUTO_CAP_MS);
+    expect(decision.config.staticTargetMs).toBeUndefined();
+    expect(decision.config.peakDecayHalflifeMs).toBe(0);
+    expect(decision.config.preciseTarget).toBe(true);
     expect(decision.reason).toContain('自动');
+    expect(decision.reason).toContain('10ms');
   });
 
-  it('deepens the buffer on the first bad sample', () => {
+  it('does not escalate jitter or one-off spikes into a coarse config change', () => {
     const selector = new AutoPresetSelector();
-    selector.decide(clean, 0);
-    const decision = selector.decide(noisy, 1000);
-    expect(decision.changed).toBe(true);
-    expect(decision.targetFrames).toBeGreaterThan(2);
-  });
-
-  it('leaves a one-frame increase to the adaptive controller, then takes it', () => {
-    const selector = new AutoPresetSelector();
-    // 3 ms of jitter → two frames.
-    expect(selector.decide(clean, 0).targetFrames).toBe(2);
-    // 10 ms of jitter needs 24 ms → three frames. A single frame is not worth a
-    // re-buffer on its own.
-    const oneFrame = { link: 'wifi5Ghz' as const, jitterMs: 10 };
-    const first = selector.decide(oneFrame, 15000);
-    expect(first.changed).toBe(false);
-    expect(first.targetFrames).toBe(2);
-    // Persisting for a second sample commits it.
-    const second = selector.decide(oneFrame, 30000);
-    expect(second.changed).toBe(true);
-    expect(second.targetFrames).toBe(3);
-  });
-
-  it('takes a two-frame jump immediately', () => {
-    const selector = new AutoPresetSelector();
-    selector.decide(clean, 0);
-    // 15 ms of jitter needs 34 ms → four frames, i.e. two more than the floor.
-    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 15 }, 15000);
-    expect(decision.changed).toBe(true);
-    expect(decision.targetFrames).toBe(4);
-  });
-
-  it('needs several clean samples and a cooldown before dropping back', () => {
-    const selector = new AutoPresetSelector();
-    selector.decide(clean, 0);
-    selector.decide(noisy, 1000); // climbs, sets lastChangeAt = 1000
-    for (let i = 1; i < AUTO_DOWNGRADE_CONFIRMATIONS; i += 1) {
-      expect(selector.decide(clean, 1000 + i * 1000).changed).toBe(false);
-    }
-    expect(selector.decide(clean, 2000).changed).toBe(false);
-    const decision = selector.decide(clean, 1000 + AUTO_COOLDOWN_MS + 1);
-    expect(decision.changed).toBe(true);
-    expect(decision.targetFrames).toBe(2);
-  });
-
-  it('resets its streak when a sample is not clean', () => {
-    const selector = new AutoPresetSelector();
-    selector.decide(clean, 0);
-    selector.decide(noisy, 1000);
-    selector.decide(clean, 1001);
-    selector.decide(noisy, 1002);
-    selector.decide(clean, 1003);
-    expect(selector.getCurrentFrames()).toBeGreaterThan(2);
-  });
-
-  it('does not flap while the estimate stays inside one frame', () => {
-    const selector = new AutoPresetSelector();
-    selector.decide({ link: 'wifi5Ghz', jitterMs: 12 }, 0);
-    const before = selector.getCurrentFrames();
-    for (let i = 1; i <= 20; i += 1) {
-      selector.decide({ link: 'wifi5Ghz', jitterMs: 11 + (i % 3) }, i * 1000);
-    }
-    expect(selector.getCurrentFrames()).toBe(before);
-  });
-});
-
-describe('auto → two-frame floor', () => {
-  it('stays at two frames on a lasting perfect 5 GHz link, with an adaptive config', () => {
-    const selector = new AutoPresetSelector();
-    const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
-    selector.decide(perfect, 0);
-    expect(selector.getCurrentFrames()).toBe(2);
-    for (let i = 1; i <= 12; i += 1) {
-      const decision = selector.decide(perfect, i * 15000);
+    selector.decide({ link: 'wifi5Ghz', jitterMs: 3, lossPct: 0 }, 0);
+    for (const jitterMs of [15, 30, 80, 4]) {
+      const decision = selector.decide({ link: 'wifi5Ghz', jitterMs, lossPct: 0 }, 15000);
       expect(decision.changed).toBe(false);
       expect(decision.targetFrames).toBe(2);
-      expect(decision.targetMs).toBe(20);
-      expect(decision.config.staticTargetMs).toBeUndefined();
       expect(decision.config.minDepthMs).toBe(20);
-      expect(decision.config.peakDecayHalflifeMs).toBe(0);
+      expect(decision.config.preciseTarget).toBe(true);
     }
-    expect(selector.getCurrentFrames()).toBe(2);
   });
 
-  it('keeps Auto adaptive (no static target) above one frame', () => {
+  it('only reconfigures when the persistent radio-band floor changes', () => {
     const selector = new AutoPresetSelector();
-    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 9 }, 0);
-    expect(decision.targetFrames).toBe(3);
-    expect(decision.config.minDepthMs).toBe(30);
-    expect(decision.config.staticTargetMs).toBeUndefined();
-    // The sentinel the Rust side recognises: fully adaptive, no static target.
-    expect(decision.config.peakDecayHalflifeMs).toBe(0);
+    selector.decide({ link: 'wifi5Ghz', jitterMs: 2, lossPct: 0 }, 0);
+    const on24 = selector.decide({ link: 'wifi2_4Ghz', jitterMs: 2, lossPct: 0 }, 5000);
+    expect(on24.changed).toBe(true);
+    expect(on24.targetFrames).toBe(3);
+    expect(on24.targetMs).toBe(30);
+    expect(on24.config.minDepthMs).toBe(30);
+    expect(on24.config.comfortCapMs).toBe(AUTO_CAP_MS);
+    const back = selector.decide({ link: 'wifi5Ghz', jitterMs: 2, lossPct: 0 }, 10000);
+    expect(back.changed).toBe(true);
+    expect(back.targetFrames).toBe(2);
   });
 
-  it('climbs promptly when the link stops being clean and comes back only with cooldown', () => {
+  it('holds steady inside one band and resets cleanly', () => {
     const selector = new AutoPresetSelector();
-    const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
-    selector.decide(perfect, 0);
-    const noisy = selector.decide({ link: 'wifi5Ghz', jitterMs: 30, lossPct: 0 }, 15000);
-    expect(noisy.changed).toBe(true);
-    expect(noisy.targetFrames).toBeGreaterThan(2);
-    expect(noisy.config.staticTargetMs).toBeUndefined();
-    // Clean samples alone are not enough before the cooldown elapses.
-    expect(selector.decide(perfect, 16000).changed).toBe(false);
-    expect(selector.decide(perfect, 17000).changed).toBe(false);
-    const stillCooling = selector.decide(perfect, 18000);
-    expect(stillCooling.changed).toBe(false);
-    expect(stillCooling.targetFrames).toBeGreaterThan(2);
-    const cooled = selector.decide(perfect, 16000 + AUTO_COOLDOWN_MS);
-    expect(cooled.changed).toBe(true);
-    expect(cooled.targetFrames).toBe(2);
-    expect(cooled.config.minDepthMs).toBe(20);
-  });
-});
-
-describe('auto → first-decision ceiling', () => {
-  it('does not adopt a connect-burst measurement as the starting floor', () => {
-    const selector = new AutoPresetSelector();
-    // The connect moment: the catch-up burst inflates jitter far above what the
-    // same link measures a second later. 80 ms would ask for 17 frames.
-    const burst = { link: 'wifi5Ghz' as const, jitterMs: 80 };
-    expect(targetFrames(burst)).toBe(17);
-
-    const first = selector.decide(burst, 0);
-    expect(first.targetFrames).toBe(AUTO_START_MAX_FRAMES);
-    expect(first.targetMs).toBe(AUTO_START_MAX_FRAMES * 10);
-
-    // Climbing is immediate: the very next sample reaches the real depth, so
-    // the ceiling only ever costs the first moment of the session.
-    const second = selector.decide(burst, 1000);
-    expect(second.targetFrames).toBe(17);
-    expect(second.changed).toBe(true);
-  });
-
-  it('still adopts a small first decision at face value', () => {
-    const selector = new AutoPresetSelector();
-    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 4 }, 0);
-    expect(decision.targetFrames).toBe(2); // 12 ms → 2 frames
+    selector.decide({ link: 'wifi5Ghz', jitterMs: 1, lossPct: 0 }, 0);
+    for (let i = 1; i <= 6; i += 1) {
+      const d = selector.decide({ link: 'wifi5Ghz', jitterMs: 1 + (i % 3), lossPct: 0 }, i * 5000);
+      expect(d.changed).toBe(false);
+      expect(selector.getCurrentFrames()).toBe(2);
+    }
+    selector.reset();
+    expect(selector.getCurrentFrames()).toBeNull();
+    expect(selector.decide({ link: 'wifi5Ghz', jitterMs: 1 }, 0).changed).toBe(true);
   });
 });

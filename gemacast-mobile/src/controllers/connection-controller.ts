@@ -148,16 +148,18 @@ export class ConnectionController {
       { link: pair.effective, jitterMs, lossPct },
       Date.now(),
     );
-    // Show the depth the pipeline actually holds, not a tier name: Auto computes
-    // a continuous estimate and the buffer is counted in whole 10 ms frames, so
-    // "13 ms needed → 20 ms / 2 frames" is the honest reading.
-    store.getState().patch({
-      autoResolution: {
-        presetId: decision.presetId,
-        presetLabel: `${decision.targetMs}ms/${decision.targetFrames}帧`,
-        reason: decision.reason,
-      },
-    });
+    // Seed the badge with the band floor when Auto starts or its floor changes;
+    // afterwards playback telemetry drives the label with the live effective
+    // target, so the 5 s selector tick must not overwrite it with the floor.
+    if (decision.changed || state.autoResolution === null) {
+      store.getState().patch({
+        autoResolution: {
+          presetId: decision.presetId,
+          presetLabel: `${decision.targetMs}ms/${decision.targetFrames}帧`,
+          reason: decision.reason,
+        },
+      });
+    }
 
     if (!decision.changed) return;
     try {
