@@ -13,10 +13,10 @@ Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.3.0`，id `489
 
 - **版本号**：1.3.0（全仓 bump：Cargo workspace/lock、version.txt、release-please manifest、mobile package/tauri.conf、tauri.properties `1.3.0 / 1003000`、NSIS DisplayVersion）。APK `aapt2` 实测 versionName=1.3.0 versionCode=1003000。
 - **回归**：core 502 pass / 0 fail / 2 ignored；mobile host check exit 0；Android-target check exit 0；bun test 368 pass；tsc exit 0。
-- **本机**：PC 已 `/S` 覆盖安装，`C:\Program Files\Audio-Go\Audio-Go.exe` SHA256 `2C4F9146…C3074D` == portable；进程 pid 22812（00:29:33 起），日志 `%APPDATA%\gemacast\audiogo.log` 正常。**手机 ADB 未连接**（`adb devices` 空）→ APK 未自动推到手机，手机仍是 fix10；插上 ADB 后 `adb install -r 1.3.0\AudioGo-1.3.0-android-arm64.apk` 即可（同签名 CN=AudioGo）。
+- **本机**：PC 已 `/S` 覆盖安装，`C:\Program Files\Audio-Go\Audio-Go.exe` SHA256 `2C4F9146…C3074D` == portable；进程 pid 22812（00:29:33 起），日志 `%APPDATA%\gemacast\audiogo.log` 正常。**手机** 2026-12-20 10:57 ADB 连上后已 `adb install -r 1.3.0\AudioGo-1.3.0-android-arm64.apk` 成功（versionName 1.3.0 / versionCode 1003000）；启动后自动连回 PC 192.168.0.29（5GHz→PC 以太网），Oboe burst=192 (4ms)/granted=384 (8ms)，自动档 20ms/2帧，锁屏后台播放正常。10:57–10:58 采样：手机 3611 包 0 丢失、max_delivery_gap 12–14 ms；PC `expired_frames=0 / max_queue_depth=0 / backlog_expedites=0`（当时源静音 fmt=sil）。
 - **归档**：`C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0\`；上传脚本 `_tools\release-1.3.0.ps1`；`_build` 已清。
 - **文档**：根 `CHANGELOG.md` 增 1.3.0 段；`PROJECT_MEMORY/RELEASE_NOTES_1.3.0.md`；`PLAN_1.3.md` 改名 `PLAN_1.4_5MS_FRAMES.md`（5 ms 帧方案顺延 1.4）。
-- **未验**：手机端 1.3.0 真机长跑（ADB 未连，等用户插线或自行安装）；其余改动（叠字 timeBeginPeriod、pacer expedite、自动补偿初值跳变）基于 fix10 真机样本，1.3.0 与 fix10 代码一致仅版本号/文档不同。
+- **未验**：手机端 1.3.0 有声长跑（已装入并连上，采样时源静音，只验了空载链路）；其余改动（叠字 timeBeginPeriod、pacer expedite、自动补偿初值跳变）基于 fix10 真机样本，1.3.0 与 fix10 代码一致仅版本号/文档不同。
 
 ## 2026-12-19（第十三轮）— fix10：发包队列积压 / 自动补偿重写 / Under-delivery 误报 / exclusive 被拒定案 / 闪窗记录器
 

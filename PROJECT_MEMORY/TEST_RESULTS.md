@@ -485,4 +485,4 @@ Artifact links:
 - `bun test`（gemacast-mobile）：**368 pass / 0 fail**；`bun x tsc --noEmit`：exit 0。
 - 构建：PC release exe 11,727,872 B SHA256 `2C4F9146…C3074D`；NSIS Setup 4,743,248 B SHA256 `A7F35327…B6E1603`；APK 19,618,448 B SHA256 `51D0DB93…8BCFCFA`（aapt2: versionName 1.3.0 / versionCode 1003000；signer CN=AudioGo；build-android.ps1 校验 UI bundle + release .so 字节一致）。
 - GitHub Release id `489247540`：3 资产 uploaded，digest 与本地 SHA256 一致。
-- 物理真机验收本轮未重测（手机 ADB 未连接）；上一轮 fix10 真机数据见上。
+- 手机 10:57 已安装 1.3.0（`adb install -r` 成功，versionName 1.3.0 / versionCode 1003000），自动连回 PC；锁屏空载 1 分钟采样：3611 包 0 丢失、PC expired_frames=0 / max_queue_depth=0 / backlog_expedites=0。有声长跑与主观延迟待测。

@@ -8,7 +8,7 @@
   - `Audio-Go-1.3.0-portable.exe` 11,727,872 B `2C4F9146A65EC8ACA945474FC6EF3D7754C832E964AB21363996CFC1B3C3074D`
   - `AudioGo-1.3.0-android-arm64.apk` 19,618,448 B `51D0DB93DF162869C176D7CFF70596AA62652073355EB1A336238E8D88BCFCFA`（release 签名 CN=AudioGo；build-android.ps1 已验证 assets/index.html + hashed bundle + release .so 字节一致）
 - **回归（最终树）**：core `cargo test --lib` 502 pass / 0 fail / 2 ignored；mobile host check exit 0；Android-target check exit 0；`bun test` 368 pass / 0 fail；`tsc --noEmit` exit 0。
-- **本机装机**：PC `Setup /S` exit 0 → `C:\Program Files\Audio-Go\Audio-Go.exe` SHA256 = `2C4F9146…C3074D`（== portable），卸载注册表项 `AudioGo 1.3.0`，进程已拉起（pid 22812，00:29:33 起，`%APPDATA%\gemacast\audiogo.log` 已写入）。手机 ADB 未连接（`adb devices` 空），APK 未自动安装，手机上仍是 fix10（日志里可见手机仍向 PC `/probe`）。
+- **本机装机**：PC `Setup /S` exit 0 → `C:\Program Files\Audio-Go\Audio-Go.exe` SHA256 = `2C4F9146…C3074D`（== portable），卸载注册表项 `AudioGo 1.3.0`，进程已拉起（pid 22812，00:29:33 起，`%APPDATA%\gemacast\audiogo.log` 已写入）。手机发布时 ADB 未连接；10:57 连上后 `adb install -r` 1.3.0 成功（1003000），自动连回 PC 192.168.0.29 并锁屏后台播放，采样 3611 包 0 丢失、max_delivery_gap 12–14ms、PC expired_frames=0/queue=0/backlog_expedites=0（源静音 fmt=sil）。
 - **产物归档** `C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0\`；`_build` 已清；`_tools\release-1.3.0.ps1` 为本次 REST 上传脚本（token 走 Git Credential Manager，不落盘）。
 
 
