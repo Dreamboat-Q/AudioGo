@@ -3,14 +3,12 @@ import {
   AUTO_COOLDOWN_MS,
   AUTO_DOWNGRADE_CONFIRMATIONS,
   AUTO_START_MAX_FRAMES,
-  AUTO_ULTRA_CONFIRMATIONS,
   AutoPresetSelector,
   framesForMs,
   framesToPreset,
   presetForDepth,
   requiredDepthMs,
   targetFrames,
-  ultraEligible,
 } from './auto-preset';
 
 describe('requiredDepthMs', () => {
@@ -55,9 +53,13 @@ describe('framesForMs', () => {
 });
 
 describe('targetFrames', () => {
-  it('allows one frame only on a measured, near-perfect 5 GHz link', () => {
-    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 1, lossPct: 0 })).toBe(1);
-    // 3 ms of jitter is not proof enough: two frames.
+  it('never targets below two frames, even on a perfect 5 GHz link', () => {
+    // One frame is the static 10 ms Ultra config; 1.3.0 field logs showed Auto
+    // collapsing after adopting it (21 starvations in 2.5 min), so Auto's floor
+    // stays at two frames.
+    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 1, lossPct: 0 })).toBe(2);
+    expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 0, lossPct: 0 })).toBe(2);
+    // 3 ms of jitter is also two frames.
     expect(targetFrames({ link: 'wifi5Ghz', jitterMs: 3, lossPct: 0 })).toBe(2);
     expect(targetFrames({ link: 'wifi2_4Ghz', jitterMs: 1, lossPct: 0 })).toBe(3);
   });
@@ -171,36 +173,22 @@ describe('AutoPresetSelector', () => {
   });
 });
 
-describe('auto → one frame gate', () => {
-  it('only clears on a measured, near-perfect 5 GHz link', () => {
-    expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 2, lossPct: 0 })).toBe(true);
-    // An unmeasured link reports zero jitter; that is not a perfect link.
-    expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 0, lossPct: 0 })).toBe(false);
-    expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 3, lossPct: 0 })).toBe(false);
-    expect(ultraEligible({ link: 'wifi5Ghz', jitterMs: 2, lossPct: 1 })).toBe(false);
-    expect(ultraEligible({ link: 'wifi2_4Ghz', jitterMs: 1, lossPct: 0 })).toBe(false);
-    expect(ultraEligible({ link: 'ethernet', jitterMs: 1, lossPct: 0 })).toBe(false);
-  });
-
-  it('requires a sustained streak before auto adopts one frame', () => {
+describe('auto → two-frame floor', () => {
+  it('stays at two frames on a lasting perfect 5 GHz link, with an adaptive config', () => {
     const selector = new AutoPresetSelector();
     const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
     selector.decide(perfect, 0);
     expect(selector.getCurrentFrames()).toBe(2);
-    for (let i = 1; i < AUTO_ULTRA_CONFIRMATIONS; i += 1) {
-      selector.decide(perfect, i * 15000);
-      expect(selector.getCurrentFrames()).toBe(2);
+    for (let i = 1; i <= 12; i += 1) {
+      const decision = selector.decide(perfect, i * 15000);
+      expect(decision.changed).toBe(false);
+      expect(decision.targetFrames).toBe(2);
+      expect(decision.targetMs).toBe(20);
+      expect(decision.config.staticTargetMs).toBeUndefined();
+      expect(decision.config.minDepthMs).toBe(20);
+      expect(decision.config.peakDecayHalflifeMs).toBe(0);
     }
-    // Streak is now satisfied; the one-frame cooldown still has to elapse.
-    selector.decide(perfect, 59999);
     expect(selector.getCurrentFrames()).toBe(2);
-    const decision = selector.decide(perfect, 60000);
-    expect(decision.changed).toBe(true);
-    expect(decision.targetFrames).toBe(1);
-    expect(decision.targetMs).toBe(10);
-    // One frame is the static path; the adaptive controller cannot sit there.
-    expect(decision.config.staticTargetMs).toBe(10);
-    expect(decision.config.minDepthMs).toBe(10);
   });
 
   it('keeps Auto adaptive (no static target) above one frame', () => {
@@ -213,44 +201,24 @@ describe('auto → one frame gate', () => {
     expect(decision.config.peakDecayHalflifeMs).toBe(0);
   });
 
-  it('leaves one frame immediately when the link stops being clean', () => {
+  it('climbs promptly when the link stops being clean and comes back only with cooldown', () => {
     const selector = new AutoPresetSelector();
     const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
     selector.decide(perfect, 0);
-    selector.decide(perfect, 20000);
-    selector.decide(perfect, 40000);
-    selector.decide(perfect, 60000);
-    expect(selector.getCurrentFrames()).toBe(1);
-    const decision = selector.decide({ link: 'wifi5Ghz', jitterMs: 30 }, 61000);
-    expect(decision.targetFrames).toBeGreaterThan(1);
-    expect(decision.changed).toBe(true);
-  });
-
-  it('holds one frame through whole-ms jitter noise around the 2 ms gate', () => {
-    const selector = new AutoPresetSelector();
-    const perfect = { link: 'wifi5Ghz' as const, jitterMs: 1, lossPct: 0 };
-    selector.decide(perfect, 0);
-    selector.decide(perfect, 20000);
-    selector.decide(perfect, 40000);
-    selector.decide(perfect, 60000);
-    expect(selector.getCurrentFrames()).toBe(1);
-
-    // 3–4 ms is inside the hold band: one frame stays put instead of bouncing
-    // 10 ms ↔ 20 ms on every other 5 s sample.
-    for (let i = 0; i < 8; i += 1) {
-      const jitterMs = i % 2 === 0 ? 3 : 4;
-      const decision = selector.decide({ link: 'wifi5Ghz', jitterMs, lossPct: 0 }, 61000 + i * 5000);
-      expect(decision.changed).toBe(false);
-      expect(decision.targetFrames).toBe(1);
-    }
-
-    // A real spike (outside the hold band) still leaves after the usual
-    // one-frame confirmations.
-    const first = selector.decide({ link: 'wifi5Ghz', jitterMs: 6, lossPct: 0 }, 110000);
-    expect(first.changed).toBe(false);
-    const second = selector.decide({ link: 'wifi5Ghz', jitterMs: 6, lossPct: 0 }, 115000);
-    expect(second.changed).toBe(true);
-    expect(second.targetFrames).toBe(2);
+    const noisy = selector.decide({ link: 'wifi5Ghz', jitterMs: 30, lossPct: 0 }, 15000);
+    expect(noisy.changed).toBe(true);
+    expect(noisy.targetFrames).toBeGreaterThan(2);
+    expect(noisy.config.staticTargetMs).toBeUndefined();
+    // Clean samples alone are not enough before the cooldown elapses.
+    expect(selector.decide(perfect, 16000).changed).toBe(false);
+    expect(selector.decide(perfect, 17000).changed).toBe(false);
+    const stillCooling = selector.decide(perfect, 18000);
+    expect(stillCooling.changed).toBe(false);
+    expect(stillCooling.targetFrames).toBeGreaterThan(2);
+    const cooled = selector.decide(perfect, 16000 + AUTO_COOLDOWN_MS);
+    expect(cooled.changed).toBe(true);
+    expect(cooled.targetFrames).toBe(2);
+    expect(cooled.config.minDepthMs).toBe(20);
   });
 });
 

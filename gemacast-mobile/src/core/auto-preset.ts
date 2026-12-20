@@ -18,6 +18,14 @@ import type { JitterConfig } from './types';
  *  3. and moves with hysteresis: one more frame of safety is adopted at once,
  *     dropping back needs several consecutive clean samples plus a cooldown, so
  *     a single quiet second cannot yo-yo the buffer.
+ *
+ * Auto never goes below two frames (20 ms). Field logs from the 1.3.0 build
+ * (2026-12-20 14:06–14:08) caught the previous one-frame path: after 60 s of a
+ * clean 5 GHz link Auto switched to the static 10 ms Ultra config, then a
+ * short Wi-Fi burst produced 21 starvation episodes and 22 % concealment in
+ * 2.5 minutes. The explicit Ultra preset remains available for opt-in, but Auto
+ * stays on the elastic 20 ms floor and lets the Rust jitter controller absorb
+ * bursts above it.
  */
 
 /** Latency tiers in ascending comfort cap, i.e. ascending latency. */
@@ -49,18 +57,11 @@ export const AUTO_DOWNGRADE_CONFIRMATIONS = 3;
  * the cooldown only has to stop a yo-yo, not lock the preset in.
  */
 export const AUTO_COOLDOWN_MS = 30 * 1000;
-/**
- * A single frame of headroom means one late packet is an audible PLC drop. Auto
- * therefore only adopts it after the link has proved over several samples that
- * nothing is late, and only on an explicit 5 GHz association.
- */
-export const AUTO_ULTRA_CONFIRMATIONS = 3;
-/** Ultra's own cooldown: shorter than the generic one, because the gate above
- * already requires a *sustained* clean link rather than one quiet second. */
-export const AUTO_ULTRA_COOLDOWN_MS = 60 * 1000;
-/** One frame: only reachable through the Ultra gate. */
-export const AUTO_FRAMES_ULTRA = 1;
-/** Two frames: the floor for any link that has not passed the Ultra gate. */
+/** One frame: the smallest depth the frame math can express (never targeted by Auto). */
+const MIN_FRAME_COUNT = 1;
+/** Two frames: the floor for every link. One frame is a static 10 ms config
+ * with zero headroom; the 1.3.0 field log showed it collapsing after a single
+ * late packet, so Auto always leaves at least one frame of protection. */
 export const AUTO_FRAMES_SAFE = 2;
 
 /**
@@ -113,7 +114,7 @@ export type AutoDecision = {
 /** Frames needed to hold `ms` of audio. Rounding up is the safe direction. */
 export function framesForMs(ms: number): number {
   const frames = Math.ceil(Math.max(0, ms) / MILLIS_PER_FRAME);
-  return frames < AUTO_FRAMES_ULTRA ? AUTO_FRAMES_ULTRA : frames;
+  return frames < MIN_FRAME_COUNT ? MIN_FRAME_COUNT : frames;
 }
 
 /**
@@ -147,40 +148,6 @@ function capOf(presetId: PresetId): number {
   return getPresetConfig(presetId, JITTER_PRESETS[0].config!).comfortCapMs;
 }
 
-/**
- * Whether the current sample proves a link can carry a single-frame buffer.
- *
- * Deliberately strict: an explicit 5 GHz association (2.4 GHz has DTIM batching
- * that no jitter measurement captures), a *measured* jitter (zero means "no
- * samples yet", not "perfect link"), at most 2 ms of it, and essentially no
- * loss.
- */
-export function ultraEligible(sample: LinkSample): boolean {
-  if (sample.link !== 'wifi5Ghz') return false;
-  const jitter = sample.jitterMs;
-  if (!Number.isFinite(jitter) || jitter <= 0 || jitter > 2) return false;
-  return (sample.lossPct ?? 0) < 0.5;
-}
-
-/**
- * Wider jitter band for *staying* on one frame.
- *
- * The reported jitter is whole milliseconds and on a healthy 5 GHz link it
- * hovers right around the 2 ms entry gate (2→3→2). Without a hold band that
- * wobble bounced the preset 10 ms ↔ 20 ms every few seconds; every switch
- * re-buffers and flushes the queue, which is audible. Entering still demands
- * the strict {@link ultraEligible} gate; leaving waits until the jitter
- * clearly exceeds this band (or loss appears).
- */
-export const AUTO_ULTRA_HOLD_JITTER_MS = 4;
-
-export function ultraHoldEligible(sample: LinkSample): boolean {
-  if (sample.link !== 'wifi5Ghz') return false;
-  const jitter = sample.jitterMs;
-  if (!Number.isFinite(jitter) || jitter <= 0 || jitter > AUTO_ULTRA_HOLD_JITTER_MS) return false;
-  return (sample.lossPct ?? 0) < 0.5;
-}
-
 /** Lowest-latency preset whose cap covers `requiredDepth`. */
 export function presetForDepth(requiredDepth: number): PresetId {
   for (const id of AUTO_CANDIDATES) {
@@ -189,12 +156,12 @@ export function presetForDepth(requiredDepth: number): PresetId {
   return AUTO_CANDIDATES[AUTO_CANDIDATES.length - 1];
 }
 
-/** Frame count the link needs, before hysteresis. */
+/** Frame count the link needs, before hysteresis. Never below two frames: an
+ * automatic one-frame target is a static 10 ms config with no adaptive rescue. */
 export function targetFrames(sample: LinkSample): number {
   const required = requiredDepthMs(sample);
-  const floor = ultraEligible(sample) ? AUTO_FRAMES_ULTRA : AUTO_FRAMES_SAFE;
   const wanted = framesForMs(required);
-  return wanted < floor ? floor : wanted;
+  return Math.max(AUTO_FRAMES_SAFE, wanted);
 }
 
 /** Nearest named tier for a frame count, for the badge label. */
@@ -207,16 +174,10 @@ export function framesToPreset(frames: number): PresetId {
 }
 
 function configForFrames(frames: number): JitterConfig {
-  if (frames <= AUTO_FRAMES_ULTRA) {
-    // One frame is only reachable through the static path: the adaptive
-    // controller pins its floor at `ceil(min_depth / 10).max(2)` frames
-    // (`TargetController::reset_for_config`), so a non-static config can never
-    // sit at one frame. This is exactly the Ultra preset's config, which is the
-    // only 10 ms the Rust side already holds in the field.
-    const ultra = getPresetConfig('ultra', JITTER_PRESETS[0].config!);
-    return { ...ultra };
-  }
-  const ms = frames * MILLIS_PER_FRAME;
+  // Every Auto decision is adaptive (no static target): the Rust controller
+  // owns everything above the floor and can ride out a burst without a config
+  // change or a re-buffer. One-frame static configs are never produced here.
+  const ms = Math.max(AUTO_FRAMES_SAFE, frames) * MILLIS_PER_FRAME;
   const cap = Math.min(1000, Math.max(400, ms * 8));
   return {
     minDepthMs: ms,
@@ -236,14 +197,12 @@ function configForFrames(frames: number): JitterConfig {
 export class AutoPresetSelector {
   private currentFrames: number | null = null;
   private downgradeStreak = 0;
-  private ultraStreak = 0;
   private upStreak = 0;
   private lastChangeAt = 0;
 
   reset(): void {
     this.currentFrames = null;
     this.downgradeStreak = 0;
-    this.ultraStreak = 0;
     this.upStreak = 0;
     this.lastChangeAt = 0;
   }
@@ -260,28 +219,7 @@ export class AutoPresetSelector {
 
   decide(sample: LinkSample, now: number): AutoDecision {
     const required = requiredDepthMs(sample);
-    // Count consecutive samples that clear the one-frame gate. Any sample that
-    // does not clear it resets the count, so a single late packet costs the
-    // whole streak rather than being averaged away.
-    const eligible = ultraEligible(sample);
-    this.ultraStreak = eligible ? this.ultraStreak + 1 : 0;
-
-    let target = targetFrames(sample);
-    // A one-frame target is only honoured once the streak proves it.
-    if (target <= AUTO_FRAMES_ULTRA && this.ultraStreak < AUTO_ULTRA_CONFIRMATIONS) {
-      target = AUTO_FRAMES_SAFE;
-    }
-    // While already on one frame, mild jitter inside the hold band must not
-    // push the target back to two — otherwise whole-ms noise around the gate
-    // flaps 10 ms ↔ 20 ms and every switch flushes the queue.
-    if (
-      this.currentFrames === AUTO_FRAMES_ULTRA &&
-      target > AUTO_FRAMES_ULTRA &&
-      ultraHoldEligible(sample)
-    ) {
-      target = AUTO_FRAMES_ULTRA;
-    }
-
+    const target = targetFrames(sample);
     const reason = this.describe(sample, required, target);
 
     if (this.currentFrames === null) {
@@ -328,16 +266,10 @@ export class AutoPresetSelector {
     }
 
     // Towards lower latency: require several clean samples *and* a cooldown.
-    // The one-frame target carries its own, shorter cooldown because its gate
-    // already demands a sustained clean streak.
     this.upStreak = 0;
     this.downgradeStreak += 1;
-    const toUltra = target <= AUTO_FRAMES_ULTRA;
-    const cooldownMs = toUltra ? AUTO_ULTRA_COOLDOWN_MS : AUTO_COOLDOWN_MS;
-    const cooledDown = now - this.lastChangeAt >= cooldownMs;
-    const confirmations = toUltra ? this.ultraStreak : this.downgradeStreak;
-    const needed = toUltra ? AUTO_ULTRA_CONFIRMATIONS : AUTO_DOWNGRADE_CONFIRMATIONS;
-    if (confirmations >= needed && cooledDown) {
+    const cooledDown = now - this.lastChangeAt >= AUTO_COOLDOWN_MS;
+    if (this.downgradeStreak >= AUTO_DOWNGRADE_CONFIRMATIONS && cooledDown) {
       this.currentFrames = target;
       this.downgradeStreak = 0;
       this.lastChangeAt = now;
