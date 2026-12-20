@@ -971,3 +971,10 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 测试：`bun test` 367 pass / 0 fail；`tsc --noEmit` 0。静默构建 APK 19,619,648 B SHA256 `33AED63B…C72219`；20:20 `adb install -r` 成功并自动连回 PC。
 - 真机：日志 `[Cmd] apply_playback_settings: gain_db=0, linear=1.0000, match_pc_volume=false`；手机输出路由 `bt_a2dp`（小米 AI 眼镜）+ 手机 `bt_a2dp` 音量 30/150（3 格）；测试中 PC 音量被连续调到 33%→27.5%→23%（`VOLUME_CHANGED` 0.3025→0.13215→0.10544→0.08136，仍 muted），自动补偿 17.9–22.6 dB 跟随采集，手机 `avg_rms` 随内容波动无台阶下跌；PC 当前 23% 仍静音，自动补偿约 21 dB。
 - 未改 PC/Rust 音量语义、未发 Release；待用户听感确认。
+
+## 2026-12-20 20:38–20:52 — 恢复 PC↔手机音量联动（31.3% 锚点归一化，测试包装机）
+- 用户否定解耦：“就是要能相互影响”；参考 audio-share 手机 3 格 + 22 dB + 电脑 30–35%；并说明 20:34 “没声音”是眼镜断联、手机在出声，不是代码故障。
+- 实现：`VolumeMix::effective` 在 `match_pc=true` 时返回 `user_gain × min(pc_level/0.13215, 3.0)`（0.13215 = PC 滑块 31.3% / linear / -17.58 dB），锚点倍率 1.0 → 手机增益 0 dB + PC AutoMakeupGain 对齐 audio-share 22 dB 参考；PC 滑块上下调时手机/眼镜按比例跟随（上限 3×），手机音量键与增益滑杆继续叠加；PC mute 仍忽略，level=0 静音。`persistence.ts` 硬强制 `matchPcVolume=true`，校准版本升 v3（一次性重置旧 gainDb=0）。
+- 测试：`bun test` 367 pass / 0 fail，`tsc --noEmit` 0；`cargo test -p gemacast-mobile --lib` 96 passed / 0 failed。
+- 测试包：`_tools\out\AudioGo-android-arm64.apk` 19,619,740 B SHA256 `C889D702F9EE2267AE72EF055EE9D63E96534E18046F24360D8D06DB10B5B434`；20:50 `adb -s b53cde2a install -r` 成功并自动连回 PC，手机日志 `apply_playback_settings: gain_db=0, linear=1.0000, match_pc_volume=true`。20:50:06 PC 握手推送 `level=0.10543755 muted=true`（用户把 PC 调到约 27.5%），手机端倍率≈0.798。
+- 未发 Release；待用户听感确认。`_build` 待清。

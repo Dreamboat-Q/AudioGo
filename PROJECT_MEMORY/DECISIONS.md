@@ -107,6 +107,12 @@ Last reconciled: 2026-12-05
 - `matchPcVolume` is now hard-forced **off**: Windows volume adjusts PC speakers only; phone media volume (user's 3 steps) + the app gain slider adjust the phone/glasses; both sides are independently adjustable without disturbing each other.
 - Calibration target: at PC 30–35% with AutoMakeupGain (~+22 dB) and phone gain 0 dB, phone/glasses loudness matches audio-share's reference (phone 3 steps + 22 dB gain + PC 30–35%). Old installs' stored manual `gainDb` is reset to 0 dB once via `gemacast_volume_calibration` v2; the slider remains usable afterwards.
 
+## 2026-12-20 — restored mutual PC/phone volume with a 31.3% reference anchor
+
+- Supersedes the independent-volume decision above. The user explicitly rejected decoupling: the Windows volume slider and the phone/glasses volume must affect each other (stacking, like audio-share). Reference values: phone 3 steps + gain 22 dB + PC 30–35% produce roughly equal PC speaker / phone / glasses loudness.
+- `VolumeMix::effective` with `match_pc=true`: `user_gain * min(pc_level / 0.13215, 3.0)`. `0.13215` is the Windows endpoint linear gain at ~31.3% slider (-17.58 dB), the center of the user's 30–35% range. At the anchor the multiplier is 1.0, so phone gain 0 dB + PC-side AutoMakeupGain lands on the audio-share reference loudness; lowering/raising the PC slider scales phone/glasses linearly around it (like audio-share), capped at 3× (~60% slider) to avoid runaway gain. Phone media keys and the gain slider stack on top.
+- `matchPcVolume` is hard-forced **on** again. `pc_muted` remains ignored (mute is a PC-side choice; phone may keep playing), while `pc_level=0` still yields silence. `gemacast_volume_calibration` v3 resets legacy stored `gainDb` to 0 dB once; the slider remains freely adjustable afterwards.
+
 
 ## 2026-12-12 — Explicitly pin and verify release asset signatures
 - Every future GPG release asset signature must select `SIGNING_KEY_FINGERPRINT` explicitly as `gpg --local-user`; relying on GPG's default secret key is not sufficient when more than one key may be imported.

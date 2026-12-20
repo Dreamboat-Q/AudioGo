@@ -6,7 +6,7 @@ const LS_SETTINGS = 'gemacast_settings';
 const LS_DEVICE_ID = 'gemacast_device_id';
 const LS_PC_NAMES = 'gemacast_pc_names';
 const LS_VOLUME_CALIBRATION = 'gemacast_volume_calibration';
-const VOLUME_CALIBRATION_VERSION = '2';
+const VOLUME_CALIBRATION_VERSION = '3';
 
 /**
  * Cap on the remembered-name cache. Bounded because every manually-entered IP
@@ -37,13 +37,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // encoder never drops below this under CPU pressure.
   minBitrateKbps: 0,
   gainDb: 0,
-  // Phone playback gain is independent from the Windows volume slider. The PC
-  // capture side already runs AutoMakeupGain on the loopback signal; multiplying
-  // the phone output by the PC level as well made lowering PC volume drop the
-  // phone/glasses twice (e.g. 50% -> 27% silently cut ~9 dB). PC volume now
-  // controls only PC speakers; phone volume keys + the gain slider control the
-  // phone/glasses, so both sides can be adjusted without disturbing each other.
-  matchPcVolume: false,
+  // PC and phone volume must stay mutually influential (stacking like
+  // audio-share). The PC already levels its loopback capture with
+  // AutoMakeupGain; the phone multiplies its gain by the Windows volume
+  // normalized to a 33% reference (see VolumeMix::effective), so PC 30–35% +
+  // phone 3 steps + 0 dB lands on the calibrated loudness while moving the PC
+  // slider up/down still raises/lowers the phone and glasses.
+  matchPcVolume: true,
 };
 
 function sanitizeJitterConfig(value: unknown, fallback: JitterConfig): JitterConfig {
@@ -78,10 +78,11 @@ function sanitizeSettings(value: unknown): AppSettings {
     typeof incoming.gainDb === 'number' && Number.isFinite(incoming.gainDb)
       ? Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, incoming.gainDb))
       : DEFAULT_SETTINGS.gainDb;
-  // Hard-forced off: the PC loopback capture already follows the Windows volume
-  // slider and is levelled by AutoMakeupGain. Scaling the phone output by the PC
-  // level again double-applied that change and caused sudden loudness drops.
-  const matchPcVolume = false;
+  // Hard-forced on: PC volume and phone/glasses volume must keep affecting each
+  // other. The Windows level is normalized around the 33% calibration anchor in
+  // Rust so it scales the stream proportionally like audio-share instead of
+  // applying a raw second attenuation on top of AutoMakeupGain.
+  const matchPcVolume = true;
   const savedPresets = Array.isArray(incoming.savedPresets)
     ? incoming.savedPresets
         .filter((preset): preset is SavedPreset => Boolean(preset?.name && preset.config))
@@ -131,11 +132,11 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(LS_SETTINGS);
     if (raw) {
       const parsed = JSON.parse(raw);
-      // Legacy builds calibrated the manual gain slider with the PC-volume
-      // multiplier still active. Now that AutoMakeupGain is the sole loudness
-      // calibration, reset the slider to 0 dB once on the first load so the
-      // phone/glasses land on the usual "phone 3 steps + ~22 dB equivalent"
-      // level at PC 30–35% without carrying an old +10/+24 dB offset.
+      // Earlier builds calibrated the manual gain slider with a raw PC-volume
+      // multiplier. The PC capture side now runs AutoMakeupGain and the phone
+      // uses a reference-normalized PC multiplier, so reset the slider to 0 dB
+      // once on the first load to land on the "phone 3 steps + ~22 dB equivalent
+      // at PC 30–35%" level without carrying an old +10/+24 dB offset.
       const needsCalibration =
         localStorage.getItem(LS_VOLUME_CALIBRATION) !== VOLUME_CALIBRATION_VERSION;
       const migrated =

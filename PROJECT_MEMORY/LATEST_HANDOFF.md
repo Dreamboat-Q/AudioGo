@@ -1,6 +1,31 @@
 # AudioGo — Latest Handoff
 
-## 2026-12-20（第十七轮）— 音量解耦：电脑音量只管外放，手机/眼镜独立音量 + 自动补偿对齐 audio-share 22 dB（测试包装机）
+## 2026-12-20（第十八轮）— 恢复 PC↔手机音量联动：按 31.3% 锚点归一化（对齐 audio-share 22 dB 参考，测试包装机）
+
+**用户最新要求**：纠正上一轮“解耦”方向——PC 系统音量和手机音量键/增益**必须相互影响（叠加）**，目标是 PC 外放、眼镜、手机外放三者听感接近；参考 audio-share「手机 3 格 + 增益 22 dB + 电脑 30–35%」。用户也说明 20:34 “没声音”是眼镜断联、声音从手机出，不是 1.3.0 代码问题。
+
+**新音量语义（关键）**
+- PC 端 AutoMakeupGain 仍负责把随 Windows 音量衰减的 loopback 拉到 0.18 RMS 目标；手机端不再用原始 `pc_level` 二次衰减，而是以 **PC 31.3% 滑块（linear 0.13215 ≈ -17.58 dB）** 为锚点归一化：
+  `effective = user_gain × min(pc_level / 0.13215, 3.0)`（`match_pc=true` 时）。
+- 在 PC 30–35% 区间倍率≈0.9–1.1（31.3% 正好 1.0），手机增益 0 dB + 自动补偿 ≈ audio-share「3 格 + 22 dB + PC 30–35%」响度；降低/升高 PC 滑块会按比例降低/升高手机与眼镜音量（与 audio-share 线性联动一致），上限 3×（≈60% 滑块）防爆音；手机媒体键与增益滑杆继续在顶部叠加。PC `muted` 仍故意忽略（手机可继续播放），`level=0` 会静音。
+- `persistence.ts`：`DEFAULT_SETTINGS.matchPcVolume=true`，`sanitizeSettings` 强制 true；`gemacast_volume_calibration` 升到 v3，旧的 v2 测试包也一次性把 `gainDb` 重置 0（之后滑杆仍可手动调）。
+
+**改动文件**
+- `gemacast-mobile/src-tauri/src/services/audio/volume.rs`：新增 `REFERENCE_PC_LEVEL=0.13215`、`MAX_PC_MATCH_MULTIPLIER=3.0`；`effective()` 按参考归一化；单元测试更新（参考点=user_gain、线性缩放、封顶、mute 忽略、0 静音等）。
+- `gemacast-mobile/src-tauri/src/services/audio/service.rs`：pc_volume_matching 单测预期同步为归一化公式。
+- `gemacast-mobile/src/core/persistence.ts` / `persistence.test.ts`：matchPcVolume 硬强制 true、校准版本 3、测试更新。
+- 未改 PC 端、未改 GemaCastService.kt 媒体键逻辑、未发 Release。
+
+**测试与真机**
+- `bun test` 367 pass / 0 fail；`tsc --noEmit` exit 0。
+- `cargo test -p gemacast-mobile --lib` 96 passed / 0 failed（首次主机 target 编译后 0.36s 跑完）。
+- 静默构建成功：`_tools\out\AudioGo-android-arm64.apk` 19,619,740 B，SHA256 `C889D702F9EE2267AE72EF055EE9D63E96534E18046F24360D8D06DB10B5B434`（18.71 MB，签名 CN=AudioGo，UI+hashed 资产+release .so 校验通过）。
+- 20:50 左右 `adb -s b53cde2a install -r` 成功并 `monkey` 启动；手机日志 `[Cmd] apply_playback_settings: gain_db=0, linear=1.0000, match_pc_volume=true`；自动连回 `192.168.0.29`，Oboe LowLatency 8ms，`effective_target=2`。
+- 真机验证现场：20:38 我曾用 Core Audio helper 把 PC 输出从 linear 0.0415 恢复到 0.13214（31.3%，保持 muted=true）；20:50:06 手机重连握手时 PC 推送 `VOLUME_CHANGED level=0.10543755 muted=true`（用户此时把滑块调到约 27.5%），新包手机端会按 `0.10544/0.13215=0.798`（≈-2 dB）联动，正好对应 PC 外放同步降低约 2 dB。
+- 待用户听感确认：PC 30–35% + 手机 3 格 + 增益 0 dB 是否与 audio-share 参考一致、移动 PC 滑块时手机/眼镜音量是否跟随。
+- `_build` 因 Gradle 锁可能残留，稍后删除。
+
+## 2026-12-20（第十七轮）— 音量解耦：电脑音量只管外放，手机/眼镜独立音量 + 自动补偿对齐 audio-share 22 dB（测试包装机；已被第十八轮取代）
 
 **用户澄清的目标**：电脑外放音量、眼镜听到的音量、手机本身音量差不多；两边音量都能各自调节而不互相拉低；参考 audio-share「手机 3 格 + 增益 22 dB + 电脑 30–35%」的响度。
 

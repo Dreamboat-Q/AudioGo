@@ -1669,6 +1669,11 @@ mod tests {
 
     mod pc_volume_matching {
         use super::*;
+        use crate::services::audio::volume::{MAX_PC_MATCH_MULTIPLIER, REFERENCE_PC_LEVEL};
+
+        fn expected(user_gain: f32, pc_level: f32) -> f32 {
+            user_gain * (pc_level / REFERENCE_PC_LEVEL).min(MAX_PC_MATCH_MULTIPLIER)
+        }
 
         fn volumes(calls: &[SessionCall]) -> Vec<f32> {
             calls
@@ -1718,7 +1723,7 @@ mod tests {
             session.take_calls();
             service.set_match_pc_volume(true).await.unwrap();
 
-            assert_eq!(volumes(&session.take_calls()), vec![0.25]);
+            assert_eq!(volumes(&session.take_calls()), vec![expected(1.0, 0.25)]);
         }
 
         #[tokio::test]
@@ -1730,7 +1735,7 @@ mod tests {
             session.take_calls();
             apply_pc_state(&service, 0.5, false).await;
 
-            assert_eq!(volumes(&session.take_calls()), vec![0.4]);
+            assert_eq!(volumes(&session.take_calls()), vec![expected(0.8, 0.5)]);
         }
 
         #[tokio::test]
@@ -1757,14 +1762,14 @@ mod tests {
             assert!(
                 volumes(&session.take_calls())
                     .iter()
-                    .all(|v| (*v - 0.4).abs() < 0.0001),
+                    .all(|v| (*v - expected(0.8, 0.5)).abs() < 0.0001),
                 "a PC mute must keep the stacked (non-zero) phone volume"
             );
             assert_eq!(service.volume_mix().pc_level, Some(0.5));
             assert!(service.volume_mix().pc_muted);
             session.take_calls();
             apply_pc_state(&service, 0.5, false).await;
-            assert_eq!(volumes(&session.take_calls()), vec![0.4]);
+            assert_eq!(volumes(&session.take_calls()), vec![expected(0.8, 0.5)]);
             assert_eq!(service.volume_mix().pc_level, Some(0.5));
             assert!(!service.volume_mix().pc_muted);
         }
@@ -1802,7 +1807,7 @@ mod tests {
 
             assert!(session.take_calls().iter().any(|call| matches!(
                 call,
-                SessionCall::StartSession { initial_volume, .. } if (*initial_volume - 0.4).abs() < 0.0001
+                SessionCall::StartSession { initial_volume, .. } if (*initial_volume - expected(0.8, 0.5)).abs() < 0.0001
             )));
         }
 
@@ -1857,7 +1862,7 @@ mod tests {
                 SessionCall::StartSession {
                     initial_volume,
                     ..
-                } if (*initial_volume - 0.35).abs() < 0.0001
+                } if (*initial_volume - expected(1.0, 0.35)).abs() < 0.0001
             )));
             assert!(
                 !session_calls
@@ -1920,7 +1925,7 @@ mod tests {
 
             service.apply_playback_settings(0.8, true).await.unwrap();
 
-            assert_eq!(volumes(&session.take_calls()), vec![0.4]);
+            assert_eq!(volumes(&session.take_calls()), vec![expected(0.8, 0.5)]);
             let mix = service.volume_mix();
             assert_eq!(mix.user_gain, 0.8);
             assert!(mix.match_pc);
@@ -1950,7 +1955,7 @@ mod tests {
             session.take_calls();
             service.set_volume(0.6).await.unwrap();
 
-            assert_eq!(volumes(&session.take_calls()), vec![0.3]);
+            assert_eq!(volumes(&session.take_calls()), vec![expected(0.6, 0.5)]);
         }
     }
 }

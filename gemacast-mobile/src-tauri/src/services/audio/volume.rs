@@ -1,5 +1,17 @@
 use crate::traits::SessionManager;
 
+/// Linear Windows endpoint gain at the user's normal PC volume (about 33% on
+/// the Windows slider, where the system reports ≈-17.6 dB). AutoMakeupGain on
+/// the PC already levels the loopback capture; scaling the phone side relative
+/// to this anchor preserves the calibrated ≈audio-share (+22 dB, phone 3 steps,
+/// PC 30–35%) loudness while keeping the PC slider and phone volume mutually
+/// influential just like audio-share.
+pub const REFERENCE_PC_LEVEL: f32 = 0.13215;
+
+/// Cap for the reference-normalized PC multiplier (~60% slider) so a loud PC
+/// slider cannot runaway-amplify the phone output.
+pub const MAX_PC_MATCH_MULTIPLIER: f32 = 3.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VolumeMix {
     pub user_gain: f32,
@@ -39,9 +51,12 @@ impl VolumeMix {
 
     /// Effective phone output gain.
     ///
-    /// Windows volume is folded in *multiplicatively* (`user_gain * pc_level`),
-    /// which is what users expect from a local listening device: turning the PC
-    /// down makes the phone quieter, and the phone slider still scales on top.
+    /// When matching is on, Windows volume scales the phone/glasses relative to
+    /// the calibrated 33% reference (`pc_level / REFERENCE_PC_LEVEL`, capped at
+    /// `MAX_PC_MATCH_MULTIPLIER`). At PC 30–35% the multiplier is ≈1.0, so the
+    /// phone gain slider at 0 dB + AutoMakeupGain lands on the audio-share
+    /// reference loudness; lowering/raising the PC slider then lowers/raises
+    /// the stream proportionally while the phone volume keys still stack.
     ///
     /// The PC **mute** flag is deliberately ignored. It used to force `0.0`, which
     /// silently killed playback whenever Windows was muted — while the phone was
@@ -53,7 +68,11 @@ impl VolumeMix {
             return self.user_gain;
         }
         match self.pc_level {
-            Some(level) => self.user_gain * level.clamp(0.0, 1.0),
+            Some(level) => {
+                let ratio =
+                    (level.clamp(0.0, 1.0) / REFERENCE_PC_LEVEL).min(MAX_PC_MATCH_MULTIPLIER);
+                self.user_gain * ratio
+            }
             None => self.user_gain,
         }
     }
@@ -83,6 +102,10 @@ impl VolumeController {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.001
+    }
 
     #[test]
     fn default_is_unity_unmatched_unmuted() {
@@ -123,7 +146,7 @@ mod tests {
 
         assert_eq!(mix.pc_level, Some(0.5));
         assert!(!mix.pc_muted);
-        assert_eq!(mix.effective(), 0.4);
+        assert!(close(mix.effective(), 2.4)); // 0.8 * capped 3.0
     }
 
     #[test]
@@ -138,14 +161,43 @@ mod tests {
     }
 
     #[test]
-    fn matching_scales_user_gain_by_pc_level() {
+    fn matching_at_reference_pc_level_keeps_user_gain() {
         let mix = VolumeMix {
             user_gain: 2.0,
             match_pc: true,
-            pc_level: Some(0.25),
+            pc_level: Some(REFERENCE_PC_LEVEL),
             pc_muted: false,
         };
-        assert_eq!(mix.effective(), 0.5);
+        assert!(close(mix.effective(), 2.0));
+    }
+
+    #[test]
+    fn matching_scales_linearly_around_reference() {
+        let half = VolumeMix {
+            user_gain: 2.0,
+            match_pc: true,
+            pc_level: Some(REFERENCE_PC_LEVEL * 0.5),
+            pc_muted: false,
+        };
+        let double = VolumeMix {
+            user_gain: 2.0,
+            match_pc: true,
+            pc_level: Some(REFERENCE_PC_LEVEL * 2.0),
+            pc_muted: false,
+        };
+        assert!(close(half.effective(), 1.0));
+        assert!(close(double.effective(), 4.0));
+    }
+
+    #[test]
+    fn matching_multiplier_is_capped() {
+        let mix = VolumeMix {
+            user_gain: 1.0,
+            match_pc: true,
+            pc_level: Some(1.0),
+            pc_muted: false,
+        };
+        assert!(close(mix.effective(), MAX_PC_MATCH_MULTIPLIER));
     }
 
     #[test]
@@ -156,7 +208,7 @@ mod tests {
             pc_level: Some(0.7),
             pc_muted: true,
         };
-        assert_eq!(mix.effective(), 2.8);
+        assert!(close(mix.effective(), 12.0)); // 4.0 * capped 3.0
         assert_eq!(mix.pc_level, Some(0.7));
     }
 
@@ -174,7 +226,7 @@ mod tests {
             ..zero
         };
         assert_eq!(zero.effective(), 0.0);
-        assert_eq!(muted.effective(), 0.56);
+        assert!(close(muted.effective(), 2.4));
         assert!(!zero.pc_muted);
         assert!(muted.pc_muted);
     }
@@ -234,7 +286,7 @@ mod tests {
 
         mix.update_pc_state(Some((1.5, false)));
         assert_eq!(mix.pc_level, Some(1.0));
-        assert_eq!(mix.effective(), 0.8);
+        assert!(close(mix.effective(), 2.4));
 
         mix.update_pc_state(Some((-0.5, false)));
         assert_eq!(mix.pc_level, Some(0.0));
@@ -255,7 +307,7 @@ mod tests {
             pc_level: Some(-0.2),
             pc_muted: false,
         };
-        assert_eq!(high.effective(), 1.0);
+        assert_eq!(high.effective(), 3.0);
         assert_eq!(low.effective(), 0.0);
     }
 
@@ -267,7 +319,7 @@ mod tests {
             pc_level: Some(0.1),
             pc_muted: true,
         };
-        assert_eq!(mix.effective(), 0.1);
+        assert!(close(mix.effective(), 0.1 / REFERENCE_PC_LEVEL));
         mix.match_pc = false;
         assert_eq!(mix.effective(), 1.0);
     }
