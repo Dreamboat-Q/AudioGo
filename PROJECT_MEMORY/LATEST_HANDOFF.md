@@ -1,5 +1,27 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-20（第十五轮）— 1.3.0 真机日志验收 + Auto 两帧地板修复（测试包装机）
+
+**日志来源**：`_tools\logs\audiogo_phone_130_1.log` / `audiogo_phone_130.log`（12-19 23:06 → 12-20 14:21，1.3.0 段 10:57:18–11:47:09、14:05:23–14:21:30）与 `audiogo_pc_130.log`（00:29–14:21，10:57 后 3,960 个 1s `[AudioSend] Window`）。分析脚本为一次性 PowerShell（未落盘）。
+
+**1.3.0 验收结论（整体通过，叠字根因已压住）**
+- PC 端（10:57 后）：`expired_frames=0`、`lagged_frames=0`、`send_errors=0`、`expired_recv_frames=0`、`pcm_frames=0`；`max_queue_depth` 最大 4、`backlog_expedites` 共 12（仅 14:11:49–50 一次 30ms 调度卡顿：q=4 → 10 次追帧，`max_frame_age_us=30285`，对应手机 14:11:54 87ms gap + 2 次 pitch conceal）。
+- 手机端：昨日 fix10 的 `SPSC ring buffer full, dropped seq` 14,560 条在 1.3.0 为 0；全天 `too_late=0 / queue_drops=0 / reordered=0 / expired_pcm=0`；`pitch_conceals` 共 5 次（每次 1 帧=10ms，合计 50ms）：14:06:48（10ms 档）、14:08:55（切回 20ms 瞬间）、14:11:51（PC 30ms 卡顿）、14:18:26（USB 路由切换），上午自动档 50 分钟 0 次。
+- 自动档实测：上午 10:57–11:47 `effective_target` p50=2、p95=2（1953/1982 个采样为 2 帧），11:18 网络 180ms 突发时 Rust 控制器自动升到 34 帧、约 30s 回落 2 帧；期间 **0 次** `update_jitter_config`（Rust 自适应自己扛，无 re-buffer）。
+- 自动响度补偿：113 条日志（11:03–14:21），中位 19.3dB，P25 17.8 / P75 20.9，范围 12.1–22.6dB；首 200ms 一步初值生效（14:05 重连后 21→15.6→22.6dB）。无异常。
+
+**发现的真问题（已修，commit `bba5040`）**
+- 14:06:24 Auto 自己下发 `update_jitter_config: min_depth=10ms, cap=10ms, static=Some(10)`（`AutoPresetSelector` 在 60s 干净链路后选了 1 帧，`configForFrames(1)` 返回 Ultra 的 static 10ms），14:06:24–14:08:53 固定 10ms 期间 **starvation started=21、conceal 峰值 22%、pitch_conceals=1**；14:08:54 回到 `min_depth=20ms, cap=400ms, static=None` 后立即恢复。
+- 修复：`gemacast-mobile/src/core/auto-preset.ts` 删除自动 1 帧/static 路径，Auto 永远不低于 `AUTO_FRAMES_SAFE=2` 帧（20ms），所有 Auto 配置都走自适应（`peakDecayHalflifeMs=0`、无 `staticTargetMs`）；手动「极低延迟」10ms 档保留。`auto-preset.test.ts` 更新。
+- 回归：`bun test` 366 pass / 0 fail（删 2 个旧 1 帧测试、加新地板测试），`tsc --noEmit` exit 0。
+- 测试包：`_tools\out\AudioGo-android-arm64.apk` 19,618,272 B SHA256 `376E702E…FCEEC09B`（签名 CN=AudioGo，release .so 逐字节一致），14:41:30 已 `adb install -r`（versionName=1.3.0 / versionCode=1003000；与正式 1.3.0 同版本号，仅手机端 JS 变化）。**PC 端不需要重装**（改动只在手机前端）。
+
+**其他观察**
+- 14:13:00–03 手机 Wi-Fi 侧突发 76–152ms（同期 PC frame age <10ms），自动档从 2→10→20→40 帧再回落，共 3 次 pitch_conceal；属真实 Wi-Fi 抖动。
+- 14:17–14:21 4 次 `Playback route disconnected` + 21 次 `Restart session`，与用户插 USB/ADB 时间吻合；重建期间 Oboe 偶先开 `perf=None burst=960 (20ms) granted=1920 (40ms)` 慢路径，随后恢复 LowLatency burst=192 (4ms)/granted=384 (8ms)。
+- 11:47:03 手机 WebSocket abort (os error 103) → 10s 无包 → 11:47:09 Kill playback；PC 侧全程在发包且 0 过期。11:48:39–41 日志有 `Activity exit`（app 退出），之后 2h18m 无重连，14:05 重开 app 后连回；不是 PC 掉线。
+- 未做/待定：本次未动 PC 端、未发新版、未建新 tag/Release（v1.3.0 仍为最新公开版）；待用户装上测试包后正常用一天，再拉日志确认 Auto 不再掉进 10ms、观察 starvation 是否只剩偶发 Wi-Fi 抖动；5ms 帧方案仍在 `PLAN_1.4_5MS_FRAMES.md`，未启用。
+
 ## 2026-12-20（第十四轮）— v1.3.0 已发布（三资产上线 + PC 已装 1.3.0）
 
 **状态：1.3.0 已公开可下载。** 分支 `release/1.3.0`，发布提交/tag `v1.3.0` → `bf44688b47031be49ae07a3b3ee19b084fe8d9e9`（**不要再移动 tag**）。

@@ -943,3 +943,10 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 版本号定 1.3.0，发布提交 `bf44688`，tag `v1.3.0`（annotated），分支 `release/1.3.0` 已推。
 - GitHub Release id 489247540（Setup 4,743,248 B / portable 11,727,872 B / APK 19,618,448 B，均 uploaded 且 digest 匹配）。
 - PC 已静默覆盖安装 1.3.0 并拉起（pid 22812）；adb 无设备，APK 未推手机。
+
+## 2026-12-20 — 1.3.0 真机日志验收：Auto 两帧地板修复（测试包装机）
+- 日志：`_tools\logs\audiogo_phone_130*.log`、`audiogo_pc_130.log`；覆盖 10:57–11:47 与 14:05–14:21 两段连接。
+- 验收通过项：PC `expired_frames=0 / lagged_frames=0 / send_errors=0`（3,960 个 1s 窗口）；手机 SPSC ring full 警告 0（fix10 为 14,560）；`too_late=0 / queue_drops=0 / reordered=0 / expired_pcm=0`；全天 `pitch_conceals=5`（每次 1 帧），上午 50 分钟自动档为 0；自动响度补偿 113 条日志中位 19.3 dB（范围 12.1–22.6）。
+- 发现问题：14:06:24 Auto 从 2 帧切到 1 帧 → `static=Some(10)` 固定 10ms；2.5 分钟内 21 次 starvation、conceal 峰值 22%、1 次 pitch_conceal；14:08:54 回到 20–400ms 自适应后恢复。
+- 修复（commit `bba5040`）：`gemacast-mobile/src/core/auto-preset.ts` Auto 永不低于 2 帧（20ms），删除自动 1 帧/static 10ms 路径；手动极低延迟档保留；`auto-preset.test.ts` 更新。`bun test` 366 pass / 0 fail，`tsc --noEmit` exit 0。
+- 测试包装机：`_tools\out\AudioGo-android-arm64.apk` 19,618,272 B SHA256 `376E702EEF75DD9DF061A9B740D7089B34FFBAFD209085A3CB65AC92FCEEC09B`，14:41:30 `adb install -r` 成功（1.3.0 / 1003000）；PC 未重装，Release v1.3.0 未动。
