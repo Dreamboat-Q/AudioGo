@@ -1,5 +1,25 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-21（第二十四轮）— 取消静音自动挂起（只有用户暂停才停）+ 无此功能耗电估算 + 音量现状核对（测试包 1.3.0-fix5）
+
+**用户决定**
+- 用户选择彻底取消“电脑静音自动停流”：只有用户显式暂停/断开/链路丢失（含既有 WiFi 休眠续播）才停；静音时输出链路保持热的，避免长停顿恢复吞开头。
+- 用户追问的口径是“完全没有这个功能会多耗多少电”，不是 5→30s 差。
+
+**无此功能多耗多少电（按此前 ADB 实测，不是新测）**
+- 此前实测（3 分钟级）：播放中 App UID 41.6 mAh/h；暂停/收包基线 12.7 mAh/h。差 28.9 mAh/h≈0.55%/h（5500 mAh 口径）；计入系统蓝牙后约 +0.7–0.9%/h。
+- 因此无静音挂起时：PC 静音期间每小时多耗约 0.7–0.9% 电量；按今天 10:56–15:22 日志的静音挂起时长约 2.6h，约多耗 1.8–2.4%/天（≈100–130 mAh）；连续静音 4h 约 3–4%，8h 约 6–8%（眼镜自身耗电另计）。实际无挂起值尚未单独做 3 分钟 ADB 对比（PC 后来在播音，未打断）。
+
+**实现（commit `fa5d0d8 fix(android): disable silence-triggered source-idle suspend`）**
+- `gemacast-core/src/stream/player/listener.rs`：`SOURCE_IDLE_SUSPEND_AFTER: Option<Duration> = None`，不再传 `cfg!(android).then_some(30s)`；静音检测器/MediaSession SourceIdle 管线保留但 Android 永不触发。静音时 MediaSession 保持 PLAYING，眼镜双击仍走显式暂停（STOP_STREAM），不再自动进入 PAUSED/source-idle。
+- 注意 HyperOS 对连续 ~60s 零/小样本 AudioTrack 的静音风险：本轮按用户要求接受；需真机观察 >60s 静音后有声包回归是否仍正常出声（fix5 安装时 PC 正在播放，尚未覆盖长静音回归）。
+- 测试：core 504 pass/2 ignored；mobile 104 pass/0 fail。APK：`C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0-fix5\AudioGo-1.3.0-fix5-android-arm64.apk`，19,743,404 B，SHA256 `2545330831105EC6E0A7118F2F1CCCFD42279A1549C22ECDF0BC95767ED6B15B`；`adb -s b53cde2a install -r` 成功，17:08:30 启动后 `apply_playback_settings: gain_db=0, linear=1.0000, match_pc_volume=true`，MediaSession PLAYING。
+- 未发新 GitHub Release；`_build` 待清。
+
+**音量/增益现状核对（17:00 日志）**
+- 用户历史基准：audio-share 手机 3 格 + +22 dB、PC 30–35% 最接近电脑外放/眼镜/手机三者等响；AudioGo 已由 PC `AutoMakeupGain` 承担 +dB，手机 `gainDb=0` 是 v1.3.0 校准迁移后的基准值（不等于没开增益）。
+- 当前：APP `gain_db=0 dB`、`match_pc_volume=true`（强制开）；PC 端点 scalar≈23.7%（linear=0.08136，低于 30–35% 锚点 33% 的 0.13215），手机侧 `VolumeMix` 乘 0.616≈-4.2 dB；PC `muted=true` 只记录不压手机。PC `Auto makeup gain` 今日 164 条：13.5–24.1 dB、中位数 20.5 dB，最近 19.4–21.4 dB，与用户 +22 dB 参考一致；暂不调目标/上限，若觉得整体偏小优先把 PC 滑块拉回 30–35% 或手机增益 +4 dB，不必抬自动补偿（已接近 24 dB 上限且会放大噪声/削波）。
+
 ## 2026-12-21（第二十三轮）— 日志量化 5s source-idle 的省电收益，改为 30s（测试包 1.3.0-fix4）
 
 **用户反馈与日志分析**

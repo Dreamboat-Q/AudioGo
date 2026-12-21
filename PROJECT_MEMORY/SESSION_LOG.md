@@ -1017,3 +1017,9 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 频率：10:56–15:22 4.45h PC 日志，真实音频 5935s（44%）、静音 7585s；≥5s 停顿 67 次，39 次（58%）为 5–30s（5–10s 21、10–20s 7、20–30s 11），28 次 >30s（含 53.7/27.3/17.3/7.9min 长离座）。5s idle 158.1min；30s idle 141.0min，少 17.1min 与 39 次拉起。
 - 耗电：按此前实测 41.6 vs 12.7 mAh/h（差 28.9 mAh/h≈0.53%/h，含系统蓝牙 0.7–0.9%/h），5s 省 1.3–2.4%/日，30s 省 1.2–2.1%/日，两者差仅 0.14–0.26%/日（8–14mAh）。保留挂起因 HyperOS 约 60s 静音 AudioTrack 风险。
 - 改动：`listener.rs` `SOURCE_IDLE_SUSPEND_AFTER` 5s→30s，`commit 1d98eb0`。core 504/2 ignored、mobile 104 pass；APK `1.3.0-fix4` 19,743,404 B SHA256 `DE3E09D98E34BDBF15C091A9E7E670692EC31DFD72DD8770DC1C38B6AFF2C2DB` 已 `adb install -r`。真机 16:53:45.060 `SYNC_PLAYING` → 16:54:15.157 `idle=true`（静音 30.10s 才挂起）→ 16:54:15.248 `SYNC_SOURCE_IDLE`。
+
+## 2026-12-21 17:xx — 彻底关闭静音自动挂起（1.3.0-fix5）+ 音量核对
+
+- 用户要求：只有自己暂停才停，不要为一点电自动停；并问“完全没有此功能”多耗多少电。按此前实测播放 41.6 vs 暂停/收包 12.7 mAh/h：静音期多耗约 28.9 mAh/h≈0.55%/h（App），含系统蓝牙约 0.7–0.9%/h；今天静音约 2.6h → 多耗 1.8–2.4%/天（≈100–130mAh）；4h≈3–4%、8h≈6–8%。无挂起实测未单独做（PC 正在播放）。
+- 改动 `listener.rs`：`SOURCE_IDLE_SUSPEND_AFTER: Option<Duration>=None`（不再 30s），Android 永不自动 source-idle；静音时 MediaSession 保持 PLAYING、双击走显式暂停。commit `fa5d0d8`；core 504/2 ignored、mobile 104 pass；APK `1.3.0-fix5` 19,743,404 B SHA256 `2545330831105EC6E0A7118F2F1CCCFD42279A1549C22ECDF0BC95767ED6B15B` 已装并启动（17:08:30 `apply_playback_settings: gain_db=0, match_pc_volume=true`，MediaSession PLAYING）。HyperOS >60s 静音 AudioTrack 风险留待真机长静音后回归。
+- 音量现状：APP gain_db=0（校准后 0dB 等价旧 +22dB，PC AutoMakeupGain 已承担）；match_pc_volume=true；PC scalar 23.7%/linear 0.08136 → 手机乘 0.616≈-4.2dB（PC 锚点 33%=0.13215）；PC muted 不压手机。AutoMakeupGain 今日 164 条：13.5–24.1dB、中位 20.5、近值 19.4–21.4，与 +22dB 参考一致，暂不调。
