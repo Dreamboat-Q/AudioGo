@@ -191,6 +191,14 @@ impl SessionManager for TokioSessionManager {
         })
     }
 
+    async fn is_source_idle(&self) -> bool {
+        self.session
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|s| s.playback_control.is_source_idle())
+    }
+
     async fn update_bitrate(&self, bitrate: Option<i32>) {
         if let Some(session) = self.session.lock().await.as_mut() {
             session.bitrate = bitrate;

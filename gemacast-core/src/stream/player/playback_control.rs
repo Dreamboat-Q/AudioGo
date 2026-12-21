@@ -17,6 +17,7 @@ pub(crate) enum PlaybackCommand {
 pub struct PlaybackControl {
     command_tx: mpsc::UnboundedSender<PlaybackCommand>,
     user_wants_playing: Arc<AtomicBool>,
+    source_idle: Arc<AtomicBool>,
 }
 
 impl PlaybackControl {
@@ -26,6 +27,7 @@ impl PlaybackControl {
             Self {
                 command_tx,
                 user_wants_playing: Arc::new(AtomicBool::new(true)),
+                source_idle: Arc::new(AtomicBool::new(false)),
             },
             command_rx,
         )
@@ -71,7 +73,15 @@ impl PlaybackControl {
         self.user_wants_playing.load(Ordering::Acquire)
     }
 
+    /// True while the PC capture reports only silence and the output stream is
+    /// suspended to save power. The MediaSession mirrors this as PAUSED so the
+    /// glasses keep treating a double-tap as PLAY instead of ignoring it.
+    pub fn is_source_idle(&self) -> bool {
+        self.source_idle.load(Ordering::Acquire)
+    }
+
     pub(crate) fn set_source_idle(&self, idle: bool) {
+        self.source_idle.store(idle, Ordering::Release);
         let _ = self.command_tx.send(PlaybackCommand::SetSourceIdle(idle));
     }
 

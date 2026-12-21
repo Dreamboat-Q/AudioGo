@@ -243,6 +243,38 @@ impl AudioService {
         }
     }
 
+    /// Mirror the core player's source-idle suspension into the Android
+    /// MediaSession without tearing down or pausing the streaming session.
+    /// Keeping the MediaSession state aligned with what the glasses actually
+    /// hear is what lets a double-tap resume instead of falling through to the
+    /// voice assistant while the PC is silent.
+    pub async fn run_source_idle_sync_loop(self: Arc<Self>) {
+        let mut synced = false;
+        let mut tick = tokio::time::interval(Duration::from_millis(200));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            let Some(info) = self.session.session_info().await else {
+                synced = false;
+                continue;
+            };
+            if !info.is_playing {
+                synced = false;
+                continue;
+            }
+            let idle = self.session.is_source_idle().await;
+            if idle && !synced {
+                self.platform
+                    .sync_service(PlaybackState::SourceIdle, info.exclusive_mode);
+                synced = true;
+            } else if !idle && synced {
+                self.platform
+                    .sync_service(PlaybackState::Playing, info.exclusive_mode);
+                synced = false;
+            }
+        }
+    }
+
     pub async fn connect_to_streamer(&self, params: ConnectParams) -> Result<(), String> {
         let _transition = self.session_transition_lock.lock().await;
         // A WebView auto-reconnect can race the background auto-resume triggered
@@ -766,8 +798,12 @@ impl AudioService {
         if let Some(info) = self.session.session_info().await {
             self.session.resume_playback().await?;
 
-            self.platform
-                .sync_service(PlaybackState::Playing, info.exclusive_mode);
+            let state = if self.session.is_source_idle().await {
+                PlaybackState::SourceIdle
+            } else {
+                PlaybackState::Playing
+            };
+            self.platform.sync_service(state, info.exclusive_mode);
             self.set_play_intent(true);
             return Ok(self
                 .active_route

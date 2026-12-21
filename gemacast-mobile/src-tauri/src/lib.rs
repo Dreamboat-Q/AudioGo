@@ -107,6 +107,10 @@ pub fn run() {
                     .run_output_route_restart_loop(route_restart_rx)
                     .await;
             });
+            let source_idle_service = audio_service.clone();
+            tauri::async_runtime::spawn(async move {
+                source_idle_service.run_source_idle_sync_loop().await;
+            });
 
             app.manage(state::AppState {
                 audio: audio_service.clone(),

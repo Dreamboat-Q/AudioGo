@@ -4,6 +4,10 @@ use gemacast_core::domain::types::DeviceId;
 pub enum PlaybackState {
     Playing,
     Paused,
+    /// Stream is still connected and inside its session, but the PC source is
+    /// silent so the output stream is suspended. Keeps playback locks and only
+    /// mirrors PAUSED to the MediaSession so glasses double-tap stays a PLAY.
+    SourceIdle,
     Stopped,
 }
 

@@ -92,6 +92,14 @@ class GemaCastService : Service() {
 
     private var isPlayingState = true
 
+    /**
+     * True while the PC is only sending silence and Rust suspended the output
+     * stream without ending the network session. Keeps playback locks held so
+     * the stream wakes as soon as PC audio returns, but mirrors PAUSED to the
+     * MediaSession so a glasses double-tap is still delivered as PLAY.
+     */
+    private var sourceIdle = false
+
     /** True once the user hits Disconnect; then a stop really releases everything. */
     private var disconnectRequested = false
 
@@ -458,7 +466,13 @@ class GemaCastService : Service() {
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("AudioGo")
-            .setContentText(if (isPlayingState) "正在接收电脑音频…" else "已暂停（点播放或双击眼镜继续）")
+            .setContentText(
+                when {
+                    isPlayingState -> "正在接收电脑音频…"
+                    sourceIdle -> "电脑端无声音，出声后自动继续"
+                    else -> "已暂停（点播放或双击眼镜继续）"
+                }
+            )
             // Small icons are alpha-only and always tinted white: an adaptive
             // launcher icon renders as a plain white square here.
             .setSmallIcon(R.drawable.ic_stat_audio)
@@ -491,6 +505,18 @@ class GemaCastService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         android.util.Log.i("AudioGoLockTest", "SERVICE event=onStartCommand action=${intent?.action} flags=$flags startId=$startId running=$isRunning playing=$isPlayingState")
+
+        if (intent?.action == "SYNC_SOURCE_IDLE") {
+            if (isRunning) {
+                sourceIdle = true
+                // Keep wake/WiFi/multicast locks and the foreground service
+                // alive; only mirror PAUSED to MediaSession/notification so the
+                // glasses send PLAY on the next double-tap.
+                updatePlaybackState(false)
+            }
+            android.util.Log.i("AudioGoLockTest", "SERVICE event=source-idle running=$isRunning")
+            return START_NOT_STICKY
+        }
 
         val currentState = when {
             !isRunning -> PlaybackState.STOPPED
@@ -533,6 +559,7 @@ class GemaCastService : Service() {
 
         when (transition.state) {
             PlaybackState.PAUSED -> {
+                sourceIdle = false
                 // Playback stops, but discovery/link recovery must still work in
                 // the background while this session remains connected and resumable.
                 releasePlaybackLocks()
@@ -541,6 +568,7 @@ class GemaCastService : Service() {
                 scheduleIdleStop()
             }
             PlaybackState.PLAYING -> {
+                sourceIdle = false
                 isRunning = true
                 // Must precede `updatePlaybackState(true)` below — see the token
                 // note in `buildAndShowNotification()`.
@@ -577,6 +605,7 @@ class GemaCastService : Service() {
             return
         }
         isRunning = false
+        sourceIdle = false
         releasePlaybackLocks()
         releaseMulticastLock()
         isPlayingState = false
@@ -634,6 +663,7 @@ class GemaCastService : Service() {
         cancelIdleStop()
         disconnectRequested = false
         isRunning = false
+        sourceIdle = false
         // Post the terminal state first so any attached controller observes
         // STATE_STOPPED, then drop the session entirely. Deactivating alone is
         // not enough: an unreleased session stays in MediaSessionManager and OEM

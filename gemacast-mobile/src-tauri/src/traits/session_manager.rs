@@ -37,6 +37,12 @@ pub trait SessionManager: Send + Sync {
     /// Get a snapshot of the active session's metadata.
     async fn session_info(&self) -> Option<SessionInfo>;
 
+    /// True while the remote PC has been sending only silence long enough
+    /// for the output stream to suspend.
+    async fn is_source_idle(&self) -> bool {
+        false
+    }
+
     /// Update the stored bitrate on the active session.
     async fn update_bitrate(&self, bitrate: Option<i32>);
 

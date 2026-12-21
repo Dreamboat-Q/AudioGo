@@ -93,6 +93,7 @@ impl AndroidPlatform {
         let action = match state {
             PlaybackState::Playing => "SYNC_PLAYING",
             PlaybackState::Paused => "SYNC_PAUSED",
+            PlaybackState::SourceIdle => "SYNC_SOURCE_IDLE",
             PlaybackState::Stopped => "SYNC_STOPPED",
         };
         crate::services::discovery::native::call_native_sync_service(
