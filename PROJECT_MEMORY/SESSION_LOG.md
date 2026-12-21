@@ -1003,3 +1003,10 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 测试：cargo mobile lib 104 pass/0 fail；bun 354 pass/0 fail；tsc exit 0。APK `1.3.0-fix2` 19,722,444 B SHA256 `5740556B6B251F0F3A338A1030594AA43639C7A5A829C42B283519479F199E8E`，已 `install -r`。
 - 真机闭环（锁屏 Dozing）：12:33:49 `svc wifi disable` → `Kill playback (resume_on_return=true)` → `SYNC_PAUSED` + `enterDormant`，`dumpsys media_session PAUSED`；12:34:02 `svc wifi enable` → 12:34:02.297 `Auto-resume: rebuilding...` → .498 `Auto-resumed playback from remembered route` → .570 `First audio packet` → `dumpsys media_session PLAYING`。另一次启动 App 时 kill 后 270ms 内自动恢复。
 - 提交 `ade92d8`（release/1.3.0，已 push）；`_build` 已清理；未发新 GitHub Release。
+
+## 2026-12-21 13:00–13:03 — source-idle 时 MediaSession 镜像 PAUSED，修复眼镜双击失效/无声（测试包 1.3.0-fix3）
+
+- 现场：12:35–12:49 PC 大量 `AudioSend bytes=1800` 纯静音包；手机 5s 后 `SourceIdleDetector` 挂起 AudioTrack（A2DP STOPPED），但 MediaSession 仍 PLAYING；12:41:38 后未再收到 AVRCP media key，判断眼镜双击被当成语音助手/唤醒。12:38 PAUSED 状态下眼镜 media key 曾正常送达，证明链路可达。
+- 实现：`PlaybackControl` 增加 `source_idle` 原子状态；Android `PlaybackState::SourceIdle` → action `SYNC_SOURCE_IDLE`；`service.rs` 每 200ms `run_source_idle_sync_loop` 镜像 `SYNC_SOURCE_IDLE`/`SYNC_PLAYING`；`GemaCastService.kt` 收到 `SYNC_SOURCE_IDLE` 只 `updatePlaybackState(false)`（MediaSession+通知 PAUSED），不释放 wake/WiFi/multicast locks、不 dormant、不结束 session，通知显示“电脑端无声音，出声后自动继续”；`PAUSED`/`PLAYING`/`enterDormant`/`stopStreaming` 重置 sourceIdle。
+- 测试：cargo mobile lib 104 pass/0 fail；core 504 pass/2 ignored。APK `1.3.0-fix3` 19,743,404 B SHA256 `C958DD48F0AE6DC46B46D32429282D845D628E0A7F8E98BFF2C745284276B3CB`，`adb install -r` 成功。
+- 真机：静音下 13:01:14 `SYNC_SOURCE_IDLE` → `dumpsys media_session PAUSED(2)`，服务 `isForeground=true`/`active=true` 且仍是 Media button session；13:02:52 `cmd media_session dispatch play` 在 PAUSED 下 `AudioGoMediaKey playing=false toggle -> RESUME`（不再发 STOP/不被语音助手截获），仍因 PC 静音保持 PAUSED；有声包回归日志见 `SYNC_PLAYING`。未改 TS、未发 Release、`_build` 待清。提交 `a4643ca`（fix）+ `852b984`（memory），已 push `release/1.3.0`。

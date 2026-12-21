@@ -1,5 +1,25 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-21（第二十二轮）— PC 静音触发 source-idle 时对齐 MediaSession，修复眼镜双击失效/无声误判（测试包 1.3.0-fix3）
+
+**现场现象/取证**
+- 用户反馈“又没声音，双击眼镜也没有”。12:35–12:49 PC 日志大量 `AudioSend bytes=1800`（纯静音包，`pcm_frames=0`），说明 PC 采集侧当时没有真实音频输出。
+- 手机侧：12:38:49、12:39:41–12:41:13 确实在往 A2DP 输出（`AudioTrack maxAmplitude≈1.1e9`）；随后 5s 无有效音频触发 `SourceIdleDetector` → Oboe `requestPause` → A2DP STOPPED，但 MediaSession 仍报 `PLAYING`。12:41:38 之后未再收到 AVRCP media key（只有 HFP `+XIAOMI` 查询），判断眼镜在 MediaSession 仍 PLAYING 时双击被系统/眼镜当成语音助手/唤醒，未送达 App。
+- 12:38:42/49 在显式 PAUSED 状态下，眼镜双击的 `AudioGoMediaKey keyCode=126` 曾正常送达（STOP_STREAM/RESUME），说明链路本身可达；问题聚焦在 source idle 与 MediaSession 状态不一致。
+
+**实现（commit `a4643ca fix(android): mirror source-idle as paused MediaSession`，已 push `release/1.3.0`）**
+- Rust `PlaybackControl` 增加 `source_idle: Arc<AtomicBool>` 与 `is_source_idle/set_source_idle`；`TokioSessionManager::is_source_idle()` 读取；`PlaybackState::SourceIdle` → Android action `SYNC_SOURCE_IDLE`。
+- `services/audio/service.rs` 新增 `run_source_idle_sync_loop()`（200ms 轮询）：`playing && source_idle` 时仅向 Android `sync_service(SourceIdle)`，恢复非 idle 时回 `Playing`；`lib.rs` 启动时 spawn。`start_audio_playback` 在 source idle 状态启动时直接同步 `SourceIdle`。
+- `GemaCastService.kt`：新增 `sourceIdle` 标志；`SYNC_SOURCE_IDLE` 在 `isRunning` 时设 `sourceIdle=true` 并只 `updatePlaybackState(false)`（**不释放 wake/WiFi/multicast locks、不 enterDormant、不结束 session**）；`PAUSED`/`PLAYING`/`enterDormant`/`stopStreaming` 重置；通知文案区分“电脑端无声音，出声后自动继续”。
+- 效果：PC 静音 >5s 时 MediaSession 镜像为 PAUSED，通知变“电脑端无声音，出声后自动继续”，服务/锁/连接保持；眼镜双击会按 PAUSED 发 PLAY（RESUME），PC 出真实音频后 Rust 自动恢复输出并回 `SYNC_PLAYING`。
+
+**测试与真机验证**
+- `cargo test -p gemacast-mobile --lib`：104 passed / 0 failed；`cargo test -p gemacast-core --lib`：504 passed / 2 ignored。
+- 测试包：`C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0-fix3\AudioGo-1.3.0-fix3-android-arm64.apk`，19,743,404 B，SHA256 `C958DD48F0AE6DC46B46D32429282D845D628E0A7F8E98BFF2C745284276B3CB`；`adb -s b53cde2a install -r` 成功（未用 `-g`，MIUI 拒绝 `INSTALL_GRANT_RUNTIME_PERMISSIONS`）。
+- 13:01:14 启动后 PC 持续静音 → `SERVICE event=onStartCommand action=SYNC_SOURCE_IDLE` → `SERVICE event=source-idle running=true`；`dumpsys media_session` 为 `state=PAUSED(2)`，GemaCastService 仍 `isForeground=true`、`isActive=true`，`Media button session is AudioGo/GemaCastSession`。
+- 13:02:52 source-idle/PAUSED 状态下 `cmd media_session dispatch play` → `AudioGoMediaKey ... playing=false` → `toggle -> RESUME`（不再被当成 PAUSE/STOP，也不再落到语音助手）；因 PC 仍静音，状态保持 PAUSED 且服务存活。随后 PC 有声包回归时日志已见 `SYNC_PLAYING` 正常切回。
+- 未改 TS；未发新 GitHub Release（v1.3.0 保持原样）；`_build` 待清理。
+
 ## 2026-12-21（第二十一轮）— 离开 WiFi 自动休眠 + 回归 WiFi/Presence 自动续播（含耗电实测与真机回归）
 
 **用户问题**：出门一直开着不暂停比暂停多耗多少电？现有自动暂停导致回家不能无缝，还得手点一下播放。
