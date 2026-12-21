@@ -33,6 +33,38 @@ pub enum PlaybackStream {
     Cpal(cpal::Stream),
 }
 
+/// Peak amplitude of the inaudible dither used to keep Xiaomi/HyperOS from
+/// classifying a live all-zero output stream as "long time zero data".
+///
+/// HyperOS' AudioTrackImpl counts continuous zero samples; after 60 s it mutes
+/// the track (`isLongTimeZeroData out of time 60S`), after which the Oboe
+/// callback stops and the SPSC ring fills permanently. Keeping the output
+/// non-zero during PC-side silence avoids the OEM mute and preserves instant
+/// resume without pausing/flushing the stream. 3e-4 peak is about -70.5 dBFS
+/// (~-75.5 dBFS RMS for uniform dither), inaudible after volume scaling and
+/// still several LSBs at 16-bit even at 20% system volume.
+const SILENCE_DITHER_PEAK: f32 = 3.0e-4;
+const SILENCE_DITHER_THRESHOLD: f32 = 1.0e-6;
+
+fn add_silence_dither(out: &mut [f32], state: &mut u32) {
+    let peak = out
+        .iter()
+        .fold(0.0f32, |max, &sample| max.max(sample.abs()));
+    if peak >= SILENCE_DITHER_THRESHOLD {
+        return;
+    }
+    let mut x = *state;
+    for sample in out.iter_mut() {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        // Uniform [-1, 1) from the high 24 bits; keep the RNG branch-free.
+        let unit = ((x >> 8) as f32) * (2.0 / 16_777_215.0) - 1.0;
+        *sample = unit * SILENCE_DITHER_PEAK;
+    }
+    *state = x;
+}
+
 #[cfg(target_os = "android")]
 const OBOE_SCRATCH_SAMPLES: usize = 16_384;
 
@@ -43,6 +75,7 @@ struct OboeRenderer {
     volume: Arc<AtomicU32>,
     render_enabled: Arc<AtomicBool>,
     reset_requested: Arc<AtomicBool>,
+    dither_state: u32,
 }
 
 #[cfg(target_os = "android")]
@@ -67,6 +100,7 @@ impl OboeRenderer {
         self.jitter_manager
             .ingest_packets(&mut self.packet_consumer);
         self.jitter_manager.fill_output(out, vol);
+        add_silence_dither(out, &mut self.dither_state);
     }
 }
 
@@ -327,36 +361,40 @@ impl PlaybackOutput {
             config_ref,
             network_link,
         );
-        let stream = device
-            .build_output_stream(
-                &stream_config,
-                move |data: &mut [f32], _: &_| {
-                    let vol = f32::from_bits(volume.load(Ordering::Relaxed));
+        let stream = {
+            let mut dither_state = 0x9E37_79B9u32;
+            device
+                .build_output_stream(
+                    &stream_config,
+                    move |data: &mut [f32], _: &_| {
+                        let vol = f32::from_bits(volume.load(Ordering::Relaxed));
 
-                    if reset_requested.swap(false, Ordering::AcqRel) {
-                        jitter_manager.reset();
-                        while packet_consumer.try_pop().is_some() {}
-                    }
+                        if reset_requested.swap(false, Ordering::AcqRel) {
+                            jitter_manager.reset();
+                            while packet_consumer.try_pop().is_some() {}
+                        }
 
-                    if !render_enabled.load(Ordering::Acquire) {
-                        while packet_consumer.try_pop().is_some() {}
-                        data.fill(0.0);
-                        return;
-                    }
+                        if !render_enabled.load(Ordering::Acquire) {
+                            while packet_consumer.try_pop().is_some() {}
+                            data.fill(0.0);
+                            return;
+                        }
 
-                    jitter_manager.ingest_packets(&mut packet_consumer);
-                    jitter_manager.fill_output(data, vol);
-                },
-                move |e| {
-                    tracing::warn!("cpal fallback playback stream error: {}", e);
-                    let _ = stream_error_tx.blocking_send(e);
-                },
-                None,
-            )
-            .map_err(|e| AudioError::BuildStreamFailed {
-                direction: StreamDirection::Output,
-                source: e,
-            })?;
+                        jitter_manager.ingest_packets(&mut packet_consumer);
+                        jitter_manager.fill_output(data, vol);
+                        add_silence_dither(data, &mut dither_state);
+                    },
+                    move |e| {
+                        tracing::warn!("cpal fallback playback stream error: {}", e);
+                        let _ = stream_error_tx.blocking_send(e);
+                    },
+                    None,
+                )
+                .map_err(|e| AudioError::BuildStreamFailed {
+                    direction: StreamDirection::Output,
+                    source: e,
+                })?
+        };
 
         Ok(PlaybackStream::Cpal(stream))
     }
@@ -396,6 +434,7 @@ impl PlaybackOutput {
             volume: volume.clone(),
             render_enabled: render_enabled.clone(),
             reset_requested: reset_requested.clone(),
+            dither_state: 0x9E37_79B9,
         };
 
         let base = AudioStreamBuilder::default()
@@ -707,5 +746,37 @@ impl PlaybackOutput {
     #[cfg(not(target_os = "android"))]
     pub fn supports_exclusive_mode() -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silence_dither_keeps_pc_silence_non_zero_and_inaudible() {
+        let mut state = 0x9E37_79B9u32;
+        let mut out = vec![0.0f32; 384];
+        add_silence_dither(&mut out, &mut state);
+        let peak = out.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+        assert!(
+            peak > 0.0,
+            "dither must prevent HyperOS zero-data detection"
+        );
+        assert!(
+            peak <= SILENCE_DITHER_PEAK,
+            "dither must stay inaudibly low"
+        );
+        assert!(out.iter().any(|&s| s > 0.0) && out.iter().any(|&s| s < 0.0));
+    }
+
+    #[test]
+    fn silence_dither_leaves_real_audio_untouched() {
+        let mut state = 0x9E37_79B9u32;
+        let mut out = vec![0.0f32; 384];
+        out[7] = 0.01;
+        let original = out.clone();
+        add_silence_dither(&mut out, &mut state);
+        assert_eq!(out, original);
     }
 }

@@ -1,5 +1,20 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-21（第二十五轮）— 静音 60s 被 HyperOS 静音 AudioTrack 导致“又没声” → 静音抖动保活（测试包 1.3.0-fix6）
+
+**现场根因（真实日志）**
+- 用户 18:30:40 PC 停止播音后，手机 `AudioTrackImpl` 从 `[audioTrackData][fine]` 变为 `[zero]` 每秒累计；到 18:31:40.443（连续零 60s）系统打印 `isLongTimeZeroData out of time 60S 1mS` + `noteMuteAudioInNeed(0)`，随后 Oboe 回调停止（最后 `[JitterMgr] Depth` 18:31:39.813），SPSC ring buffer 从 18:31:50.994 起永久满并刷 `[WARN] SPSC ring buffer full ... Audio callback may be stalled.`，手机 MediaSession 仍 PLAYING、A2DP 眼镜 Connected，但已无声；PC 恢复音频也无法输出。
+- 结论：这是 HyperOS 对连续 60s 全零 AudioTrack 数据的系统级静音（不是 source-idle，也不是网络/眼镜断联）；fix5 关闭 source-idle 后暴露。PAL 侧在静音开始约 5s 也有 `checkLongTimeZero`，但真正使回调停摆的是 60s 的 AudioTrack 系统静音。
+
+**修复（1.3.0-fix6）**
+- `gemacast-core/src/stream/player/stream.rs`：新增静态缓冲检测 `add_silence_dither()`；Oboe 渲染回调与 Android cpal 回退在 `fill_output` 后，若整块输出近似全零（峰值 `<1e-6`）则填入确定性 xorshift 均匀抖动，峰值 `3e-4`（≈-70.5 dBFS，RMS≈-75.5 dBFS，16-bit/20% 系统音量下仍非零），让 AudioTrack 不累计连续零；有真实音频时完全不改样本。PC 静音期间保持输出流热，不暂停/不 flush，避免恢复吞头。
+- 新增两条单测：静音块抖动非零且不超峰值、含真实样本时原样不动。
+
+**验证**
+- core full `506 passed / 2 ignored`（原 504 + 新增 2），mobile lib `104 passed / 0 failed`；APK `C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0-fix6\AudioGo-1.3.0-fix6-android-arm64.apk`，19,743,188 B，SHA256 `C43EF9CEF5501521BBFDA1C67200A3374F1991A163B0672FD224810EBA39B6AE`。
+- 真机 `adb install -r` 成功，19:11:29 起持续 PC 静音（`AudioReceive bytes=1800`）超过 2 分钟：`AudioTrackImpl` 全程 `[fine]`（`z:0`），`[zero]` 行 0 条、`isLongTimeZeroData out of time` 0 条、SPSC ring full 0 条；19:13:30 在 PC 用 1s 低音量测试音回归，`AudioReceive bytes=11621→24018`，无 starvation、无 ring full，随后继续静音仍保持 `[fine]`。当前 A2DP 眼镜自 18:38:55 断开，本轮验证走手机扬声器路由；AudioTrack 零数据检测在框架层，与输出路由无关大。
+- 未发新 GitHub Release。
+
 ## 2026-12-21（第二十四轮）— 取消静音自动挂起（只有用户暂停才停）+ 无此功能耗电估算 + 音量现状核对（测试包 1.3.0-fix5）
 
 **用户决定**
