@@ -987,3 +987,11 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 测试：core 504 pass/0 fail（新增 precise_auto_target 两测）；mobile lib 96 pass/0 fail；bun 352 pass/0 fail；tsc exit0。
 - 测试包：19,622,540 B SHA256 55C1B43846E8E8E4F114A99904AFAA9195E38A4B93F43D665CE8C17DD6F22839；14:34:57 已 db install -r 并自动连回 PC；日志确认 min20/cap400、1s 内 eff2→eff3、0 starvation/0 conceal/无额外配置变更；验证时 PC 输出为静音（fmt=sil，5s 后 SourceIdle suspend 属正常）。
 - 未改 PC、未发 Release；v1.3.0 Release 未动。
+
+## 2026-12-21 09:58–11:35 — PC 重启后通知栏点播放没声音：启动项修复 + 后台 Presence 重绑 + 无会话重建（测试包 1.3.0-fix1）
+
+- 现场：PC 开机后 AudioGo 没运行（HKCU Run 无 `Audio-Go`），且 IP 由 `192.168.0.29` 变为 `.31`；手机锁屏/后台时旧会话仍连 `.29`，JS 处理 linkLost 后 `kill_playback` 清空 active_route，PC 重启后 linkRecovered 触发但 WebView 冻结没自动 connect，通知栏 play 报 `No active session`。
+- 修复：NSIS 无条件写 Run 键（仅源码，本机 Run 键已写回）；Rust `AudioService` 增加持久 `last_route`，`on_peer_presence` 无会话时也更新其 IP；活跃会话 IP 变化/静默 ≥12s 回归后台重绑；`start_audio_playback` 无 live session 用 `last_route` 重建并返回 IP；TS `playback-controller` 按返回 IP 重新挂载 `lastConnectedStreamer`；`kill_playback` 保留 last_route，显式断开清空。
+- 测试：cargo mobile lib 102 pass/0 fail；bun 354 pass/0 fail；tsc exit 0。APK 19,682,940 B SHA256 `F8569E1A…A15C2E0`，`install -r` 成功。
+- 真机闭环：app 在 launcher 后台、媒体 PAUSED、session 已被 kill；重启 PC 后 `Link recovered` 6 秒内无自动 connect；`cmd media_session dispatch play` → `Resume without active session — rebuilding ... at 192.168.0.31` → `First audio packet` → `PLAYING`，PC `AudioSend` 200 包/秒正常。
+- 提交 `6f4f561`（release/1.3.0），未发新 Release；换 IP 路径由单测覆盖，待下次 PC 真重启验证自启。

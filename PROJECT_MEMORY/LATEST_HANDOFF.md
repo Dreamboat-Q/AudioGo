@@ -1,5 +1,24 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-21（第二十轮）— PC 重启/换 IP 后通知栏播放无声音：自启修复 + 后台 Presence 重绑 + 无会话重建（测试包装机，已实机验证）
+
+**用户现场**：12-21 早上起床只在通知栏点播放、没开 APP，没有声音。要求 PC 重启后能自动可用，手机锁屏/后台/通知栏播放不依赖打开 APP 前台。
+
+**现场根因**
+- 09:58 PC 开机但 AudioGo 没有运行（无进程），`config.json` 的 `launch_on_startup=true`，但 `HKCU\...\Run\AudioGo` 启动项丢失；PC IP 从昨晚 `192.168.0.29` 变为 `192.168.0.31`。
+- 10:33 通知栏 `onPlay` 恢复了旧会话，但会话仍指向 `.29`，WebSocket/HTTPS probe 5 秒一轮 `No route to host (113)`，UDP 无包；10 秒后 Network timeout，锁屏/后台时前端 JS 不一定处理 link-lost。
+- 后续实机复现（JS 处理 `linkLost`）：`kill_playback` 清空 active_route 并 `start_link_recovery`；PC 重启后 `Link recovered` 已触发但 WebView 冻结，`connectionController` 的自动重连没有执行；此时通知栏 play 只调用 `start_audio_playback`，backend 无会话直接报 `No active session`（dumpsys 停在 PAUSED）。
+
+**最终实现**
+- **PC 启动项**：`wix/nsis/AudioGo.nsi` 改为安装时无条件写 `HKCU\...\Run\Audio-Go = "C:\Program Files\Audio-Go\Audio-Go.exe"` 并清理 legacy `Gemacast`；本机 Run 键已由 PC 端自动修复逻辑写回并确认。仅改源码，本机未重打 PC 安装包。
+- **Rust 后台跟随**（`services/audio/service.rs`、`traits/types.rs`、`services/discovery/{dispatch,listener,commands}.rs`）：`ConnectParams` 带 `streamer_device_id/name`；`AudioService` 维护 `active_route` + 持久 `last_route` + `observed_peer`。`on_peer_presence` 始终把同一 PC 的最新 IP 写入 `last_route`（即使当前无会话）；活跃会话 IP 变化或 Presence 静默 ≥12s 后回归时后台自动重绑，保持用户暂停/播放意图；显式断开清空 `last_route`，`kill_playback` 保留 `last_route` 供通知栏重建。`update_jitter_config` / `change_audio_bitrate` 同步更新 route 参数。
+- **通知栏无会话重建**：`start_audio_playback` 在无 live session 时用 `last_route`（IP 已由 Presence 更新）调用 `connect_to_streamer_locked(..., start_paused=false)` 重建会话；成功返回实际 IP（`Option<String>`）。TS `playback-controller.ts` 拿返回 IP 重新挂载 `lastConnectedStreamer`（`addr` 换新 IP、补进 discoveredStreamers、status=Connected），避免 UI 仍停在 Listening。
+- **测试**：`cargo test -p gemacast-mobile --lib` 102 pass / 0 fail；`bun test` 354 pass / 0 fail；`tsc --noEmit` exit 0。
+- **测试包**：`C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0-fix1\AudioGo-1.3.0-fix1-android-arm64.apk`，19,682,940 B，SHA256 `F8569E1AA6B82735393BCB9B631553E91C4C65B22D16D2E6D0440DDB0A15C2E0`；`adb -s b53cde2a install -r` 成功，versionName 1.3.0。`_build` 已由构建脚本清理。
+- **真机验证（app 退到后台/launcher，GemaCastSession 停在 PAUSED）**：03:24:08 播放中（PC `.31`）→ kill 掉 PC 进程 → 03:24:52 WebSocket reset + Network timeout → `kill_playback` + `start_link_recovery` + `Link lost`；重启 PC（PID 14456）→ 03:25:03 `Link recovered ... registered=Some(false)`，6 秒内未自动 connect、媒体仍是 PAUSED；执行 `adb shell cmd media_session dispatch play`（模拟通知栏点播放）→ 03:25:15.266 `start_audio_playback ip=None` → `Resume without active session — rebuilding session ... at 192.168.0.31` → `Connect ... jitter_preset=min_20ms/cap_400ms, start_paused=false` → 03:25:15.541 `First audio packet received` → `GemaCastSession state=PLAYING`，PC 日志 `AudioSend Window ... packets=200/1s` 正常送流。同一 IP 路径已真机闭环；换 IP 路径由单测 `notification_resume_rebuilds_session_from_remembered_route_after_kill` + `presence_from_the_same_pc_at_a_new_dhcp_address_rebinds_session` 覆盖。
+- **提交**：`6f4f561 fix(background): restore PC autostart and recover streaming after link loss`（release/1.3.0）；未发新 GitHub Release。
+- **待自然验证**：下次 PC 真正重启后确认 `AudioGo.exe` 自启成功；若用户隔夜锁屏场景出现新的 DHCP 换 IP 路径，再查手机日志是否有 `Last route ... moved` 与通知栏重建日志。
+
 ## 2026-12-20（第十九轮）— Auto 延迟精度：Rust 1 帧靶向 + TS 选档瘦身 + 实际目标回传（测试包装机）
 
 **用户要求**：Auto 要“越来越精准，刚好卡在快叠字但不会叠字的最低延迟上”；举例：抖动多在 20–40ms 浮动，大部分时间 20 左右就定在约 25ms，快 40 时预判切到 40；延迟第一、音质次之（最低 128K）、其他体验末。
