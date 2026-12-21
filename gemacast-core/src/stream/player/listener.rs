@@ -21,9 +21,13 @@ use super::stream::PlaybackStream;
 
 const PACKET_CHANNEL_CAPACITY: usize = 1024;
 // Xiaomi/HyperOS mutes an active AudioTrack after about 60 seconds of zero or
-// "small" samples. A short grace avoids lifecycle churn during ordinary gaps,
-// while still suspending the track well before the OEM detector can fire.
-const SOURCE_IDLE_SUSPEND_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+// "small" samples. Keep a 30 s grace so ordinary pauses between short clips
+// stay hot (no A2DP restart / clipped first second), while still suspending the
+// track well before the OEM detector can fire. Field capture 2026-12-21
+// (4.4 h, 67 silence gaps >=5 s): 39 gaps were only 5-30 s and caused a
+// stop/restart with a ~0.6-1.2 s first-callback delay; long gaps (>30 s) still
+// suspend and account for most of the battery saving.
+const SOURCE_IDLE_SUSPEND_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub struct AudioStreamPlayer {
     packet_producer: PacketProducerSlot,
