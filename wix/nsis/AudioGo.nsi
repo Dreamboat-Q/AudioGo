@@ -53,7 +53,6 @@ Section "AudioGo" SEC_MAIN
     firewall_setup_failed:
     Abort
   ${EndIf}
-  ReadRegStr $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
   ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\remove-legacy-msi.ps1"' $0
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
   FileWrite $9 "Legacy MSI cleanup exit code: $0$\r$\n"
@@ -84,10 +83,11 @@ Section "AudioGo" SEC_MAIN
   RMDir "$SMPROGRAMS\Audio-Go"
   Delete "$DESKTOP\Audio-Go.lnk"
   WriteRegStr HKLM "Software\Audio-Go" "InstallDir" "$INSTDIR"
-  ${If} $2 != ""
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Audio-Go" '"$INSTDIR\Audio-Go.exe"'
-    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
-  ${EndIf}
+  ; AudioGo defaults to launch-on-startup. Always register the current install path here:
+  ; the old condition only looked for the pre-rename "Gemacast" value, so a clean
+  ; install/upgrade left AudioGo missing from Run and the PC stayed silent after reboot.
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Audio-Go" '"$INSTDIR\Audio-Go.exe"'
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayName" "AudioGo"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.3.0"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "Publisher" "AudioGo Project"

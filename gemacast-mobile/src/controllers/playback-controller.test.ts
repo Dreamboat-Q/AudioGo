@@ -49,6 +49,36 @@ describe('startPlayback', () => {
     expect(useAppStore.getState().status).toBe(Status.Connected);
   });
 
+  it('re-attaches the last streamer when backend rebuilt the session after link loss', async () => {
+    setupInvokeMock({ start_audio_playback: '192.168.0.31' });
+    const streamer = makeDiscoveredStreamer({ addr: '192.168.0.29:23559' });
+    useAppStore.getState().patch({
+      connectedStreamer: null,
+      lastConnectedStreamer: streamer,
+      status: Status.Listening,
+    });
+    const result = await startPlayback();
+    expect(result.ok).toBe(true);
+    const state = useAppStore.getState();
+    expect(state.connectedStreamer?.addr).toBe('192.168.0.31:23559');
+    expect(state.connectedStreamer?.deviceId).toBe(streamer.deviceId);
+    expect(state.status).toBe(Status.Connected);
+  });
+
+  it('does not invent a connected streamer when backend had no remembered route', async () => {
+    setupInvokeMock({ start_audio_playback: null });
+    const streamer = makeDiscoveredStreamer();
+    useAppStore.getState().patch({
+      connectedStreamer: null,
+      lastConnectedStreamer: streamer,
+      status: Status.Listening,
+    });
+    const result = await startPlayback();
+    expect(result.ok).toBe(true);
+    expect(useAppStore.getState().connectedStreamer).toBeNull();
+    expect(useAppStore.getState().status).toBe(Status.Listening);
+  });
+
   it('returns err on IPC failure', async () => {
     setupInvokeMock({
       start_audio_playback: () => {

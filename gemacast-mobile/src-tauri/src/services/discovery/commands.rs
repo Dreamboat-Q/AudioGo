@@ -56,6 +56,7 @@ pub async fn start_listening_for_streamers(
         state.notifier.clone(),
         device_id,
         state.is_streaming.clone(),
+        state.audio.clone(),
     );
     *state.discovery_task.lock().await = Some(handle);
     Ok(())

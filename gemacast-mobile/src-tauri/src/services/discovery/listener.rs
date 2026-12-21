@@ -27,13 +27,14 @@ impl DiscoveryListener {
         notifier: Arc<dyn FrontendNotifier>,
         device_id: DeviceId,
         is_streaming: Arc<AtomicBool>,
+        audio: Arc<crate::services::audio::AudioService>,
     ) -> JoinHandle<()> {
         tokio::spawn(async move {
             // Own every discovery child task in this JoinSet. Aborting/restarting
             // the outer discovery task drops the set and aborts mDNS, UDP receive,
             // heartbeat and subnet-probe workers together.
             let mut set = tokio::task::JoinSet::new();
-            let ctx = DispatchContext::new(notifier.clone());
+            let ctx = DispatchContext::with_audio(notifier.clone(), audio);
 
             // Start mDNS only after the UDP listener has bound successfully, and
             // supervise it with the rest of discovery so it cannot leak on stop/restart.

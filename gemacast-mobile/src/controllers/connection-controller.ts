@@ -358,6 +358,8 @@ export class ConnectionController {
         ip,
         deviceId: state.deviceInfo.deviceId,
         deviceName: state.deviceInfo.deviceName,
+        streamerDeviceId: streamer.deviceId,
+        streamerDeviceName: streamer.deviceName,
         exclusiveMode: settings.exclusiveMode,
         jitterConfig: config,
         bitratePreset: settings.bitratePreset,

@@ -15,6 +15,26 @@ use crate::traits::{
 };
 use tokio::sync::mpsc;
 
+#[derive(Clone, Debug)]
+struct ActiveRoute {
+    streamer_device_id: String,
+    streamer_device_name: String,
+    phone_device_id: DeviceId,
+    phone_device_name: String,
+    target_ip: IpAddr,
+    phone_network_link: Option<NetworkLink>,
+    exclusive_mode: bool,
+    jitter_config: JitterConfig,
+    bitrate: Option<i32>,
+}
+
+#[derive(Clone, Debug)]
+struct ObservedPeer {
+    ip: IpAddr,
+    streamer_name: String,
+    force_rejoin: bool,
+}
+
 pub struct AudioService {
     session: Arc<dyn SessionManager>,
     client_factory: Arc<dyn StreamerControlClientFactory>,
@@ -26,6 +46,15 @@ pub struct AudioService {
     volume_mix: Arc<std::sync::Mutex<VolumeMix>>,
     output_route_restart_pending: AtomicBool,
     session_transition_lock: tokio::sync::Mutex<()>,
+    active_route: std::sync::Mutex<Option<ActiveRoute>>,
+    /// Last successfully connected route. Unlike `active_route` this survives a
+    /// forced teardown (`kill_playback` after link loss) so a notification-bar
+    /// play can rebuild the session even when the WebView is frozen. Cleared
+    /// only on an explicit user disconnect.
+    last_route: std::sync::Mutex<Option<ActiveRoute>>,
+    observed_peer: std::sync::Mutex<Option<ObservedPeer>>,
+    last_peer_presence: std::sync::Mutex<Option<std::time::Instant>>,
+    peer_rebind_scheduled: AtomicBool,
 }
 
 const RECOVERY_PROBE_INTERVAL: Duration = Duration::from_secs(2);
@@ -104,6 +133,11 @@ impl AudioService {
             volume_mix: Arc::new(std::sync::Mutex::new(VolumeMix::default())),
             output_route_restart_pending: AtomicBool::new(false),
             session_transition_lock: tokio::sync::Mutex::new(()),
+            active_route: std::sync::Mutex::new(None),
+            last_route: std::sync::Mutex::new(None),
+            observed_peer: std::sync::Mutex::new(None),
+            last_peer_presence: std::sync::Mutex::new(None),
+            peer_rebind_scheduled: AtomicBool::new(false),
         }
     }
 
@@ -190,14 +224,24 @@ impl AudioService {
 
     pub async fn connect_to_streamer(&self, params: ConnectParams) -> Result<(), String> {
         let _transition = self.session_transition_lock.lock().await;
+        self.connect_to_streamer_locked(params, false).await
+    }
+
+    async fn connect_to_streamer_locked(
+        &self,
+        params: ConnectParams,
+        start_paused: bool,
+    ) -> Result<(), String> {
         self.output_route_restart_pending
             .store(false, Ordering::Release);
         tracing::info!(
-            "[AudioService] Connect: ip={}, device={:?}, jitter_preset=min_{}ms/cap_{}ms",
+            "[AudioService] Connect: ip={}, device={:?}, streamer={:?}, jitter_preset=min_{}ms/cap_{}ms, start_paused={}",
             params.ip,
             params.device_id,
+            params.streamer_device_id,
             params.jitter_config.min_depth_ms,
             params.jitter_config.comfort_cap_ms,
+            start_paused,
         );
         self.stop_link_recovery();
 
@@ -250,7 +294,7 @@ impl AudioService {
         let effective_jitter_config = if params.jitter_config.is_auto_sentinel() {
             JitterConfig::for_link_pair(link_pair)
         } else {
-            params.jitter_config
+            params.jitter_config.clone()
         };
 
         let pc_output_state = response
@@ -277,6 +321,8 @@ impl AudioService {
         {
             let _ = client.disconnect(params.device_id.clone()).await;
             *self.cached_link_pair.lock().unwrap() = None;
+            *self.active_route.lock().unwrap() = None;
+            *self.last_peer_presence.lock().unwrap() = None;
             return Err(error);
         }
 
@@ -286,10 +332,198 @@ impl AudioService {
 
         self.is_streaming.store(true, Ordering::Relaxed);
         self.platform.set_streaming_flag(true);
-        self.platform
-            .sync_service(PlaybackState::Playing, params.exclusive_mode);
+
+        let streamer_device_id = params.streamer_device_id.unwrap_or_default();
+        let streamer_device_name = params
+            .streamer_device_name
+            .unwrap_or_else(|| params.device_name.clone());
+        let route = ActiveRoute {
+            streamer_device_id: streamer_device_id.trim().to_string(),
+            streamer_device_name,
+            phone_device_id: params.device_id,
+            phone_device_name: params.device_name,
+            target_ip: ip_addr,
+            phone_network_link: params.phone_network_link,
+            exclusive_mode: params.exclusive_mode,
+            jitter_config: params.jitter_config.clone(),
+            bitrate: params.bitrate,
+        };
+        *self.active_route.lock().unwrap() = Some(route.clone());
+        *self.last_route.lock().unwrap() = Some(route);
+        *self.observed_peer.lock().unwrap() = None;
+        *self.last_peer_presence.lock().unwrap() = Some(std::time::Instant::now());
+
+        if start_paused {
+            if let Err(error) = self.session.pause_playback().await {
+                tracing::warn!("[AudioService] Rebound session could not stay paused: {error}");
+            }
+            self.platform
+                .sync_service(PlaybackState::Paused, params.exclusive_mode);
+        } else {
+            self.platform
+                .sync_service(PlaybackState::Playing, params.exclusive_mode);
+        }
 
         Ok(())
+    }
+
+    /// Called from the LAN discovery loop for every non-offline Presence frame.
+    ///
+    /// The active session is bound to the IP observed at connect time. If the
+    /// same paired PC reappears at a different DHCP address while the phone is
+    /// locked (WebView paused, only the foreground service alive), rebind the
+    /// session in the background instead of leaving it pointed at the old IP.
+    pub fn on_peer_presence(
+        self: &Arc<Self>,
+        device_id: &DeviceId,
+        ip: IpAddr,
+        streamer_name: &str,
+    ) {
+        // Remember the latest advertised address for the last connected PC even
+        // when no live session exists (after `kill_playback` cleared the active
+        // route following link loss). A notification-bar play uses this route to
+        // rebuild the session without waiting for the WebView to thaw.
+        {
+            let mut last_route = self.last_route.lock().unwrap();
+            if let Some(route) = last_route.as_mut()
+                && !route.streamer_device_id.is_empty()
+                && route.streamer_device_id == device_id.0
+            {
+                if route.target_ip != ip {
+                    tracing::info!(
+                        "[AudioService] Last route for streamer {} moved: {} -> {} ({})",
+                        route.streamer_device_id,
+                        route.target_ip,
+                        ip,
+                        streamer_name,
+                    );
+                    route.target_ip = ip;
+                }
+                if !streamer_name.trim().is_empty() {
+                    route.streamer_device_name = streamer_name.to_string();
+                }
+            }
+        }
+
+        let target = {
+            let route = self.active_route.lock().unwrap();
+            route.as_ref().and_then(|active| {
+                (!active.streamer_device_id.is_empty()
+                    && active.streamer_device_id == device_id.0)
+                    .then_some((active.target_ip, active.streamer_device_id.clone()))
+            })
+        };
+        let Some((current_ip, streamer_id)) = target else {
+            return;
+        };
+
+        // A PC reboot can come back on the exact same DHCP lease. Presence
+        // broadcasts normally arrive every second, so a long silence followed
+        // by a frame from the same PC also means the audio session is dead.
+        const PEER_RETURN_GAP: std::time::Duration = std::time::Duration::from_secs(12);
+        let now = std::time::Instant::now();
+        let same_ip = current_ip == ip;
+        let (returned_after_gap, should_rebind) = {
+            let mut last = self.last_peer_presence.lock().unwrap();
+            let gap = last
+                .map(|seen| now.saturating_duration_since(seen) >= PEER_RETURN_GAP)
+                .unwrap_or(false);
+            let should = !same_ip || gap;
+            if !should {
+                *last = Some(now);
+            }
+            (gap, should)
+        };
+
+        if !should_rebind {
+            return;
+        }
+        if !same_ip {
+            tracing::info!(
+                "[AudioService] Presence from active streamer {streamer_id} moved: {current_ip} -> {ip} ({streamer_name})"
+            );
+        } else if returned_after_gap {
+            tracing::info!(
+                "[AudioService] Presence returned for active streamer {streamer_id} at {ip} after silence; rebuilding session"
+            );
+        }
+        *self.observed_peer.lock().unwrap() = Some(ObservedPeer {
+            ip,
+            streamer_name: streamer_name.to_string(),
+            force_rejoin: true,
+        });
+
+        if self.peer_rebind_scheduled.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let service = Arc::clone(self);
+        tokio::spawn(async move {
+            let peer = service.observed_peer.lock().unwrap().take();
+            if let Some(peer) = peer {
+                if let Err(error) = service.rebind_active_session_to_peer(peer).await {
+                    tracing::warn!("[AudioService] Background streamer rebind failed: {error}");
+                }
+            }
+            service.peer_rebind_scheduled.store(false, Ordering::Release);
+        });
+    }
+
+    async fn rebind_active_session_to_peer(&self, peer: ObservedPeer) -> Result<bool, String> {
+        let _transition = self.session_transition_lock.lock().await;
+        self.rebind_active_session_locked(peer, None).await
+    }
+
+    /// Reconnect the live session to a newly observed address for the same PC.
+    /// When `force_playing` is `None`, keep the previous play/pause intent.
+    async fn rebind_active_session_locked(
+        &self,
+        peer: ObservedPeer,
+        force_playing: Option<bool>,
+    ) -> Result<bool, String> {
+        let Some(info) = self.session.session_info().await else {
+            return Ok(false);
+        };
+        let Some(route) = self.active_route.lock().unwrap().clone() else {
+            return Ok(false);
+        };
+        if route.streamer_device_id.is_empty()
+            || (route.target_ip == peer.ip && !peer.force_rejoin)
+        {
+            return Ok(false);
+        }
+
+        let start_paused = match force_playing {
+            Some(playing) => !playing,
+            None => !info.is_playing,
+        };
+        tracing::info!(
+            "[AudioService] Rebinding session to moved streamer: {} -> {} (start_paused={})",
+            route.target_ip,
+            peer.ip,
+            start_paused,
+        );
+
+        let streamer_device_name = if peer.streamer_name.trim().is_empty() {
+            route.streamer_device_name
+        } else {
+            peer.streamer_name
+        };
+        self.connect_to_streamer_locked(
+            ConnectParams {
+                ip: peer.ip.to_string(),
+                device_id: DeviceId(info.device_id),
+                device_name: route.phone_device_name,
+                streamer_device_id: Some(route.streamer_device_id),
+                streamer_device_name: Some(streamer_device_name),
+                exclusive_mode: info.exclusive_mode,
+                jitter_config: info.jitter_config,
+                bitrate: info.bitrate,
+                phone_network_link: route.phone_network_link,
+            },
+            start_paused,
+        )
+        .await?;
+        Ok(true)
     }
 
     pub async fn disconnect_from_streamer(
@@ -313,6 +547,10 @@ impl AudioService {
             .store(false, Ordering::Release);
 
         *self.cached_link_pair.lock().unwrap() = None;
+        *self.active_route.lock().unwrap() = None;
+        *self.last_route.lock().unwrap() = None;
+        *self.observed_peer.lock().unwrap() = None;
+        *self.last_peer_presence.lock().unwrap() = None;
 
         self.is_streaming.store(false, Ordering::Relaxed);
         self.platform.set_streaming_flag(false);
@@ -320,32 +558,97 @@ impl AudioService {
         Ok(())
     }
 
-    pub async fn start_audio_playback(&self, _resume: Option<ResumeParams>) -> Result<(), String> {
+    pub async fn start_audio_playback(
+        &self,
+        _resume: Option<ResumeParams>,
+    ) -> Result<Option<String>, String> {
         let _transition = self.session_transition_lock.lock().await;
         tracing::info!("[AudioService] Resume playback");
+
+        // Notification-bar play can arrive after the PC rebooted onto a new
+        // DHCP address. Prefer the freshly discovered address over resuming
+        // the zombie session bound to the old IP.
+        let observed_peer = self.observed_peer.lock().unwrap().clone();
+        if let Some(peer) = observed_peer {
+            match self.rebind_active_session_locked(peer, Some(true)).await {
+                Ok(true) => {
+                    return Ok(self
+                        .active_route
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .map(|route| route.target_ip.to_string()));
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!("[AudioService] Rebind on resume failed, keeping old session: {error}");
+                }
+            }
+        }
 
         if self
             .output_route_restart_pending
             .swap(false, Ordering::AcqRel)
         {
-            let Some(info) = self.session.session_info().await else {
-                return Err("No active session".into());
-            };
-            if let Err(error) = self.restart_session_locked(info.exclusive_mode).await {
-                self.output_route_restart_pending
-                    .store(true, Ordering::Release);
-                return Err(error);
+            if let Some(info) = self.session.session_info().await {
+                if let Err(error) = self.restart_session_locked(info.exclusive_mode).await {
+                    self.output_route_restart_pending
+                        .store(true, Ordering::Release);
+                    return Err(error);
+                }
+                return Ok(self
+                    .active_route
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|route| route.target_ip.to_string()));
             }
-            return Ok(());
         }
 
-        self.session.resume_playback().await?;
-        let info = self.session.session_info().await;
-        let exclusive = info.as_ref().is_some_and(|i| i.exclusive_mode);
+        if let Some(info) = self.session.session_info().await {
+            self.session.resume_playback().await?;
 
-        self.platform
-            .sync_service(PlaybackState::Playing, exclusive);
-        Ok(())
+            self.platform
+                .sync_service(PlaybackState::Playing, info.exclusive_mode);
+            return Ok(self
+                .active_route
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|route| route.target_ip.to_string()));
+        }
+
+        // No live session: the WebView already handled link loss and killed the
+        // old session (clearing `active_route`), and the PC has since restarted.
+        // Rebuild from the remembered route instead of failing with
+        // "No active session" while the user taps play on the notification bar.
+        let remembered_route = self.last_route.lock().unwrap().clone();
+        let Some(route) = remembered_route else {
+            return Err("No active session".into());
+        };
+        tracing::info!(
+            "[AudioService] Resume without active session — rebuilding session to streamer {:?} at {}",
+            route.streamer_device_id,
+            route.target_ip,
+        );
+        self.connect_to_streamer_locked(
+            ConnectParams {
+                ip: route.target_ip.to_string(),
+                device_id: route.phone_device_id,
+                device_name: route.phone_device_name,
+                streamer_device_id: (!route.streamer_device_id.is_empty())
+                    .then_some(route.streamer_device_id),
+                streamer_device_name: Some(route.streamer_device_name),
+                exclusive_mode: route.exclusive_mode,
+                jitter_config: route.jitter_config,
+                bitrate: route.bitrate,
+                phone_network_link: route.phone_network_link,
+            },
+            false,
+        )
+        .await?;
+
+        Ok(Some(route.target_ip.to_string()))
     }
 
     pub async fn stop_audio_playback(
@@ -370,6 +673,9 @@ impl AudioService {
             .store(false, Ordering::Release);
 
         *self.cached_link_pair.lock().unwrap() = None;
+        *self.active_route.lock().unwrap() = None;
+        *self.observed_peer.lock().unwrap() = None;
+        *self.last_peer_presence.lock().unwrap() = None;
 
         self.is_streaming.store(false, Ordering::Relaxed);
         self.platform.set_streaming_flag(false);
@@ -518,7 +824,12 @@ impl AudioService {
             config
         };
 
-        self.session.update_jitter_config(effective_config).await;
+        self.session.update_jitter_config(effective_config.clone()).await;
+        for slot in [&self.active_route, &self.last_route] {
+            if let Some(route) = slot.lock().unwrap().as_mut() {
+                route.jitter_config = effective_config.clone();
+            }
+        }
         Ok(())
     }
 
@@ -679,6 +990,11 @@ impl AudioService {
         let client = self.client_factory.create(ip);
         client.change_bitrate(device_id, bitrate, min_bitrate).await?;
         self.session.update_bitrate(bitrate).await;
+        for slot in [&self.active_route, &self.last_route] {
+            if let Some(route) = slot.lock().unwrap().as_mut() {
+                route.bitrate = bitrate;
+            }
+        }
         Ok(())
     }
 
@@ -1018,6 +1334,8 @@ mod tests {
                 ip: "192.168.1.5".to_string(),
                 device_id: DeviceId("phone-1".into()),
                 device_name: "My Phone".into(),
+                streamer_device_id: None,
+                streamer_device_name: None,
                 exclusive_mode: false,
                 jitter_config: JitterConfig::default(),
                 bitrate: None,
@@ -1056,6 +1374,329 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn presence_from_the_same_pc_at_a_new_dhcp_address_rebinds_session() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: true,
+            bitrate: Some(128_000),
+            jitter_config: JitterConfig::default(),
+            target_ip: Some("192.168.1.5".parse().unwrap()),
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::Wifi5Ghz,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client.clone(), platform.clone()));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.1.5".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: Some(128_000),
+                phone_network_link: Some(gemacast_core::domain::types::NetworkLink::Wifi5Ghz),
+            })
+            .await
+            .unwrap();
+        client.take_calls();
+        session.take_calls();
+        platform.take_calls();
+
+        // Unrelated PCs must not touch the active session.
+        service.on_peer_presence(
+            &DeviceId("pc-other".into()),
+            "192.168.1.31".parse().unwrap(),
+            "Other PC",
+        );
+        tokio::task::yield_now().await;
+        assert!(client.take_calls().is_empty());
+
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.1.31".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+        let client_calls = client.take_calls();
+        assert_eq!(client_calls.len(), 1, "moved PC should trigger one reconnect");
+        assert!(session
+            .take_calls()
+            .iter()
+            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        let route_ip = service
+            .active_route
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .target_ip;
+        assert_eq!(route_ip, "192.168.1.31".parse::<IpAddr>().unwrap());
+        assert!(platform.take_calls().iter().any(|call| matches!(
+            call,
+            PlatformCall::SyncService {
+                state: PlaybackState::Playing,
+                ..
+            }
+        )));
+    }
+
+    #[tokio::test]
+async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: true,
+            bitrate: None,
+            jitter_config: JitterConfig::default(),
+            target_ip: Some("192.168.1.5".parse().unwrap()),
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::Wifi5Ghz,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client.clone(), platform));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.1.5".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: None,
+                phone_network_link: None,
+            })
+            .await
+            .unwrap();
+        client.take_calls();
+        session.take_calls();
+
+        // Normal 1 Hz presence refreshes must be a no-op.
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.1.5".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        assert!(client.take_calls().is_empty());
+
+        // A long absence followed by presence means the PC (or its app) restarted.
+        *service.last_peer_presence.lock().unwrap() =
+            Some(std::time::Instant::now() - std::time::Duration::from_secs(13));
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.1.5".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        assert_eq!(client.take_calls().len(), 1);
+        assert!(session
+            .take_calls()
+            .iter()
+            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+    }
+
+    #[tokio::test]
+    async fn rebind_to_moved_pc_keeps_user_pause_intent() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: false,
+            bitrate: None,
+            jitter_config: JitterConfig::default(),
+            target_ip: Some("192.168.1.5".parse().unwrap()),
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::Wifi5Ghz,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client, platform.clone()));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.1.5".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: None,
+                phone_network_link: None,
+            })
+            .await
+            .unwrap();
+        session.take_calls();
+        platform.take_calls();
+
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.1.31".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+        assert!(session
+            .take_calls()
+            .iter()
+            .any(|call| matches!(call, SessionCall::PausePlayback)));
+        assert!(platform.take_calls().iter().any(|call| matches!(
+            call,
+            PlatformCall::SyncService {
+                state: PlaybackState::Paused,
+                ..
+            }
+        )));
+    }
+
+    #[tokio::test]
+    async fn notification_resume_uses_freshly_observed_peer_before_resuming_old_target() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: false,
+            bitrate: None,
+            jitter_config: JitterConfig::default(),
+            target_ip: Some("192.168.1.5".parse().unwrap()),
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::Wifi5Ghz,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client.clone(), platform));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.1.5".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: None,
+                phone_network_link: None,
+            })
+            .await
+            .unwrap();
+        client.take_calls();
+        session.take_calls();
+
+        *service.observed_peer.lock().unwrap() = Some(ObservedPeer {
+            ip: "192.168.1.31".parse().unwrap(),
+            streamer_name: "My PC".into(),
+            force_rejoin: true,
+        });
+        service.start_audio_playback(None).await.unwrap();
+
+        assert_eq!(client.take_calls().len(), 1);
+        let calls = session.take_calls();
+        assert!(calls
+            .iter()
+            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        assert!(
+            !calls
+                .iter()
+                .any(|call| matches!(call, SessionCall::ResumePlayback)),
+            "must not resume the dead session bound to the old IP"
+        );
+        assert_eq!(
+            service
+                .active_route
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .target_ip,
+            "192.168.1.31".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn notification_resume_rebuilds_session_from_remembered_route_after_kill() {
+        // No live SessionInfo: simulates the WebView having handled link loss
+        // (kill_playback) while the PC was still down.
+        let session = Arc::new(MockSessionManager::new());
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client.clone(), platform.clone()));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.0.29".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: Some(128_000),
+                phone_network_link: Some(gemacast_core::domain::types::NetworkLink::Wifi5Ghz),
+            })
+            .await
+            .unwrap();
+        client.take_calls();
+        session.take_calls();
+        platform.take_calls();
+
+        service.kill_playback().await.unwrap();
+        client.take_calls();
+        session.take_calls();
+        platform.take_calls();
+
+        // Presences update the remembered address without eagerly reconnecting
+        // behind the WebView's back while there is no live session.
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.0.31".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        assert!(client.take_calls().is_empty());
+
+        let resolved = service.start_audio_playback(None).await.unwrap();
+        assert_eq!(resolved.as_deref(), Some("192.168.0.31"));
+        assert_eq!(client.take_calls().len(), 1);
+        assert!(session
+            .take_calls()
+            .iter()
+            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        let active = service
+            .active_route
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .clone();
+        assert_eq!(active.target_ip, "192.168.0.31".parse::<IpAddr>().unwrap());
+        assert_eq!(active.phone_device_id.0, "phone-1");
+        assert_eq!(active.bitrate, Some(128_000));
+    }
+
+    #[tokio::test]
+    async fn notification_resume_without_session_or_remembered_route_fails_cleanly() {
+        let session = Arc::new(MockSessionManager::new());
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = make_service(session, client, platform);
+
+        let result = service.start_audio_playback(None).await;
+        assert_eq!(result.unwrap_err(), "No active session");
+    }
+
+    #[tokio::test]
     async fn connect_should_disconnect_streamer_when_local_playback_start_fails() {
         let session =
             Arc::new(MockSessionManager::new().with_start_error("audio output failed".into()));
@@ -1068,6 +1709,8 @@ mod tests {
                 ip: "192.168.1.5".to_string(),
                 device_id: DeviceId("phone-1".into()),
                 device_name: "My Phone".into(),
+                streamer_device_id: None,
+                streamer_device_name: None,
                 exclusive_mode: false,
                 jitter_config: JitterConfig::default(),
                 bitrate: Some(128000),
@@ -1118,7 +1761,16 @@ mod tests {
 
     #[tokio::test]
     async fn start_playback_should_call_resume_playback() {
-        let session = Arc::new(MockSessionManager::new());
+        let session = Arc::new(MockSessionManager::new().with_session_info(SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: false,
+            bitrate: Some(128_000),
+            jitter_config: JitterConfig::default(),
+            target_ip: Some("192.168.1.5".parse().unwrap()),
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::Unknown,
+        }));
         let client = Arc::new(MockStreamerControlClient::new());
         let platform = Arc::new(MockPlatformService::new());
         let service = make_service(session.clone(), client.clone(), platform.clone());
@@ -1783,6 +2435,8 @@ mod tests {
                     ip: "192.168.1.5".to_string(),
                     device_id: DeviceId("phone-1".into()),
                     device_name: "My Phone".into(),
+                    streamer_device_id: None,
+                    streamer_device_name: None,
                     exclusive_mode: false,
                     jitter_config: JitterConfig::default(),
                     bitrate: None,

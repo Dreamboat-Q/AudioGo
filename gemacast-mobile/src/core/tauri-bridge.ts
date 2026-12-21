@@ -21,6 +21,9 @@ export type ConnectArgs = {
   ip: string;
   deviceId: string;
   deviceName: string;
+  /** Paired PC discovery identity, so the background service can follow DHCP IP changes. */
+  streamerDeviceId?: string;
+  streamerDeviceName?: string;
   exclusiveMode: boolean;
   jitterConfig: JitterConfig;
   bitratePreset: BitratePreset;
@@ -64,6 +67,8 @@ export const tauriBridge = {
       ip: args.ip,
       deviceId: args.deviceId,
       deviceName: args.deviceName,
+      streamerDeviceId: args.streamerDeviceId,
+      streamerDeviceName: args.streamerDeviceName,
       exclusiveMode: args.exclusiveMode,
       jitterConfig: args.jitterConfig,
       bitrate: resolveBitrate(args.bitratePreset, args.customBitrateKbps),
@@ -71,7 +76,8 @@ export const tauriBridge = {
 
   disconnectFromStreamer: (args: DisconnectArgs) => invoke('disconnect_from_streamer', args),
 
-  startAudioPlayback: (args: PlaybackArgs) => invoke('start_audio_playback', args),
+  startAudioPlayback: (args: PlaybackArgs) =>
+    invoke<string | null>('start_audio_playback', args),
 
   stopAudioPlayback: (args: Omit<PlaybackArgs, 'deviceName'>) =>
     invoke('stop_audio_playback', args),

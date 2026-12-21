@@ -46,6 +46,11 @@ pub struct ConnectParams {
     pub ip: String,
     pub device_id: DeviceId,
     pub device_name: String,
+    /// Paired PC identity from LAN discovery. Allows the background service to
+    /// recognise the same PC after a DHCP address change and rebind the active
+    /// session without waiting for the WebView to come back to the foreground.
+    pub streamer_device_id: Option<String>,
+    pub streamer_device_name: Option<String>,
     pub exclusive_mode: bool,
     pub jitter_config: JitterConfig,
     pub bitrate: Option<i32>,

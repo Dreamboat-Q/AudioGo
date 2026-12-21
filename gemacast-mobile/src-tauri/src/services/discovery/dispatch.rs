@@ -11,6 +11,7 @@ use gemacast_core::network::NetworkInterfaces;
 pub struct DispatchContext {
     pub streamer_last_seen: Arc<Mutex<HashMap<DeviceId, Instant>>>,
     pub notifier: Arc<dyn FrontendNotifier>,
+    audio: Option<Arc<crate::services::audio::AudioService>>,
     #[cfg(test)]
     wifi_networks_override: Option<Vec<netdev::ipnet::Ipv4Net>>,
 }
@@ -20,6 +21,7 @@ impl Clone for DispatchContext {
         Self {
             streamer_last_seen: self.streamer_last_seen.clone(),
             notifier: self.notifier.clone(),
+            audio: self.audio.clone(),
             #[cfg(test)]
             wifi_networks_override: self.wifi_networks_override.clone(),
         }
@@ -31,6 +33,20 @@ impl DispatchContext {
         Self {
             streamer_last_seen: Arc::new(Mutex::new(HashMap::new())),
             notifier,
+            audio: None,
+            #[cfg(test)]
+            wifi_networks_override: None,
+        }
+    }
+
+    pub fn with_audio(
+        notifier: Arc<dyn FrontendNotifier>,
+        audio: Arc<crate::services::audio::AudioService>,
+    ) -> Self {
+        Self {
+            streamer_last_seen: Arc::new(Mutex::new(HashMap::new())),
+            notifier,
+            audio: Some(audio),
             #[cfg(test)]
             wifi_networks_override: None,
         }
@@ -52,6 +68,7 @@ impl DispatchContext {
         Self {
             streamer_last_seen: Arc::new(Mutex::new(HashMap::new())),
             notifier,
+            audio: None,
             wifi_networks_override: Some(networks),
         }
     }
@@ -108,9 +125,21 @@ impl DispatchContext {
         }
 
         addr.set_port(gemacast_core::network::Ports::AUDIO_UDP);
-        let device =
-            DiscoveredDevice::from_presence(device_id, streamer_name, is_offline, addr, transport);
+        let peer_ip = addr.ip();
+        let device = DiscoveredDevice::from_presence(
+            device_id.clone(),
+            streamer_name.clone(),
+            is_offline,
+            addr,
+            transport,
+        );
         self.notifier.emit_streamer_discovered(device);
+
+        if !is_offline {
+            if let Some(audio) = &self.audio {
+                audio.on_peer_presence(&device_id, peer_ip, &streamer_name);
+            }
+        }
     }
 }
 

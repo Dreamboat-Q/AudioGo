@@ -11,17 +11,37 @@ export class PlaybackController {
     useAppStore.getState().setLoading(true);
     try {
       const state = useAppStore.getState();
-      await tauriBridge.startAudioPlayback({
+      const resolvedIp = await tauriBridge.startAudioPlayback({
         ip: state.connectedStreamer?.addr.split(':')[0] ?? null,
         deviceId: state.deviceInfo.deviceId,
         deviceName: state.deviceInfo.deviceName,
       });
       const current = useAppStore.getState();
-      current.patch(
-        current.connectedStreamer
-          ? { status: Status.Connected, isLoading: false }
-          : { isLoading: false },
-      );
+      if (current.connectedStreamer) {
+        current.patch({ status: Status.Connected, isLoading: false });
+      } else if (current.lastConnectedStreamer && typeof resolvedIp === 'string' && resolvedIp) {
+        // The backend rebuilt the session from its remembered route after link
+        // loss (PC reboot / DHCP change) while the WebView was frozen. Re-attach
+        // the store to the resolved address so the UI and later IPC match it.
+        const streamer = {
+          ...current.lastConnectedStreamer,
+          addr: current.lastConnectedStreamer.addr.replace(/^[^:]+/, resolvedIp),
+        };
+        const discovered = current.discoveredStreamers.some(
+          (candidate) => candidate.deviceId === streamer.deviceId,
+        )
+          ? current.discoveredStreamers
+          : [...current.discoveredStreamers, streamer];
+        current.patch({
+          connectedStreamer: streamer,
+          discoveredStreamers: discovered,
+          status: Status.Connected,
+          connectionHealth: 'ok',
+          isLoading: false,
+        });
+      } else {
+        current.patch({ isLoading: false });
+      }
       return ok(true);
     } catch (cause) {
       const error = GemaCastError.failedToStartPlayback(cause);

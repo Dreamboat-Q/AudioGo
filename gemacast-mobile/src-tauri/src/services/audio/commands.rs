@@ -23,15 +23,18 @@ pub async fn connect_to_streamer(
     ip: String,
     device_id: DeviceId,
     device_name: String,
+    streamer_device_id: Option<String>,
+    streamer_device_name: Option<String>,
     exclusive_mode: bool,
     jitter_config: gemacast_core::domain::types::JitterConfig,
     bitrate: Option<i32>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     tracing::info!(
-        "[Cmd] connect_to_streamer: ip={}, device={:?}, exclusive={}",
+        "[Cmd] connect_to_streamer: ip={}, device={:?}, streamer={:?}, exclusive={}",
         ip,
         device_id,
+        streamer_device_id,
         exclusive_mode,
     );
     let phone_link = crate::services::discovery::DiscoveryService::new(
@@ -46,6 +49,8 @@ pub async fn connect_to_streamer(
             ip,
             device_id,
             device_name,
+            streamer_device_id,
+            streamer_device_name,
             exclusive_mode,
             jitter_config,
             bitrate,
@@ -106,7 +111,7 @@ pub async fn start_audio_playback(
     device_id: Option<DeviceId>,
     device_name: Option<String>,
     state: State<'_, AppState>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     tracing::info!(
         "[Cmd] start_audio_playback: ip={:?}, device={:?}",
         ip,
