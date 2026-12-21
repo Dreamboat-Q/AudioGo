@@ -995,3 +995,11 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 测试：cargo mobile lib 102 pass/0 fail；bun 354 pass/0 fail；tsc exit 0。APK 19,682,940 B SHA256 `F8569E1A…A15C2E0`，`install -r` 成功。
 - 真机闭环：app 在 launcher 后台、媒体 PAUSED、session 已被 kill；重启 PC 后 `Link recovered` 6 秒内无自动 connect；`cmd media_session dispatch play` → `Resume without active session — rebuilding ... at 192.168.0.31` → `First audio packet` → `PLAYING`，PC `AudioSend` 200 包/秒正常。
 - 提交 `6f4f561`（release/1.3.0），未发新 Release；换 IP 路径由单测覆盖，待下次 PC 真重启验证自启。
+
+## 2026-12-21 12:20–12:40 — 离开 WiFi 自动休眠 + 回归 WiFi 自动续播；播放/暂停耗电实测（测试包 1.3.0-fix2）
+
+- 耗电实测（`dumpsys battery unplug` 约 3min，screen off）：播放中 App UID `u0a363` 2.11mAh/3m02s ≈41.6mAh/h（0.76%/h）；暂停仍收包 0.696mAh/3m17s ≈12.7mAh/h（0.23%/h）。App 差约 +29mAh/h（0.5–0.6%/h），含蓝牙/眼镜总差约 0.7–0.9%/h；4h 约 3–4%，8h 约 6–8%。离开 WiFi 本来收不到流，持续播放只是空耗。
+- 实现：Rust `AudioService` 新增播放意图 `play_intent` 与 `auto_resume_pending`；`kill_playback` 在有播放意图且有 `last_route` 时保持服务 Paused/dormant（不释放 MediaSession/通知，释放 wake/WiFi/multicast locks）；同 PC Presence 回来时后台 `schedule_auto_resume()` 用 `last_route` 重建会话并 emit `auto-resumed`（退避 2→60s，`connect_to_streamer` 幂等防竞态）；`stop_audio_playback`/`notify_streaming_stopped`/`disconnect_from_streamer`/新 `user_disconnect` 清意图，显式暂停/断开不自动恢复。TS `network-controller` 在无 WiFi 时走 `linkLost` 保留 last route；`linkLost` 不再 `notifyStreamingStopped`；`connection-controller.adoptAutoResumed()` 消费事件恢复 Playing；`app-events-controller` 监听 `auto-resumed`。
+- 测试：cargo mobile lib 104 pass/0 fail；bun 354 pass/0 fail；tsc exit 0。APK `1.3.0-fix2` 19,722,444 B SHA256 `5740556B6B251F0F3A338A1030594AA43639C7A5A829C42B283519479F199E8E`，已 `install -r`。
+- 真机闭环（锁屏 Dozing）：12:33:49 `svc wifi disable` → `Kill playback (resume_on_return=true)` → `SYNC_PAUSED` + `enterDormant`，`dumpsys media_session PAUSED`；12:34:02 `svc wifi enable` → 12:34:02.297 `Auto-resume: rebuilding...` → .498 `Auto-resumed playback from remembered route` → .570 `First audio packet` → `dumpsys media_session PLAYING`。另一次启动 App 时 kill 后 270ms 内自动恢复。
+- 提交 `ade92d8`（release/1.3.0，已 push）；`_build` 已清理；未发新 GitHub Release。

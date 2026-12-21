@@ -1,5 +1,26 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-21（第二十一轮）— 离开 WiFi 自动休眠 + 回归 WiFi/Presence 自动续播（含耗电实测与真机回归）
+
+**用户问题**：出门一直开着不暂停比暂停多耗多少电？现有自动暂停导致回家不能无缝，还得手点一下播放。
+
+**实测（小米 13 Ultra，ADB `dumpsys battery unplug` 模拟拔电约 3 分钟，screen off/Dozing）**
+- 播放中（蓝牙眼镜连着、AudioGo Playing、收 ~200 datagram/s）：App UID `u0a363` 消耗 `2.11 mAh / 3m02s ≈ 41.6 mAh/h`（按 5500mAh 约 0.76%/h；按 learned 4858mAh 约 0.86%/h；其中 audio 1.42mAh/2m52s、cpu 0.574mAh/23.96s、wakelock 0.121mAh/31s）。
+- 暂停但会话/收包仍在：`0.696 mAh / 3m17s ≈ 12.7 mAh/h ≈ 0.23%/h`；真实自动暂停停服务后更低。
+- 差值：App 侧约 **+29 mAh/h ≈ 0.5–0.6%/h**；加上系统蓝牙（本机 3 分钟 bluetooth 0.609mAh，其中 AudioGo app 0.467）约 **+0.7–0.9%/h**；4h 约 3–4%，8h 约 6–8%，眼镜自身电池另算。离开家 WiFi 本来就收不到流，持续开着只是空耗。
+
+**实现（commit `ade92d8 fix(resume): auto-resume playback when returning to WiFi after link loss`，已 push `release/1.3.0`）**
+- Rust `service.rs`：`AudioService` 新增 `play_intent` / `auto_resume_pending` / `auto_resume_failures` / `auto_resume_next_attempt`；`connect_to_streamer_locked` 成功后记录播放意图；`on_peer_presence` 匹配 `last_route.streamer_device_id` 且无 active route 时 `schedule_auto_resume()` 后台任务（`session_transition_lock`、2/4/8/16/32s→60s 退避、成功后 emit `AutoResumed{ip, streamerDeviceId}`）。`connect_to_streamer` 同设备同 IP 且 live playing 时幂等，防竞态双连接。
+- `kill_playback`：若 `play_intent && last_route.is_some()` 保持服务 `Paused`（Android `enterDormant()`：不释放 MediaSession/通知、释放 StreamingWakeLock/WiFi lock/MulticastLock、`IDLE_RETENTION_MS=-1`），设 pending，等待 Presence 重建；否则 sync Stopped。`stop_audio_playback`、`notify_streaming_stopped`、`disconnect_from_streamer`、新 `user_disconnect()`（通知栏/眼镜 DISCONNECT）清播放意图，显式暂停/断开不会自动恢复。
+- TS：`network-controller.refresh` 在 `!wifiAvailable && activeSession` 改为 `connection.linkLost()` 保留 last route；`handleNetworkChange` active 时保留连接只更新 IP/重启 discovery；`connection-controller.linkLost` 去掉 `notifyStreamingStopped`（避免把服务 sync Stopped），新增 `adoptAutoResumed()` 消费事件恢复 Connected/Playing 并取消 JS 重连定时器；`linkRecovered` 对 Playing/Paused 直接返回；`app-events-controller` 监听 `auto-resumed`（测试 `NATIVE_LISTENER_COUNT` 16→17）。
+- 测试：`cargo test -p gemacast-mobile --lib` 104 pass / 0 fail；`bun test` 354 pass / 0 fail；`tsc --noEmit` exit 0。
+- 测试包：`C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0-fix2\AudioGo-1.3.0-fix2-android-arm64.apk`，19,722,444 B，SHA256 `5740556B6B251F0F3A338A1030594AA43639C7A5A829C42B283519479F199E8E`，已 `adb -s b53cde2a install -r` 安装。
+
+**真机验证**
+- 12:31:52 启动 App 自动连回 `.31` 播放；12:32:06 `kill_playback`（`resume_on_return=true`）→ 12:32:06.562 `SYNC_PAUSED` → .595 `SERVICE event=dormant retention=unbounded` → .651 `Auto-resume: rebuilding session...` → .816 `Auto-resumed playback from remembered route` → .839 `First audio packet received`（自动重建约 270ms）。
+- 12:33:49 `svc wifi disable` → 12:33:49.437 `Kill playback (forced teardown, resume_on_return=true)` → `SYNC_PAUSED` + `enterDormant`，`dumpsys media_session state=PAUSED(2)`，屏幕 Dozing 下无 StreamingWakeLock；12:34:02 `svc wifi enable` → 12:34:02.297 `Auto-resume: rebuilding session...` → .498 `Auto-resumed playback from remembered route` → .570 `First audio packet received`，`dumpsys media_session state=PLAYING(3)`。完整 WiFi 断开→回归自动续播闭环（锁屏 Dozing 状态）。
+- `_build` 已清理；未发新 GitHub Release（v1.3.0 仍保持已发布原样）。
+
 ## 2026-12-21（第二十轮）— PC 重启/换 IP 后通知栏播放无声音：自启修复 + 后台 Presence 重绑 + 无会话重建（测试包装机，已实机验证）
 
 **用户现场**：12-21 早上起床只在通知栏点播放、没开 APP，没有声音。要求 PC 重启后能自动可用，手机锁屏/后台/通知栏播放不依赖打开 APP 前台。

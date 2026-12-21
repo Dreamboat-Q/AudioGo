@@ -1,6 +1,6 @@
 # Audio-Go — Compact Working Set
 
-Updated: 2026-12-13
+Updated: 2026-12-21
 Repo: `Dreamboat-Q/AudioGo`
 
 This is the durable capability and constraint map. Live SHA, PR state, run IDs and release state belong in `LATEST_HANDOFF.md` / GitHub, not duplicated here.
