@@ -1010,3 +1010,10 @@ Dispatch `.github/workflows/publish-release-tag.yml` from `main` with `retarget_
 - 实现：`PlaybackControl` 增加 `source_idle` 原子状态；Android `PlaybackState::SourceIdle` → action `SYNC_SOURCE_IDLE`；`service.rs` 每 200ms `run_source_idle_sync_loop` 镜像 `SYNC_SOURCE_IDLE`/`SYNC_PLAYING`；`GemaCastService.kt` 收到 `SYNC_SOURCE_IDLE` 只 `updatePlaybackState(false)`（MediaSession+通知 PAUSED），不释放 wake/WiFi/multicast locks、不 dormant、不结束 session，通知显示“电脑端无声音，出声后自动继续”；`PAUSED`/`PLAYING`/`enterDormant`/`stopStreaming` 重置 sourceIdle。
 - 测试：cargo mobile lib 104 pass/0 fail；core 504 pass/2 ignored。APK `1.3.0-fix3` 19,743,404 B SHA256 `C958DD48F0AE6DC46B46D32429282D845D628E0A7F8E98BFF2C745284276B3CB`，`adb install -r` 成功。
 - 真机：静音下 13:01:14 `SYNC_SOURCE_IDLE` → `dumpsys media_session PAUSED(2)`，服务 `isForeground=true`/`active=true` 且仍是 Media button session；13:02:52 `cmd media_session dispatch play` 在 PAUSED 下 `AudioGoMediaKey playing=false toggle -> RESUME`（不再发 STOP/不被语音助手截获），仍因 PC 静音保持 PAUSED；有声包回归日志见 `SYNC_PLAYING`。未改 TS、未发 Release、`_build` 待清。提交 `a4643ca`（fix）+ `852b984`（memory），已 push `release/1.3.0`。
+
+## 2026-12-21 16:xx — 5s source-idle 频率/耗电分析 → 30s（1.3.0-fix4）
+
+- 原因日志：40/78 次 source-idle wake 需 0.6–1.2s 到 `Prebuffer complete`（`occupied` 57–114，随后 `Rebuffer clamp` 丢弃初始音频），因 A2DP STOPPED 后 `requestStart` 拉起耗时；其余 38 次 0.02–0.3s（`occupied` 2–19）。用户听到的“开头 1 秒没有”对应慢恢复。
+- 频率：10:56–15:22 4.45h PC 日志，真实音频 5935s（44%）、静音 7585s；≥5s 停顿 67 次，39 次（58%）为 5–30s（5–10s 21、10–20s 7、20–30s 11），28 次 >30s（含 53.7/27.3/17.3/7.9min 长离座）。5s idle 158.1min；30s idle 141.0min，少 17.1min 与 39 次拉起。
+- 耗电：按此前实测 41.6 vs 12.7 mAh/h（差 28.9 mAh/h≈0.53%/h，含系统蓝牙 0.7–0.9%/h），5s 省 1.3–2.4%/日，30s 省 1.2–2.1%/日，两者差仅 0.14–0.26%/日（8–14mAh）。保留挂起因 HyperOS 约 60s 静音 AudioTrack 风险。
+- 改动：`listener.rs` `SOURCE_IDLE_SUSPEND_AFTER` 5s→30s，`commit 1d98eb0`。core 504/2 ignored、mobile 104 pass；APK `1.3.0-fix4` 19,743,404 B SHA256 `DE3E09D98E34BDBF15C091A9E7E670692EC31DFD72DD8770DC1C38B6AFF2C2DB` 已 `adb install -r`。真机 16:53:45.060 `SYNC_PLAYING` → 16:54:15.157 `idle=true`（静音 30.10s 才挂起）→ 16:54:15.248 `SYNC_SOURCE_IDLE`。

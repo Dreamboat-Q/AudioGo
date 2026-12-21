@@ -1,5 +1,19 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-21（第二十三轮）— 日志量化 5s source-idle 的省电收益，改为 30s（测试包 1.3.0-fix4）
+
+**用户反馈与日志分析**
+- 用户反馈 5s 静音挂起后“隔几秒重新拉起，第一秒声音没了”。核对日志：`Prebuffer complete` 在 wake 后 `0.6–1.2 s` 才发生，占用 57–114 包，随即 `Rebuffer clamp`/`Flush` 丢弃初始音频；40/78 次 wake 属于这类慢恢复（`occupied` 57–114），其余 38 次 0.02–0.3 s（`occupied` 2–19）。根因是 `requestPause` 使 A2DP STOPPED，再 `requestStart` 的蓝牙链路拉起耗时，叠加首次 callback 前堆积的包被 clamp 丢弃。
+- 当日 PC 完整日志 10:56–15:22（4.45 h）：`AudioSend` 真实音频 5935 个 1s 窗（44%），静音 7585 窗；≥5s 停顿 67 次，其中 **39 次（58%）只有 5–30s**（5–10s 21 次、10–20s 7 次、20–30s 11 次），另有 28 次 >30s（多为长离座：53.7min、27.3min、17.3min、7.9min）。5s 阈值下总 source-idle 158.1min；30s 阈值下 141.0min、停机 28 次（少 17.1min、少 39 次拉起/吞头）。
+- 耗电估算（沿用 12-21 实测：播放 41.6 mAh/h vs 暂停/收包 12.7 mAh/h，App 差 28.9 mAh/h≈0.53%/h，含系统蓝牙约 0.7–0.9%/h）：5s 阈值当天 idle 2.64h 约省 1.3–2.4% 电量；改 30s 后仍省 1.2–2.1%，少省的 17.1min 仅约 **0.14–0.26% 电量（约 8–14 mAh）**。5–30s 的暂停占次数 58% 却只贡献很小一部分省电，不值得为此吞开头 1 秒。
+- 保留挂起而非取消：HyperOS 对连续 60s 零/小样本 AudioTrack 可能静音，30s 提供 30s 余量；>30s 长停顿仍会挂起省电，恢复时仍可能损失开头约 0.6–1.2s（A2DP 重启固有延迟，后续如要彻底消除需让输出链路常热或做 wake 后免丢包追赶）。
+
+**实现与验证（commit `1d98eb0 fix(android): raise source-idle suspend threshold to 30s`）**
+- `gemacast-core/src/stream/player/listener.rs`：`SOURCE_IDLE_SUSPEND_AFTER` 5s → 30s，并补充现场数据注释。
+- 测试：core 504 pass/2 ignored；mobile 104 pass/0 fail。
+- 产物：`C:\Users\Administrator\Downloads\doubao\AudioGo\1.3.0-fix4\AudioGo-1.3.0-fix4-android-arm64.apk`，19,743,404 B，SHA256 `DE3E09D98E34BDBF15C091A9E7E670692EC31DFD72DD8770DC1C38B6AFF2C2DB`；`adb -s b53cde2a install -r` 成功。
+- 真机验证：16:53:45.060 首次 `SYNC_PLAYING`（PC 持续发 `bytes=1800` 静音），16:54:15.157 `Remote source idle state changed idle=true` → `16:54:15.248 SYNC_SOURCE_IDLE`，即静音满 **30.10s** 才挂起，非 5s；MediaSession/通知沿用 fix3 的 PAUSED 镜像逻辑。未发新 GitHub Release；`_build` 待清。
+
 ## 2026-12-21（第二十二轮）— PC 静音触发 source-idle 时对齐 MediaSession，修复眼镜双击失效/无声误判（测试包 1.3.0-fix3）
 
 **现场现象/取证**
