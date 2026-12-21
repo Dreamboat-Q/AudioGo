@@ -20,14 +20,14 @@ use super::playback_worker::{PlaybackWorker, StreamRebuilder};
 use super::stream::PlaybackStream;
 
 const PACKET_CHANNEL_CAPACITY: usize = 1024;
-// Xiaomi/HyperOS mutes an active AudioTrack after about 60 seconds of zero or
-// "small" samples. Keep a 30 s grace so ordinary pauses between short clips
-// stay hot (no A2DP restart / clipped first second), while still suspending the
-// track well before the OEM detector can fire. Field capture 2026-12-21
-// (4.4 h, 67 silence gaps >=5 s): 39 gaps were only 5-30 s and caused a
-// stop/restart with a ~0.6-1.2 s first-callback delay; long gaps (>30 s) still
-// suspend and account for most of the battery saving.
-const SOURCE_IDLE_SUSPEND_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
+// 2026-12-21: silence-triggered source-idle suspension is intentionally
+// disabled. Field capture showed short gaps between clips are common, while
+// the battery saving is only a small fraction of a percent per hour and every
+// resume after a suspended A2DP route could drop the first ~0.6-1.2 s. Playback
+// output now stays hot during PC silence and stops only on explicit pause /
+// disconnect or link loss. (The detector and MediaSession plumbing remain for
+// a future opt-in, but Android passes None here.)
+const SOURCE_IDLE_SUSPEND_AFTER: Option<std::time::Duration> = None;
 
 pub struct AudioStreamPlayer {
     packet_producer: PacketProducerSlot,
@@ -233,7 +233,7 @@ impl AudioStreamPlayer {
             network_dropped_tx,
             target_ip,
             self.playback_control.clone(),
-            cfg!(target_os = "android").then_some(SOURCE_IDLE_SUSPEND_AFTER),
+            SOURCE_IDLE_SUSPEND_AFTER,
         );
 
         struct ScopeGuard {
