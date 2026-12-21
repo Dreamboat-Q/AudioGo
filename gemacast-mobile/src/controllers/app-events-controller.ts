@@ -135,6 +135,12 @@ export class AppEventsController {
     );
 
     unlisteners.push(
+      this.listenEvent<{ ip: string; streamerDeviceId: string }>('auto-resumed', (event) => {
+        connectionController.adoptAutoResumed(event.payload.ip, event.payload.streamerDeviceId);
+      }),
+    );
+
+    unlisteners.push(
       this.listenEvent('link-lost', () => {
         void connectionController.linkLost();
       }),

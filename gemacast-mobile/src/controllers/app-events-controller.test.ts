@@ -6,7 +6,7 @@ import { AppEventsController, type AppEventListen } from './app-events-controlle
  * How many native events `start()` subscribes to. Named rather than inlined so
  * adding a listener touches one place instead of three assertions.
  */
-const NATIVE_LISTENER_COUNT = 16;
+const NATIVE_LISTENER_COUNT = 17;
 
 describe('AppEventsController', () => {
   it('waits until every native event listener is registered before resolving', async () => {

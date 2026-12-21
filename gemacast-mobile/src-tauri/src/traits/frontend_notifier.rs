@@ -15,6 +15,8 @@ pub trait FrontendNotifier: Send + Sync {
 
     fn emit_streamer_connected(&self, ip: String);
 
+    fn emit_auto_resumed(&self, ip: String, streamer_device_id: String);
+
     /// `dropped_frames` / `replayed_frames` are the session's running
     /// continuity counters: audio thrown away instead of played, and audio
     /// played twice to refill. They are what a listener hears as a swallowed

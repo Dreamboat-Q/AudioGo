@@ -79,12 +79,9 @@ export class NetworkController {
         }
       }
       if (!network.wifiAvailable && hasActiveSession(current.status)) {
-        await connectionController.disconnect(false);
-        const afterDisconnect = useAppStore.getState();
-        if (afterDisconnect.status === Status.Listening) {
-          afterDisconnect.setSuspended(false);
-        }
-        connectionController.killPlayback();
+        // Treat Wi-Fi loss as link loss rather than a user disconnect: this keeps
+        // the remembered PC and the play intent so returning home auto-resumes.
+        await connectionController.linkLost();
       }
     } catch {
       // A later poll retries transient platform failures.
@@ -93,24 +90,28 @@ export class NetworkController {
 
   private async handleNetworkChange(localIp: string): Promise<void> {
     const state = useAppStore.getState();
-    if (hasActiveSession(state.status)) {
-      try {
-        await connectionController.disconnect(true);
-      } catch (error) {
-        console.warn('[NetworkController] Disconnect after network change failed:', error);
-      }
-    }
-
-    connectionController.killPlayback();
+    const active = hasActiveSession(state.status);
+    if (!active) connectionController.killPlayback();
     useAppStore.getState().dismissError();
-    useAppStore.getState().patch({
-      deviceInfo: { ...state.deviceInfo, ip: localIp },
-      discoveredStreamers: [],
-      connectedStreamer: null,
-      lastConnectedStreamer: state.lastConnectedStreamer ?? state.connectedStreamer,
-      status: Status.Listening,
-      isSuspended: false,
-    });
+    if (active) {
+      // A live Rust session survives an interface/IP change on its own: the PC's
+      // next Presence triggers a background rebind (or the receive timeout
+      // triggers link loss + auto-resume). Keep the session/status intact so a
+      // returning Wi-Fi does not tear down a session auto-resume just rebuilt.
+      useAppStore.getState().patch({
+        deviceInfo: { ...state.deviceInfo, ip: localIp },
+        discoveredStreamers: [],
+      });
+    } else {
+      useAppStore.getState().patch({
+        deviceInfo: { ...state.deviceInfo, ip: localIp },
+        discoveredStreamers: [],
+        connectedStreamer: null,
+        lastConnectedStreamer: state.lastConnectedStreamer ?? state.connectedStreamer,
+        status: Status.Listening,
+        isSuspended: false,
+      });
+    }
     await discoveryController.stop();
     void discoveryController.start();
   }

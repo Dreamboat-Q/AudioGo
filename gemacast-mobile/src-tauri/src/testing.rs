@@ -25,6 +25,10 @@ pub mod mocks {
         },
         LinkRecoveryGaveUp,
         StreamerConnected(String),
+        AutoResumed {
+            ip: String,
+            streamer_device_id: String,
+        },
         AudioTelemetry {
             latency: f32,
             is_active: bool,
@@ -107,6 +111,16 @@ pub mod mocks {
                 .lock()
                 .unwrap()
                 .push(FrontendEvent::StreamerConnected(ip));
+        }
+
+        fn emit_auto_resumed(&self, ip: String, streamer_device_id: String) {
+            self.events
+                .lock()
+                .unwrap()
+                .push(FrontendEvent::AutoResumed {
+                    ip,
+                    streamer_device_id,
+                });
         }
 
         fn emit_audio_telemetry(

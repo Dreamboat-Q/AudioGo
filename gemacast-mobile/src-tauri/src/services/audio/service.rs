@@ -1,6 +1,6 @@
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use gemacast_core::control::types::ConnectReq;
@@ -55,6 +55,16 @@ pub struct AudioService {
     observed_peer: std::sync::Mutex<Option<ObservedPeer>>,
     last_peer_presence: std::sync::Mutex<Option<std::time::Instant>>,
     peer_rebind_scheduled: AtomicBool,
+    /// Last user-facing play intent (true while playing, false after an
+    /// explicit pause/disconnect). Distinct from `is_streaming`, which drops
+    /// the moment the link dies.
+    play_intent: AtomicBool,
+    /// Set when a playing session was torn down for link loss: the next
+    /// Presence for the remembered PC rebuilds and resumes playback in the
+    /// background without waiting for the WebView or a notification tap.
+    auto_resume_pending: AtomicBool,
+    auto_resume_failures: AtomicU32,
+    auto_resume_next_attempt: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 const RECOVERY_PROBE_INTERVAL: Duration = Duration::from_secs(2);
@@ -138,7 +148,18 @@ impl AudioService {
             observed_peer: std::sync::Mutex::new(None),
             last_peer_presence: std::sync::Mutex::new(None),
             peer_rebind_scheduled: AtomicBool::new(false),
+            play_intent: AtomicBool::new(false),
+            auto_resume_pending: AtomicBool::new(false),
+            auto_resume_failures: AtomicU32::new(0),
+            auto_resume_next_attempt: std::sync::Mutex::new(None),
         }
+    }
+
+    fn set_play_intent(&self, playing: bool) {
+        self.play_intent.store(playing, Ordering::Release);
+        self.auto_resume_pending.store(false, Ordering::Release);
+        self.auto_resume_failures.store(0, Ordering::Release);
+        *self.auto_resume_next_attempt.lock().unwrap() = None;
     }
 
     pub async fn shutdown(&self) {
@@ -224,6 +245,25 @@ impl AudioService {
 
     pub async fn connect_to_streamer(&self, params: ConnectParams) -> Result<(), String> {
         let _transition = self.session_transition_lock.lock().await;
+        // A WebView auto-reconnect can race the background auto-resume triggered
+        // by the same Presence frame. If the session is already live and playing
+        // this exact PC, keep it instead of tearing it down and reconnecting again.
+        let active = self.active_route.lock().unwrap().clone();
+        if let Some(active) = active {
+            let requested_streamer = params.streamer_device_id.as_deref().unwrap_or("");
+            if !active.streamer_device_id.is_empty()
+                && active.streamer_device_id == requested_streamer
+                && active.target_ip.to_string() == params.ip
+                && matches!(self.session.session_info().await, Some(info) if info.is_playing)
+            {
+                tracing::info!(
+                    "[AudioService] Connect ignored: streamer {} at {} is already playing",
+                    active.streamer_device_id,
+                    active.target_ip
+                );
+                return Ok(());
+            }
+        }
         self.connect_to_streamer_locked(params, false).await
     }
 
@@ -352,6 +392,7 @@ impl AudioService {
         *self.last_route.lock().unwrap() = Some(route);
         *self.observed_peer.lock().unwrap() = None;
         *self.last_peer_presence.lock().unwrap() = Some(std::time::Instant::now());
+        self.set_play_intent(!start_paused);
 
         if start_paused {
             if let Err(error) = self.session.pause_playback().await {
@@ -383,12 +424,14 @@ impl AudioService {
         // when no live session exists (after `kill_playback` cleared the active
         // route following link loss). A notification-bar play uses this route to
         // rebuild the session without waiting for the WebView to thaw.
+        let mut matched_last_route = false;
         {
             let mut last_route = self.last_route.lock().unwrap();
             if let Some(route) = last_route.as_mut()
                 && !route.streamer_device_id.is_empty()
                 && route.streamer_device_id == device_id.0
             {
+                matched_last_route = true;
                 if route.target_ip != ip {
                     tracing::info!(
                         "[AudioService] Last route for streamer {} moved: {} -> {} ({})",
@@ -414,6 +457,9 @@ impl AudioService {
             })
         };
         let Some((current_ip, streamer_id)) = target else {
+            if matched_last_route {
+                self.schedule_auto_resume();
+            }
             return;
         };
 
@@ -471,6 +517,97 @@ impl AudioService {
     async fn rebind_active_session_to_peer(&self, peer: ObservedPeer) -> Result<bool, String> {
         let _transition = self.session_transition_lock.lock().await;
         self.rebind_active_session_locked(peer, None).await
+    }
+
+    /// Reconnect and resume the remembered PC after a link loss, driven purely
+    /// by Rust so a frozen WebView does not block the return-home resume.
+    fn schedule_auto_resume(self: &Arc<Self>) {
+        if !self.auto_resume_pending.load(Ordering::Acquire)
+            || !self.play_intent.load(Ordering::Acquire)
+        {
+            return;
+        }
+        if self.active_route.lock().unwrap().is_some() {
+            return;
+        }
+        if let Some(next) = *self.auto_resume_next_attempt.lock().unwrap()
+            && std::time::Instant::now() < next
+        {
+            return;
+        }
+        if self.peer_rebind_scheduled.swap(true, Ordering::AcqRel) {
+            return;
+        }
+
+        let service = Arc::clone(self);
+        tokio::spawn(async move {
+            match service.auto_resume_from_remembered_route().await {
+                Ok(true) => {
+                    tracing::info!("[AudioService] Auto-resumed playback from remembered route");
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    let failures = service.auto_resume_failures.fetch_add(1, Ordering::AcqRel) + 1;
+                    // 2s, 4s, 8s, 16s, 32s, then 60s. Presence frames arrive at
+                    // 1 Hz; the backoff keeps a rejected/failed reconnect from
+                    // hammering the PC once per second.
+                    let delay_secs = 2u64
+                        .saturating_mul(1u64 << failures.saturating_sub(1).min(5))
+                        .min(60);
+                    *service.auto_resume_next_attempt.lock().unwrap() = Some(
+                        std::time::Instant::now() + Duration::from_secs(delay_secs),
+                    );
+                    tracing::warn!(
+                        "[AudioService] Auto-resume attempt {} failed (retry in {}s): {}",
+                        failures,
+                        delay_secs,
+                        error
+                    );
+                }
+            }
+            service.peer_rebind_scheduled.store(false, Ordering::Release);
+        });
+    }
+
+    async fn auto_resume_from_remembered_route(&self) -> Result<bool, String> {
+        let _transition = self.session_transition_lock.lock().await;
+        if !self.auto_resume_pending.load(Ordering::Acquire)
+            || !self.play_intent.load(Ordering::Acquire)
+        {
+            return Ok(false);
+        }
+        if self.active_route.lock().unwrap().is_some() {
+            return Ok(false);
+        }
+        let Some(route) = self.last_route.lock().unwrap().clone() else {
+            return Ok(false);
+        };
+        if route.streamer_device_id.is_empty() {
+            return Ok(false);
+        }
+        tracing::info!(
+            "[AudioService] Auto-resume: rebuilding session to streamer {:?} at {}",
+            route.streamer_device_id,
+            route.target_ip,
+        );
+        self.connect_to_streamer_locked(
+            ConnectParams {
+                ip: route.target_ip.to_string(),
+                device_id: route.phone_device_id,
+                device_name: route.phone_device_name,
+                streamer_device_id: Some(route.streamer_device_id.clone()),
+                streamer_device_name: Some(route.streamer_device_name.clone()),
+                exclusive_mode: route.exclusive_mode,
+                jitter_config: route.jitter_config,
+                bitrate: route.bitrate,
+                phone_network_link: route.phone_network_link,
+            },
+            false,
+        )
+        .await?;
+        self.notifier
+            .emit_auto_resumed(route.target_ip.to_string(), route.streamer_device_id);
+        Ok(true)
     }
 
     /// Reconnect the live session to a newly observed address for the same PC.
@@ -551,11 +688,30 @@ impl AudioService {
         *self.last_route.lock().unwrap() = None;
         *self.observed_peer.lock().unwrap() = None;
         *self.last_peer_presence.lock().unwrap() = None;
+        self.set_play_intent(false);
 
         self.is_streaming.store(false, Ordering::Relaxed);
         self.platform.set_streaming_flag(false);
         self.platform.sync_service(PlaybackState::Stopped, false);
         Ok(())
+    }
+
+    /// Explicit user Disconnect from a native control (notification / glasses)
+    /// when no WebView is alive: clear the remembered route and play intent so a
+    /// later Presence cannot auto-resume what the user just dismissed.
+    pub async fn user_disconnect(&self) -> Result<(), String> {
+        let route = self
+            .active_route
+            .lock()
+            .unwrap()
+            .clone()
+            .or_else(|| self.last_route.lock().unwrap().clone());
+        if let Some(route) = route {
+            self.disconnect_from_streamer(route.target_ip, route.phone_device_id)
+                .await
+        } else {
+            self.kill_playback().await
+        }
     }
 
     pub async fn start_audio_playback(
@@ -572,6 +728,7 @@ impl AudioService {
         if let Some(peer) = observed_peer {
             match self.rebind_active_session_locked(peer, Some(true)).await {
                 Ok(true) => {
+                    self.set_play_intent(true);
                     return Ok(self
                         .active_route
                         .lock()
@@ -596,6 +753,7 @@ impl AudioService {
                         .store(true, Ordering::Release);
                     return Err(error);
                 }
+                self.set_play_intent(true);
                 return Ok(self
                     .active_route
                     .lock()
@@ -610,6 +768,7 @@ impl AudioService {
 
             self.platform
                 .sync_service(PlaybackState::Playing, info.exclusive_mode);
+            self.set_play_intent(true);
             return Ok(self
                 .active_route
                 .lock()
@@ -647,7 +806,7 @@ impl AudioService {
             false,
         )
         .await?;
-
+        self.set_play_intent(true);
         Ok(Some(route.target_ip.to_string()))
     }
 
@@ -659,6 +818,8 @@ impl AudioService {
         let _transition = self.session_transition_lock.lock().await;
         tracing::info!("[AudioService] Pause playback");
         self.session.pause_playback().await?;
+        // Explicit user pause: do not auto-resume when the PC is next seen.
+        self.set_play_intent(false);
 
         self.platform.sync_service(PlaybackState::Paused, false);
         Ok(())
@@ -666,7 +827,12 @@ impl AudioService {
 
     pub async fn kill_playback(&self) -> Result<(), String> {
         let _transition = self.session_transition_lock.lock().await;
-        tracing::warn!("[AudioService] Kill playback (forced teardown)");
+        let resume_on_return = self.play_intent.load(Ordering::Acquire)
+            && self.last_route.lock().unwrap().is_some();
+        tracing::warn!(
+            "[AudioService] Kill playback (forced teardown, resume_on_return={})",
+            resume_on_return
+        );
         self.stop_link_recovery();
         self.session.stop_session().await;
         self.output_route_restart_pending
@@ -679,7 +845,19 @@ impl AudioService {
 
         self.is_streaming.store(false, Ordering::Relaxed);
         self.platform.set_streaming_flag(false);
-        self.platform.sync_service(PlaybackState::Stopped, false);
+        if resume_on_return {
+            // Keep the service + MediaSession alive in the paused/dormant state:
+            // locks and audio are released, but the process stays foreground so
+            // the next Presence can rebuild and resume without a background
+            // foreground-service start or a user tap.
+            self.auto_resume_pending.store(true, Ordering::Release);
+            self.auto_resume_failures.store(0, Ordering::Release);
+            *self.auto_resume_next_attempt.lock().unwrap() = None;
+            self.platform.sync_service(PlaybackState::Paused, false);
+        } else {
+            self.auto_resume_pending.store(false, Ordering::Release);
+            self.platform.sync_service(PlaybackState::Stopped, false);
+        }
         Ok(())
     }
 
@@ -688,6 +866,7 @@ impl AudioService {
         self.stop_link_recovery();
         self.output_route_restart_pending
             .store(false, Ordering::Release);
+        self.set_play_intent(false);
         self.is_streaming.store(false, Ordering::Relaxed);
         self.platform.set_streaming_flag(false);
         self.platform.sync_service(PlaybackState::Stopped, false);
@@ -1651,6 +1830,8 @@ async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
         session.take_calls();
         platform.take_calls();
 
+        // Explicit pause: kill_playback after this must NOT arm auto-resume.
+        service.stop_audio_playback(None, None).await.unwrap();
         service.kill_playback().await.unwrap();
         client.take_calls();
         session.take_calls();
@@ -1683,6 +1864,131 @@ async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
         assert_eq!(active.target_ip, "192.168.0.31".parse::<IpAddr>().unwrap());
         assert_eq!(active.phone_device_id.0, "phone-1");
         assert_eq!(active.bitrate, Some(128_000));
+    }
+
+    #[tokio::test]
+    async fn presence_after_kill_while_playing_auto_resumes_in_background() {
+        let session = Arc::new(MockSessionManager::new());
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let notifier = Arc::new(MockFrontendNotifier::new());
+        let service = Arc::new(make_service_with_notifier(
+            session.clone(),
+            client.clone(),
+            platform.clone(),
+            notifier.clone(),
+        ));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.0.29".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: Some(128_000),
+                phone_network_link: Some(NetworkLink::Wifi5Ghz),
+            })
+            .await
+            .unwrap();
+        assert!(service.play_intent.load(Ordering::Acquire));
+        client.take_calls();
+        session.take_calls();
+        platform.take_calls();
+        notifier.take_events();
+
+        // Link loss tears the stream down but remembers the play intent and
+        // leaves the foreground service in its paused/dormant state.
+        service.kill_playback().await.unwrap();
+        assert!(service.auto_resume_pending.load(Ordering::Acquire));
+        assert!(platform.take_calls().iter().any(|call| matches!(
+            call,
+            PlatformCall::SyncService {
+                state: PlaybackState::Paused,
+                ..
+            }
+        )));
+        client.take_calls();
+        session.take_calls();
+
+        // Phone returns home; the PC's Presence carries its current address.
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.0.31".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+
+        assert_eq!(client.take_calls().len(), 1, "auto-resume connects once");
+        assert!(session
+            .take_calls()
+            .iter()
+            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        let active = service
+            .active_route
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .clone();
+        assert_eq!(active.target_ip, "192.168.0.31".parse::<IpAddr>().unwrap());
+        assert_eq!(active.bitrate, Some(128_000));
+        assert!(!service.auto_resume_pending.load(Ordering::Acquire));
+        assert!(
+            notifier.take_events().iter().any(|event| matches!(
+                event,
+                FrontendEvent::AutoResumed { ip, streamer_device_id }
+                    if ip == "192.168.0.31" && streamer_device_id == "pc-1"
+            )),
+            "frontend must be told so it can cancel its own reconnect timer"
+        );
+    }
+
+    #[tokio::test]
+    async fn paused_session_does_not_auto_resume_after_kill() {
+        let session = Arc::new(MockSessionManager::new());
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session, client.clone(), platform.clone()));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.0.29".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: None,
+                phone_network_link: None,
+            })
+            .await
+            .unwrap();
+        service.stop_audio_playback(None, None).await.unwrap();
+        service.kill_playback().await.unwrap();
+        assert!(platform.take_calls().iter().any(|call| matches!(
+            call,
+            PlatformCall::SyncService {
+                state: PlaybackState::Stopped,
+                ..
+            }
+        )));
+        client.take_calls();
+
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.0.31".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        assert!(
+            client.take_calls().is_empty(),
+            "explicit pause must not be overridden by auto-resume"
+        );
+        assert!(!service.auto_resume_pending.load(Ordering::Acquire));
     }
 
     #[tokio::test]

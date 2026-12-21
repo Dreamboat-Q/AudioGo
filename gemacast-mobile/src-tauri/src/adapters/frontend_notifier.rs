@@ -50,6 +50,22 @@ impl FrontendNotifier for TauriFrontendNotifier {
         let _ = self.app_handle.emit("streamer-connected", ip);
     }
 
+    fn emit_auto_resumed(&self, ip: String, streamer_device_id: String) {
+        #[derive(serde::Serialize, Clone)]
+        #[serde(rename_all = "camelCase")]
+        struct AutoResumed {
+            ip: String,
+            streamer_device_id: String,
+        }
+        let _ = self.app_handle.emit(
+            "auto-resumed",
+            AutoResumed {
+                ip,
+                streamer_device_id,
+            },
+        );
+    }
+
     fn emit_audio_telemetry(
         &self,
         latency: f32,

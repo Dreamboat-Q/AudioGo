@@ -129,7 +129,7 @@ fn execute_in_backend(command: &str, audio: Arc<AudioService>, app: AppHandle) {
                 false
             }
             "DISCONNECT" => {
-                if let Err(error) = audio.kill_playback().await {
+                if let Err(error) = audio.user_disconnect().await {
                     tracing::warn!("[IPC] backend DISCONNECT failed: {error}");
                 }
                 false

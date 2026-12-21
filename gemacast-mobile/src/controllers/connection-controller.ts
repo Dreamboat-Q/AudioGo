@@ -661,6 +661,70 @@ export class ConnectionController {
     return true;
   }
 
+  /**
+   * Re-attach the UI to the session Rust rebuilt and resumed by itself when the
+   * phone came back onto the home Wi-Fi. Cancels any JS auto-reconnect timer
+   * that was queued by the same Presence frame, so both paths don't race.
+   */
+  adoptAutoResumed(ip: string, streamerDeviceId: string): void {
+    const state = store.getState();
+    if (state.status === Status.Connected || state.status === Status.Playing) return;
+
+    const matched =
+      state.lastConnectedStreamer?.deviceId === streamerDeviceId
+        ? state.lastConnectedStreamer
+        : state.discoveredStreamers.find((candidate) => candidate.deviceId === streamerDeviceId);
+    const base = matched ?? state.lastConnectedStreamer;
+    if (!base) return;
+
+    this.cancelScheduledAutoReconnect();
+    this.autoReconnectNextAttemptAt = 0;
+
+    const port = base.addr.includes(':') ? base.addr.slice(base.addr.indexOf(':')) : ':0';
+    const streamer: DiscoveredStreamer = {
+      ...base,
+      deviceId: streamerDeviceId || base.deviceId,
+      deviceName:
+        state.discoveredStreamers.find((candidate) => candidate.deviceId === streamerDeviceId)
+          ?.deviceName ?? base.deviceName,
+      addr: `${ip}${port}`,
+      isOffline: false,
+    };
+    const discovered = state.discoveredStreamers.some(
+      (candidate) => candidate.deviceId === streamer.deviceId,
+    )
+      ? state.discoveredStreamers.map((candidate) =>
+          candidate.deviceId === streamer.deviceId ? streamer : candidate,
+        )
+      : [...state.discoveredStreamers, streamer];
+
+    store.getState().patch({
+      connectedStreamer: streamer,
+      lastConnectedStreamer: streamer,
+      connectingStreamerId: null,
+      discoveredStreamers: discovered,
+      status: Status.Playing,
+      connectionHealth: 'ok',
+      reconnectAttempts: 0,
+      isLoading: false,
+      isSuspended: false,
+    });
+    console.info('[Session] Auto-resumed background playback for', streamer.deviceName, 'at', ip);
+    saveLastStreamer(streamer);
+    rememberPcName(streamer.deviceId, streamer.deviceName);
+
+    void this.fetchAudioSources(streamer);
+    void this.refreshProcessList(streamer);
+    tauriBridge
+      .getNetworkLinkPair()
+      .then((pair) => {
+        store.getState().setNetworkLinkPair(pair);
+        void this.resolveAutoPreset();
+      })
+      .catch((e) => console.warn('Failed to fetch network link pair:', e));
+    this.startLinkRefresh();
+  }
+
   async linkLost() {
     const state = store.getState();
     if (
@@ -690,7 +754,10 @@ export class ConnectionController {
     });
     store.getState().resetMetrics();
 
-    await tauriBridge.notifyStreamingStopped().catch(console.warn);
+    // Do not call notify_streaming_stopped here: it forces the Android service
+    // to STOPPED and would wipe the paused/dormant notification. kill_playback
+    // itself decides between STOPPED (explicit pause/disconnect) and PAUSED
+    // (playing intent remembered for background auto-resume).
     await tauriBridge.killPlayback().catch(console.warn);
 
     if (!streamer) return;
@@ -703,7 +770,14 @@ export class ConnectionController {
 
   async linkRecovered(deviceRegistered: boolean | null) {
     const state = store.getState();
-    if (state.status === Status.Connected || state.status === Status.Connecting) return;
+    if (
+      state.status === Status.Connected ||
+      state.status === Status.Connecting ||
+      state.status === Status.Playing ||
+      state.status === Status.Paused
+    ) {
+      return;
+    }
 
     const lastStreamer = state.lastConnectedStreamer;
     if (!lastStreamer || !state.settings.autoReconnect || state.isSuspended) return;
