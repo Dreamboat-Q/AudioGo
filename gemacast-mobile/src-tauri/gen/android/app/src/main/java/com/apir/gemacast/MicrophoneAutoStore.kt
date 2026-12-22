@@ -33,9 +33,16 @@ internal object MicrophoneAutoStore {
     private const val KEY_AUTO_YIELD = "auto_yield"
     private const val KEY_AUTO_RESUME = "auto_resume"
     private const val KEY_PREFER_BLUETOOTH = "prefer_bluetooth"
+    private const val KEY_PREFER_BUILTIN_146 = "prefer_builtin_146"
 
     fun load(context: Context): MicrophoneAutoSettings {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // 1.4.6: default to the phone's built-in microphone. It keeps A2DP
+        // high-quality playback running alongside the microphone and starts
+        // immediately without the ~1.3 s Bluetooth SCO handshake. Users can
+        // still explicitly opt back into the glasses microphone in settings.
+        val preferBluetooth = prefs.getBoolean(KEY_PREFER_BUILTIN_146, false) &&
+            prefs.getBoolean(KEY_PREFER_BLUETOOTH, false)
         return MicrophoneAutoSettings(
             enabled = prefs.getBoolean(KEY_ENABLED, false),
             pcId = prefs.getString(KEY_PC_ID, "").orEmpty(),
@@ -50,7 +57,7 @@ internal object MicrophoneAutoStore {
                 inputSource = prefs.getString(KEY_INPUT_SOURCE, "MIC") ?: "MIC",
                 autoYield = prefs.getBoolean(KEY_AUTO_YIELD, true),
                 autoResume = prefs.getBoolean(KEY_AUTO_RESUME, true),
-                preferBluetoothMic = prefs.getBoolean(KEY_PREFER_BLUETOOTH, true),
+                preferBluetoothMic = preferBluetooth,
             ),
         )
     }
@@ -75,7 +82,7 @@ internal object MicrophoneAutoStore {
                 inputSource = payload.optString("inputSource", "MIC"),
                 autoYield = payload.optBoolean("autoYield", true),
                 autoResume = payload.optBoolean("autoResume", true),
-                preferBluetoothMic = payload.optBoolean("preferBluetoothMic", true),
+                preferBluetoothMic = payload.optBoolean("preferBluetoothMic", false),
             ),
         )
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -93,6 +100,7 @@ internal object MicrophoneAutoStore {
             .putBoolean(KEY_AUTO_YIELD, settings.config.autoYield)
             .putBoolean(KEY_AUTO_RESUME, settings.config.autoResume)
             .putBoolean(KEY_PREFER_BLUETOOTH, settings.config.preferBluetoothMic)
+            .putBoolean(KEY_PREFER_BUILTIN_146, true)
             .apply()
         return settings
     }

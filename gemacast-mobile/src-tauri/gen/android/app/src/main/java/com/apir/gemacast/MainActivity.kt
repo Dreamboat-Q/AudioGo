@@ -149,7 +149,7 @@ class MainActivity : TauriActivity() {
                 putExtra("MIC_INPUT_SOURCE", request.optString("inputSource", "MIC"))
                 putExtra("MIC_AUTO_YIELD", request.optBoolean("autoYield", true))
                 putExtra("MIC_AUTO_RESUME", request.optBoolean("autoResume", true))
-                putExtra("MIC_PREFER_BLUETOOTH", request.optBoolean("preferBluetoothMic", true))
+                putExtra("MIC_PREFER_BLUETOOTH", request.optBoolean("preferBluetoothMic", false))
             }
             startForegroundService(intent)
             "STARTED"

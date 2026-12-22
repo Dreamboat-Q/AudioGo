@@ -18,7 +18,7 @@ const INITIAL_STATE: MicrophoneCaptureState = {
   aec: false,
   inputDeviceName: '手机内置麦克风',
   inputBluetooth: false,
-  preferBluetoothMic: true,
+  preferBluetoothMic: false,
   autoEnabled: true,
   autoArmed: false,
   autoDemand: false,
@@ -40,6 +40,7 @@ type PersistedMicSettings = {
   preferBluetoothMic: boolean;
   autoEnabled: boolean;
   gainCalibrated144: boolean;
+  preferBuiltin146: boolean;
 };
 
 const DEFAULT_MIC_SETTINGS: PersistedMicSettings = {
@@ -51,9 +52,10 @@ const DEFAULT_MIC_SETTINGS: PersistedMicSettings = {
   inputSource: 'MIC',
   autoYield: true,
   autoResume: true,
-  preferBluetoothMic: true,
+  preferBluetoothMic: false,
   autoEnabled: true,
   gainCalibrated144: true,
+  preferBuiltin146: true,
 };
 
 function loadMicSettings(): PersistedMicSettings {
@@ -66,12 +68,19 @@ function loadMicSettings(): PersistedMicSettings {
     // Bluetooth boost. That fixed boost is gone and software AGC now sets the
     // speech level, so reset the old -5 dB value to 0 dB once.
     if (parsed.gainCalibrated144 !== true && gainDb === -5) gainDb = 0;
+    // v1.4.6: default to the phone's built-in microphone. It starts
+    // immediately and keeps A2DP media playing in high quality; the glasses
+    // microphone forces the Bluetooth call channel and has to mute media.
+    const preferBluetoothMic =
+      parsed.preferBuiltin146 === true ? parsed.preferBluetoothMic === true : false;
     return {
       ...DEFAULT_MIC_SETTINGS,
       ...parsed,
       gainDb,
       inputSource: typeof parsed.inputSource === 'string' ? parsed.inputSource : 'MIC',
+      preferBluetoothMic,
       gainCalibrated144: true,
+      preferBuiltin146: true,
     };
   } catch {
     return DEFAULT_MIC_SETTINGS;
@@ -142,6 +151,7 @@ export function PhoneMicrophone() {
           preferBluetoothMic,
           autoEnabled,
           gainCalibrated144: true,
+          preferBuiltin146: true,
         } satisfies PersistedMicSettings),
       );
     } catch {
@@ -414,7 +424,7 @@ export function PhoneMicrophone() {
         <span className="min-w-0">
           <span className="block font-medium">自动开启</span>
           <span className="mt-0.5 block text-[11px] text-muted-foreground">
-            电脑上的微信、QQ、会议软件开始用“CABLE Output”麦克风时，约 0.1 秒内自动开始收音；蓝牙眼镜连接期间先用手机麦克风顶上，眼镜就绪后无缝切回眼镜麦克风；电脑用完后自动停止，不占带宽也不耗电。
+            电脑上的微信、QQ、会议软件开始用“CABLE Output”麦克风时，自动用手机内置麦克风收音；内置麦不占蓝牙通话通道，电脑→手机的高清播放可以同时继续，不需要等蓝牙握手。电脑用完后自动停止。
           </span>
         </span>
         <input
@@ -567,7 +577,7 @@ export function PhoneMicrophone() {
               />
             </label>
             <p className="mt-2 text-[11px] text-muted-foreground">
-              连接蓝牙眼镜或耳机时自动改用其麦克风，断开后自动切回手机内置麦克风。蓝牙麦克风会自动使用“语音通话”路由，确保眼镜麦克风真正被选中；输入增益默认 0 dB，自动增益按说话电平调节到约 -18 dBFS，峰值限幅保留约 1 dB 余量，减少削波并提高电脑端语音识别率。
+              默认关闭：用手机内置麦克风，启动快且能一边高清播放一边收音。打开后改用蓝牙眼镜/耳机麦克风——蓝牙同一时刻只能走一条高清通道，麦克风会占用通话通道，播放必须先静音（和 AudioRelay / audio-share 一样），停止麦克风后自动重建播放并恢复高清声音。
             </p>
           </div>
           <div className="border-t border-border/60 pt-3">

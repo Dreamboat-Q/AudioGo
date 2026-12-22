@@ -1,5 +1,13 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-22（第三十一轮）— 自动麦克风默认内置麦/不降质/停麦恢复，发布 1.4.6
+
+- 起因：用户反馈 1.4.5 自动麦体感延迟约 2.5 秒、开麦时播放呈“收音机全损音质”、停麦后完全无声必须开关一次麦克风；用户明确说明 Mi TV 静音/解除静音是手动切眼镜/音响独播，不要改播放设备路由，也不要管妙想桌面。
+- 结论：蓝牙眼镜 HFP/SCO 麦克风与 A2DP 高清播放无法并行（AudioRelay/audio-share 也是开麦静音媒体）。1.4.6 自动模式默认改用手机内置麦（不占通话通道）；手动切眼镜麦时开麦静音媒体、停麦恢复并重建播放流。
+- 代码：默认 `preferBluetoothMic=false`（四端默认值 + `prefer_builtin_146`/`preferBuiltin146` 迁移）；`MicrophoneCapture.muteMediaVolumeOnSco()` 取代提音量；`captureLoop` finally 释放蓝牙路由后 `onBluetoothRouteReleased` → `GemaCastService` 发 `OUTPUT_ROUTE_CHANGED` → Rust 重建 AAudio；`mic_demand_beacon.rs` 轮询 100→50 ms。
+- 实测自动内置麦：PC `in_use=true` 到手机采集/PC 反连约 80 ms；`preroll_test3.wav` t=0–1 s RMS -30.0 dBFS/峰值 -8.4 dBFS（不再吞首秒）；收音时 `Active communication device=bt_a2dp`、`STREAM_MUSIC Muted:false/Devices:bt_a2dp`，日志 `Mic level route=手机内置麦克风`；停麦立即断开。眼镜麦手动分支编译通过但未真机切换实测。
+- 1.4.6 三资产归档 `Downloads\doubao\AudioGo\1.4.6\`；PC 已静默安装 1.4.6（FileVersion 1.4.6，SHA256 与 portable 一致）、手机已装（versionCode 1004006）。手机方向锁在本轮开始时读数为 `accelerometer_rotation=1 / user_rotation=0`（本轮未修改任何方向相关设置）。
+
 ## 2026-12-22（第三十轮）— 自动麦克风提速/开麦有声/清晰度增强，发布 1.4.5
 
 - PC `mic_demand_beacon` 轮询 100 ms、状态变化立即发 start/stop；手机 `AUTO_MIC_DEMAND_TIMEOUT_MS=1500`；`startMicrophoneCapture` 先起采集线程再刷通知。

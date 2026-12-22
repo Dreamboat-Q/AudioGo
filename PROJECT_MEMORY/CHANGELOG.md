@@ -1,5 +1,14 @@
 # Project memory changelog
 
+## 2026-12-22（第三十一轮）— 自动麦克风默认内置麦/开麦不再降质/停麦重建播放流，发布 1.4.6
+
+- **默认内置麦**：`MicrophoneConfig.preferBluetoothMic`、`START_MICROPHONE`、`MainActivity.configureAutoMicrophone`、`PhoneMicrophone.INITIAL_STATE/DEFAULT_MIC_SETTINGS` 默认改 `false`；`MicrophoneAutoStore`/`PhoneMicrophone` 加 `prefer_builtin_146`/`preferBuiltin146` 一次性迁移旧用户的 `true` 到 `false`，设置里仍可手动切回眼镜麦。
+- **开麦静音媒体 + 停麦重建播放流**：`MicrophoneCapture.muteMediaVolumeOnSco()` 进入 SCO 时保存并把 `STREAM_MUSIC` 置 0，退出恢复原 SCO 桶值；`captureLoop` finally 在释放通信路由后回调 `onBluetoothRouteReleased`，`GemaCastService` 发 `OUTPUT_ROUTE_CHANGED` 通知 Rust `run_output_route_restart_loop` 重建会话/AAudio 流（修复停麦后旧流仍绑死 SCO 导致无声）。
+- **PC 轮询**：`mic_demand_beacon.rs` `POLL_INTERVAL` 100→50 ms，`IDLE_BEACON_EVERY_TICKS` 50→100。
+- **实测（1.4.6）**：PC `in_use=true` 10:10:14.729 → 手机自动采集 18:10:15.677（手机钟快约 0.95 s）→ PC `Android microphone connected` 10:10:14.810，约 80 ms；`preroll_test3.wav` 0–1 s RMS -30.0 dBFS/峰值 -8.4 dBFS，2–4 s 持续有语音电平，前 1 秒不再空白。收音中 `dumpsys audio`：`Active communication device: bt_a2dp`、`STREAM_MUSIC Muted:false/streamVolume:30/Devices:bt_a2dp`；日志 `Mic level route=手机内置麦克风`；无新增 SCO 路由。停止后 18:10:24.805 `demand ended -> auto capture stopped`，PC 10:10:23.769 断开。
+- **验证范围**：自动内置麦真机实测通过；眼镜麦手动模式（静音媒体、停麦重建播放）编译通过未真机切换实测。前端 `bun test` 354 pass / 0 fail。
+- **发布物**：三资产归档 `Downloads\doubao\AudioGo\1.4.6\`——Setup 4,800,009 B `7C93F557…F25053`；portable 11,915,776 B `EA02706F…C4AC4F`；APK 19,793,568 B `7A7F205D…B7847B`（versionName 1.4.6 / versionCode 1004006，CN=AudioGo，16 KB 对齐）。PC 已静默覆盖安装运行 1.4.6，手机已 `adb install -r 1.4.6`。
+
 ## 2026-12-22（第三十轮）— 自动麦克风吞字/开麦无声/识别增强修复，发布 1.4.5
 
 - **100 ms 需求检测 + 立即 stop 信标**：`mic_demand_beacon.rs` POLL 500→100 ms；修复 `last_in_use` 提前赋值导致停止后等空闲 tick 的问题；手机 `AUTO_MIC_DEMAND_TIMEOUT_MS` 3500→1500 ms；`GemaCastService.startMicrophoneCapture` 先启动采集线程再刷新通知，省约 100–200 ms。

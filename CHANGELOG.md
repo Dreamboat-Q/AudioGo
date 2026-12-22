@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.4.6 (2026-12-22)
+
+> 自动麦克风默认改用手机内置麦：不占蓝牙通话通道，收音时可继续 A2DP 高清播放，启动不再等约 1.4 秒 SCO 握手；手动切到眼镜麦时开麦静音媒体、停麦恢复并重建播放流；PC 端占用检测提速到 50 ms。
+
+### 自动麦克风与播放
+
+- 自动模式默认 `preferBluetoothMic=false`（手机端旧设置一次性迁移，设置里仍可手动勾选眼镜麦）；内置麦使用 `AudioSource.MIC`，不调用 `setCommunicationDevice`/SCO，电脑→手机保持 A2DP 高清播放。
+- 蓝牙麦克风路径 `raiseMediaVolumeOnSco` 改为 `muteMediaVolumeOnSco`：进入 SCO 后保存并静音 `STREAM_MUSIC`（避免 8/16 kHz 收音机音质），停止时恢复原值、释放通信路由，并通过 `OUTPUT_ROUTE_CHANGED` 通知桌面端重建 AAudio 播放流，修复停麦后无声。
+- PC 端 `mic_demand_beacon` 轮询 100 ms → 50 ms（空闲重发仍 5 秒）。
+- 实测：`in_use=true` 到手机采集约 80 ms，录音 0–1 秒已有有效语音电平；收音期间 `Active communication device=bt_a2dp`、`STREAM_MUSIC Muted:false`。
+- 完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.6.md`。
+
 ## 1.4.5 (2026-12-22)
 
 > 自动麦克风前 1–2 秒先用手机内置麦克风顶上再无缝切眼镜麦克风；修复开麦时播放被 MIUI SCO 音量桶置 0 导致无声；加入按你声音特点调的低切+2.4k/4k 清晰度增强；启动/停止延迟压到约 0.1–0.3 秒。

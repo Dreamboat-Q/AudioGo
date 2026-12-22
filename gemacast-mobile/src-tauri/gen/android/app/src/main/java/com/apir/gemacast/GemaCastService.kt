@@ -717,6 +717,14 @@ class GemaCastService : Service() {
                     }
                 }
             },
+            onBluetoothRouteReleased = {
+                // MIUI leaves the existing AAudio track attached to the dead SCO
+                // endpoint after the Bluetooth microphone stops. Tell Rust to
+                // rebuild the output session on A2DP so sound resumes without
+                // the user toggling the microphone on and off.
+                android.util.Log.i("GemaCastMic", "Bluetooth route released -> rebuilding playback stream")
+                sendUdpCommand("OUTPUT_ROUTE_CHANGED")
+            },
         )
         captureHolder[0] = capture
         microphoneCapture = capture
@@ -999,7 +1007,7 @@ class GemaCastService : Service() {
                 inputSource = intent.getStringExtra("MIC_INPUT_SOURCE") ?: "MIC",
                 autoYield = intent.getBooleanExtra("MIC_AUTO_YIELD", true),
                 autoResume = intent.getBooleanExtra("MIC_AUTO_RESUME", true),
-                preferBluetoothMic = intent.getBooleanExtra("MIC_PREFER_BLUETOOTH", true),
+                preferBluetoothMic = intent.getBooleanExtra("MIC_PREFER_BLUETOOTH", false),
             )
             microphoneAutoStarted = false
             MicrophoneAutoStore.updateEndpoint(applicationContext, host, port)

@@ -36,7 +36,7 @@ internal data class MicrophoneConfig(
     val inputSource: String = "MIC",
     val autoYield: Boolean = true,
     val autoResume: Boolean = true,
-    val preferBluetoothMic: Boolean = true,
+    val preferBluetoothMic: Boolean = false,
 )
 
 internal data class MicrophoneEffectsState(
@@ -73,6 +73,7 @@ internal class MicrophoneCapture(
     private val onConnectionState: (Boolean) -> Unit,
     private val onYield: (Boolean, String?) -> Unit,
     private val onInputDevice: (String, Boolean) -> Unit,
+    private val onBluetoothRouteReleased: () -> Unit = {},
 ) {
     companion object {
         private const val TAG = "GemaCastMic"
@@ -424,7 +425,9 @@ internal class MicrophoneCapture(
             // stop() requests shutdown.
         } finally {
             unregisterCallbacks()
+            val hadBluetoothRoute = bluetoothRouteActive || routeSnapshot != null || scoRequestedByUs
             deactivateBluetoothRoute()
+            if (hadBluetoothRoute) onBluetoothRouteReleased()
             activeRoute = null
             try { socket?.close() } catch (_: Exception) {}
             socket = null
@@ -673,7 +676,7 @@ internal class MicrophoneCapture(
                 if (selected?.id == device.id) {
                     lastBluetoothProbeFailedAt = 0L
                     Log.i(TAG, "Bluetooth communication device selected: ${bluetoothLabel(device)}")
-                    raiseMediaVolumeOnSco()
+                    muteMediaVolumeOnSco()
                     return true
                 }
                 Log.w(TAG, "Timed out waiting for Bluetooth communication device: ${bluetoothLabel(device)}")
@@ -705,32 +708,30 @@ internal class MicrophoneCapture(
         }
         lastBluetoothProbeFailedAt = 0L
         Log.i(TAG, "Bluetooth SCO requested: ${bluetoothLabel(device)}")
-        raiseMediaVolumeOnSco()
+        muteMediaVolumeOnSco()
         return true
     }
 
     /**
-     * With a Bluetooth mic active Android routes STREAM_MUSIC to the SCO headset.
-     * MIUI keeps the SCO media volume bucket at 0 by default, which makes
-     * AudioGo's player muted (source:streamVolume) even though it is "playing".
-     * While our SCO route owns the microphone, mirror the user's A2DP music
-     * index onto the SCO bucket so playback remains audible; restore the old
-     * SCO index before releasing the route.
+     * A Bluetooth headset cannot carry A2DP high-quality media and its HFP/SCO
+     * microphone at the same time. AudioRelay / audio-share mute playback while
+     * the headset microphone is active; do the same instead of forcing media
+     * through the 8/16 kHz phone-call channel. Save the current SCO bucket so
+     * the old value can be restored before the communication route is cleared;
+     * afterwards GemaCastService asks Rust to rebuild the output stream so the
+     * existing AAudio track is not left attached to the dead SCO endpoint.
      */
-    private fun raiseMediaVolumeOnSco() {
+    private fun muteMediaVolumeOnSco() {
         if (scoMusicVolumeBefore != null) return
         try {
             val originalSco = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val target = (musicVolumeBeforeRoute ?: originalSco)
-                .coerceAtLeast(1)
-                .coerceAtMost(audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
             scoMusicVolumeBefore = originalSco
-            if (target > originalSco) {
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-                Log.i(TAG, "SCO media volume raised $originalSco -> $target so playback stays audible with mic")
+            if (originalSco != 0) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                Log.i(TAG, "SCO media muted $originalSco -> 0 while Bluetooth microphone is active")
             }
         } catch (error: Exception) {
-            Log.w(TAG, "Could not raise SCO media volume", error)
+            Log.w(TAG, "Could not mute media during Bluetooth microphone capture", error)
         }
     }
 

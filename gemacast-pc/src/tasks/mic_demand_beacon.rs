@@ -21,10 +21,10 @@ use tokio::task::JoinSet;
 use crate::state::{PhoneEndpointTracker, SharedMapDeviceRegistry};
 use crate::traits::DeviceRegistry;
 
-// 100 ms keeps WeChat/IME voice input startup close to instant while still
-// being cheap: a single COM session enumeration costs well under a millisecond.
-const POLL_INTERVAL: Duration = Duration::from_millis(100);
-const IDLE_BEACON_EVERY_TICKS: u64 = 50;
+// 50 ms halves the detection latency on top of the 100 ms pass while remaining
+// cheap: a single COM session enumeration costs well under a millisecond.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+const IDLE_BEACON_EVERY_TICKS: u64 = 100;
 
 #[derive(Serialize)]
 struct MicDemandPacket<'a> {
