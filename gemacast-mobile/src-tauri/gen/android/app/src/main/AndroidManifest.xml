@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android 13+ : without this the foreground-service media notification is
          silently dropped, which takes the lock-screen / notification play
          controls (and the glasses' double-tap wake) with it. -->
@@ -26,7 +28,7 @@
             android:name=".GemaCastService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback"
+            android:foregroundServiceType="mediaPlayback|microphone"
             android:stopWithTask="false" />
 
         <!-- Quick Settings toggle: tap while streaming stops it; tap while idle

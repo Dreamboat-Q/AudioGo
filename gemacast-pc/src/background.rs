@@ -344,7 +344,10 @@ impl EngineReady {
 
         let mut set = JoinSet::new();
 
-        // Reverse microphone transport is deferred; do not bind its TCP listener in this release.
+        // Phone -> PC microphone: receives 48 kHz mono PCM16 over TCP 17878 and
+        // renders it to VB-Audio Virtual Cable's "CABLE Input" playback endpoint.
+        #[cfg(target_os = "windows")]
+        crate::tasks::reverse_mic_server::spawn(&mut set);
 
         tracing::info!("Spawning all background tasks...");
 

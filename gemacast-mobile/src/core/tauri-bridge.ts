@@ -169,4 +169,37 @@ export const tauriBridge = {
    * `null` when nothing is connected.
    */
   getActiveSession: () => invoke<ActiveSessionSnapshot | null>('get_active_session'),
+
+  requestMicrophonePermission: () => invoke<string>('request_microphone_permission'),
+
+  getMicrophoneCaptureState: () => invoke<MicrophoneCaptureState>('get_microphone_capture_state'),
+
+  startMicrophoneCapture: (args: {
+    host: string;
+    port?: number;
+    gainDb?: number;
+    limiter?: boolean;
+    noiseSuppression?: boolean;
+    agc?: boolean;
+    aec?: boolean;
+    inputSource?: string;
+    autoYield?: boolean;
+    autoResume?: boolean;
+  }) => invoke('start_microphone_capture', args),
+
+  stopMicrophoneCapture: () => invoke('stop_microphone_capture'),
+};
+
+export type MicrophoneCaptureState = {
+  permission: string;
+  active: boolean;
+  yielded: boolean;
+  yieldReason: string | null;
+  autoResume: boolean;
+  peakDb: number;
+  rmsDb: number;
+  error: string | null;
+  noiseSuppression: boolean;
+  agc: boolean;
+  aec: boolean;
 };

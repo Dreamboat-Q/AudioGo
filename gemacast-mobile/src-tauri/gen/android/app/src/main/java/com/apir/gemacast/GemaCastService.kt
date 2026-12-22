@@ -1,5 +1,6 @@
 package com.apir.gemacast
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -41,6 +42,18 @@ class GemaCastService : Service() {
         @Volatile
         var isRunning = false
             private set
+
+        // Phone -> PC microphone state. Read by MainActivity.getMicrophoneCaptureState().
+        @Volatile var microphoneActive = false
+        @Volatile var microphoneYielded = false
+        @Volatile var microphoneYieldReason: String? = null
+        @Volatile var microphoneAutoResume = true
+        @Volatile var microphonePeakDb = -96f
+        @Volatile var microphoneRmsDb = -96f
+        @Volatile var microphoneError: String? = null
+        @Volatile var microphoneNoiseSuppression = false
+        @Volatile var microphoneAgc = false
+        @Volatile var microphoneAec = false
 
         /**
          * How long a paused stream keeps its MediaSession and notification.
@@ -99,6 +112,9 @@ class GemaCastService : Service() {
      * MediaSession so a glasses double-tap is still delivered as PLAY.
      */
     private var sourceIdle = false
+
+    /** Independent phone -> PC microphone capture; null while the feature is off. */
+    @Volatile private var microphoneCapture: MicrophoneCapture? = null
 
     /** True once the user hits Disconnect; then a stop really releases everything. */
     private var disconnectRequested = false
@@ -441,13 +457,211 @@ class GemaCastService : Service() {
         }
     }
 
+    private fun foregroundServiceTypes(): Int {
+        var types = 0
+        if (isRunning || mediaSession != null) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        }
+        if (microphoneActive || microphoneCapture?.isRunning == true) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
+        return types
+    }
+
+    private fun startForegroundWithTypes(notification: Notification, types: Int) {
+        if (types == 0) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, types)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun buildMicrophoneOnlyNotification(): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingOpenIntent = PendingIntent.getActivity(
+            this, 0, openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopMicIntent = Intent(this, GemaCastService::class.java).apply {
+            action = "STOP_MICROPHONE"
+        }
+        val pendingStopMic = PendingIntent.getService(
+            this, 6, stopMicIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val text = when {
+            microphoneYielded -> if (microphoneAutoResume) {
+                "已让给手机本地应用，结束后自动恢复"
+            } else {
+                "已让给手机本地应用，点开 AudioGo 手动恢复"
+            }
+            microphoneError != null -> microphoneError
+            else -> "正在把手机麦克风发送到电脑…"
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("AudioGo 麦克风")
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat_audio)
+            .setContentIntent(pendingOpenIntent)
+            .setOngoing(true)
+            .setSilent(true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止麦克风", pendingStopMic)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+
+    private fun showMicrophoneOnlyNotification() {
+        startForegroundWithTypes(
+            buildMicrophoneOnlyNotification(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        )
+    }
+
+    private fun refreshForegroundNotification() {
+        if (isRunning || mediaSession != null) {
+            buildAndShowNotification()
+        } else if (microphoneActive || microphoneCapture?.isRunning == true) {
+            showMicrophoneOnlyNotification()
+        }
+    }
+
+    private fun stopMicrophoneForegroundIfIdle() {
+        if (isRunning || mediaSession != null) {
+            buildAndShowNotification()
+            return
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        stopSelf()
+    }
+
+    private fun resetMicrophoneState() {
+        microphoneActive = false
+        microphoneYielded = false
+        microphoneYieldReason = null
+        microphonePeakDb = -96f
+        microphoneRmsDb = -96f
+        microphoneError = null
+        microphoneNoiseSuppression = false
+        microphoneAgc = false
+        microphoneAec = false
+    }
+
+    private fun releaseMicrophoneCapture() {
+        val capture = microphoneCapture
+        microphoneCapture = null
+        try { capture?.stop() } catch (_: Exception) {}
+        resetMicrophoneState()
+    }
+
+    private fun startMicrophoneCapture(host: String, port: Int, config: MicrophoneConfig) {
+        val existing = microphoneCapture
+        if (existing != null && existing.isRunning) {
+            // Already capturing but yielded to a local app: let the user resume now.
+            existing.resumeFromYield()
+            microphoneYielded = false
+            microphoneYieldReason = null
+            microphoneError = null
+            outputRouteHandler.post { refreshForegroundNotification() }
+            return
+        }
+
+        microphoneAutoResume = config.autoResume
+        resetMicrophoneState()
+        microphoneActive = true
+        // Enter the microphone foreground type synchronously in onStartCommand,
+        // before the worker thread starts, so startForegroundService never times out.
+        refreshForegroundNotification()
+
+        val captureHolder = arrayOfNulls<MicrophoneCapture>(1)
+        val capture = MicrophoneCapture(
+            applicationContext,
+            host,
+            port,
+            config,
+            onError = { message ->
+                microphoneActive = false
+                microphoneError = message
+                microphonePeakDb = -96f
+                microphoneRmsDb = -96f
+                microphoneNoiseSuppression = false
+                microphoneAgc = false
+                microphoneAec = false
+                if (microphoneCapture === captureHolder[0]) {
+                    microphoneCapture = null
+                    outputRouteHandler.post { stopMicrophoneForegroundIfIdle() }
+                }
+            },
+            onLevel = { peak, rms ->
+                microphoneActive = true
+                microphonePeakDb = peak
+                microphoneRmsDb = rms
+            },
+            onEffects = { effects ->
+                microphoneNoiseSuppression = effects.noiseSuppression
+                microphoneAgc = effects.agc
+                microphoneAec = effects.aec
+            },
+            onConnectionState = { connected ->
+                microphoneError = if (connected) null else "正在重连电脑…"
+                outputRouteHandler.post {
+                    if (microphoneActive || microphoneCapture?.isRunning == true) refreshForegroundNotification()
+                }
+            },
+            onYield = { yielded, reason ->
+                microphoneYielded = yielded
+                microphoneYieldReason = reason
+                if (yielded) {
+                    microphoneError = null
+                    microphonePeakDb = -96f
+                    microphoneRmsDb = -96f
+                    microphoneNoiseSuppression = false
+                    microphoneAgc = false
+                    microphoneAec = false
+                }
+                outputRouteHandler.post {
+                    if (microphoneActive || microphoneCapture?.isRunning == true) refreshForegroundNotification()
+                }
+            },
+        )
+        captureHolder[0] = capture
+        microphoneCapture = capture
+        capture.start()
+    }
+
+    private fun stopMicrophoneCapture() {
+        releaseMicrophoneCapture()
+        stopMicrophoneForegroundIfIdle()
+    }
+
     private fun buildAndShowNotification() {
         // `MediaStyle().setMediaSession(token)` captures the token at build time.
         // A fresh session per stream means a fresh token, and the START branch
         // calls `ensureMediaSession()` BEFORE `updatePlaybackState(true)` — that
         // order is load-bearing; inverting it would bind the notification to a
         // session that is not the one the panel controls.
-        val sessionToken = mediaSession?.sessionToken ?: return
+        val sessionToken = mediaSession?.sessionToken
+        if (sessionToken == null) {
+            if (microphoneActive || microphoneCapture?.isRunning == true) {
+                showMicrophoneOnlyNotification()
+            }
+            return
+        }
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -468,8 +682,9 @@ class GemaCastService : Service() {
             .setContentTitle("AudioGo")
             .setContentText(
                 when {
-                    isPlayingState -> "正在接收电脑音频…"
+                    isPlayingState -> if (microphoneActive) "正在接收电脑音频 · 麦克风已开启" else "正在接收电脑音频…"
                     sourceIdle -> "电脑端无声音，出声后自动继续"
+                    microphoneActive -> "已暂停电脑音频 · 麦克风已开启"
                     else -> "已暂停（点播放或双击眼镜继续）"
                 }
             )
@@ -492,19 +707,36 @@ class GemaCastService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        startForegroundWithTypes(notification, foregroundServiceTypes())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         android.util.Log.i("AudioGoLockTest", "SERVICE event=onStartCommand action=${intent?.action} flags=$flags startId=$startId running=$isRunning playing=$isPlayingState")
+
+        if (intent?.action == "START_MICROPHONE") {
+            val host = intent.getStringExtra("MIC_HOST")?.trim().orEmpty()
+            val port = intent.getIntExtra("MIC_PORT", 17878)
+            if (host.isEmpty() || port !in 1..65535) {
+                microphoneError = "电脑地址或麦克风端口无效"
+                return START_NOT_STICKY
+            }
+            val config = MicrophoneConfig(
+                gainDb = intent.getFloatExtra("MIC_GAIN_DB", 0f),
+                limiter = intent.getBooleanExtra("MIC_LIMITER", true),
+                noiseSuppression = intent.getBooleanExtra("MIC_NOISE_SUPPRESSION", true),
+                agc = intent.getBooleanExtra("MIC_AGC", false),
+                aec = intent.getBooleanExtra("MIC_AEC", false),
+                inputSource = intent.getStringExtra("MIC_INPUT_SOURCE") ?: "MIC",
+                autoYield = intent.getBooleanExtra("MIC_AUTO_YIELD", true),
+                autoResume = intent.getBooleanExtra("MIC_AUTO_RESUME", true),
+            )
+            startMicrophoneCapture(host, port, config)
+            return START_NOT_STICKY
+        }
+        if (intent?.action == "STOP_MICROPHONE") {
+            stopMicrophoneCapture()
+            return START_NOT_STICKY
+        }
 
         if (intent?.action == "SYNC_SOURCE_IDLE") {
             if (isRunning) {
@@ -661,6 +893,9 @@ class GemaCastService : Service() {
 
     private fun stopStreaming() {
         cancelIdleStop()
+        // Explicit disconnect / final teardown ends both directions. Merely pausing
+        // playback goes through enterDormant() and leaves the microphone untouched.
+        releaseMicrophoneCapture()
         disconnectRequested = false
         isRunning = false
         isPlayingState = false
@@ -722,6 +957,7 @@ class GemaCastService : Service() {
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
         outputDeviceCheck = null
         cancelIdleStop()
+        releaseMicrophoneCapture()
         super.onDestroy()
         isRunning = false
         releasePlaybackLocks()

@@ -2,6 +2,7 @@ import { DeviceInfo } from '../device/DeviceInfo';
 import { StreamerList } from '../streamers/StreamerList';
 import { ManualConnect } from '../streamers/ManualConnect';
 import { ConnectionReadout } from '../latency/ConnectionReadout';
+import { PhoneMicrophone } from '../microphone/PhoneMicrophone';
 import { SettingsDrawer } from '../settings/SettingsDrawer';
 import { useWakeLock } from '../../hooks/use-wake-lock';
 import { useAppStore } from '../../stores/app-store';
@@ -25,6 +26,9 @@ export function AppShell() {
 
         {/* Hidden unless there is a live session to report on. */}
         <ConnectionReadout />
+
+        {/* Independent phone -> PC microphone; hidden until a PC address is known. */}
+        <PhoneMicrophone />
 
         <ManualConnect />
         <StreamerList />

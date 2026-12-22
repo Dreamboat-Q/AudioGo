@@ -175,6 +175,10 @@ pub fn run() {
             services::audio::commands::restart_session,
             services::audio::commands::check_exclusive_support,
             services::audio::commands::get_active_session,
+            services::audio::commands::request_microphone_permission,
+            services::audio::commands::get_microphone_capture_state,
+            services::audio::commands::start_microphone_capture,
+            services::audio::commands::stop_microphone_capture,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

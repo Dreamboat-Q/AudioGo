@@ -2,6 +2,19 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.4.0 (2026-12-22)
+
+> 新增手机麦克风→电脑虚拟麦克风：48 kHz 单声道 LAN 反向串流，写入 VB-CABLE 的 `CABLE Input`；支持增益/限幅/NS/AGC/AEC/输入源、电平监测、本地应用优先自动让出与恢复。完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.0.md`。
+
+### 手机麦克风 → PC
+
+- 手机首页新增 `手机麦克风 → 电脑` 卡片：独立 `开启麦克风` / `停止麦克风`，不要求电脑音频播放处于活跃状态，可与播放并行；`RECORD_AUDIO` 运行时申请，前台服务类型增加 `microphone`。
+- Android 端以 `AudioRecord` 采集 48 kHz 单声道 PCM16，20 ms / 960 样本 / 1920 字节帧，经 TCP `17878` 发送；断链自动重连。
+- 处理链：增益 `-12..+20 dB`、峰值限幅、降噪(NS)、自动增益(AGC)、回声消除(AEC)、输入源（MIC / VOICE_COMMUNICATION / VOICE_RECOGNITION / CAMCORDER / UNPROCESSED），界面显示 RMS/Peak、近削波提示与实际生效效果，并提示厂商可能强制启用的效果及恢复延迟。
+- **本地应用优先**：`手机应用优先` 含自动让出与自动恢复两个独立开关；Android 10+ 检测到被本地录音应用静音或进入通话模式时释放麦克风并提示，自动恢复开启则约 1.2 秒重试，关闭则等待 `立即恢复`。
+- Windows 端新增反向麦克风服务，监听 `0.0.0.0:17878`，通过 cpal 把 PCM16 复制为双声道写入 VB-CABLE 的 `CABLE Input`（48 kHz、60 ms 环形队列）；应用侧选 `CABLE Output` 作为麦克风，不改 Windows 默认输出。未安装 VB-CABLE 时记录警告并断开该连接。
+- 播放暂停/休眠不强制停麦克风；显式断开或服务销毁时释放采集与虚拟输出。
+
 ## 1.3.1 (2026-12-22)
 
 > 稳定性与日常体验修复版：磁贴后台启动、Auto 1 帧精准卡边、出行/重启自动续播、静音保持、眼镜媒体键、音量互相影响。完整用户向说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.3.1.md`。

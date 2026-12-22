@@ -455,3 +455,113 @@ mod playback_gain_tests {
         assert_eq!(playback_gain_linear(0.0).unwrap(), 1.0);
     }
 }
+
+#[tauri::command]
+pub fn request_microphone_permission(app: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::services::discovery::native::call_native_string_method(
+            &app,
+            "requestMicrophonePermission",
+            None,
+        )
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("Phone microphone capture is available in the Android app".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn get_microphone_capture_state(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let payload = crate::services::discovery::native::call_native_string_method(
+            &app,
+            "getMicrophoneCaptureState",
+            None,
+        )?;
+        serde_json::from_str(&payload)
+            .map_err(|error| format!("Invalid Android microphone state: {error}"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("Phone microphone capture is available in the Android app".to_string())
+    }
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn start_microphone_capture(
+    app: tauri::AppHandle,
+    host: String,
+    port: Option<u16>,
+    gain_db: Option<f32>,
+    limiter: Option<bool>,
+    noise_suppression: Option<bool>,
+    agc: Option<bool>,
+    aec: Option<bool>,
+    input_source: Option<String>,
+    auto_yield: Option<bool>,
+    auto_resume: Option<bool>,
+) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let payload = serde_json::json!({
+            "host": host,
+            "port": port.unwrap_or(17878),
+            "gainDb": gain_db.unwrap_or(0.0).clamp(-12.0, 20.0),
+            "limiter": limiter.unwrap_or(true),
+            "noiseSuppression": noise_suppression.unwrap_or(true),
+            "agc": agc.unwrap_or(false),
+            "aec": aec.unwrap_or(false),
+            "inputSource": input_source.unwrap_or_else(|| "MIC".to_string()),
+            "autoYield": auto_yield.unwrap_or(true),
+            "autoResume": auto_resume.unwrap_or(true),
+        })
+        .to_string();
+        crate::services::discovery::native::call_native_string_method(
+            &app,
+            "startMicrophoneCapture",
+            Some(payload),
+        )?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (
+            app,
+            host,
+            port,
+            gain_db,
+            limiter,
+            noise_suppression,
+            agc,
+            aec,
+            input_source,
+            auto_yield,
+            auto_resume,
+        );
+        Err("Phone microphone capture is available in the Android app".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn stop_microphone_capture(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::services::discovery::native::call_native_string_method(
+            &app,
+            "stopMicrophoneCapture",
+            None,
+        )?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("Phone microphone capture is available in the Android app".to_string())
+    }
+}
