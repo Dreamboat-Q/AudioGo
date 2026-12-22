@@ -2,6 +2,17 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.4.4 (2026-12-22)
+
+> 取消蓝牙固定增益补偿，改由软件语音自动增益统一调节电平；旧版手动 -5 dB 重置为 0 dB，解决语音峰值贴到 0 dBFS、削波影响电脑端语音识别的问题。
+
+### 麦克风电平与识别率
+
+- 实测眼镜 HFP/SCO 麦克风在旧版“手动 -5 dB + 固定 +12 dB（净 +7 dB）”下，语音段 RMS 仍达 `-15.6 dBFS`、峰值 `-0.04 dBFS`，录到 390 个削波样本；能量主要集中在 300–1000 Hz（71.8%），2 kHz 以上仅约 3%。
+- 蓝牙固定补偿由 `+12 dB` 改为 `0 dB`；新增/启用软件语音自动增益（门限 -40 dBFS、目标约 -18 dBFS RMS、最大提升 +12 dB、最大衰减 -12 dB），按 20 ms 帧跟踪语音包络，说话结束后保持增益、不放大底噪。
+- 软件限幅上限由 `0.98` 降为 `0.89`（约 -1 dBFS）；用 154 秒实录离线回放，活跃语音 RMS 约 `-20.3 dBFS`、峰值 `-1.01 dBFS`，削波 0 个，限幅仅在 0.2% 帧上轻微介入。
+- 旧版手动输入的 `-5 dB` 在升级后首次加载设置时自动重置为 `0 dB`（仅一次，之后可自由调整）；手机端麦克风设置说明、README 和版本号同步到 1.4.4。
+
 ## 1.4.3 (2026-12-22)
 
 > 修复电脑默认播放设备变化后 AudioGo 仍绑定旧设备、导致手机只收到静音包的问题；修复登录/重启后默认输出落在「远程音频」临时设备后电脑与手机都没声音的问题。完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.3.md`。

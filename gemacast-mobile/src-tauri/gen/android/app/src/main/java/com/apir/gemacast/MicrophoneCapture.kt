@@ -11,7 +11,6 @@ import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
@@ -25,7 +24,6 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.log10
-import kotlin.math.pow
 import kotlin.math.sqrt
 
 internal data class MicrophoneConfig(
@@ -87,12 +85,13 @@ internal class MicrophoneCapture(
         private const val RESUME_POLL_MS = 350L
         private const val BLUETOOTH_PROBE_RETRY_MS = 15_000L
         private const val BLUETOOTH_CONNECT_TIMEOUT_MS = 1_500L
-        // Bluetooth HFP/SCO microphone input arrives noticeably quieter than
-        // the phone's built-in microphone (measured around -30 dBFS peaks for
-        // far-field speech). A fixed software boost brings it up to a normal
-        // speech level for PC voice recognition; the limiter still guards
-        // against clipping when the speaker is close to the glasses.
-        private const val BLUETOOTH_GAIN_COMPENSATION_DB = 12f
+        // Measured 2026-12-22: the glasses HFP/SCO input was fed through
+        // the app's manual -5 dB setting on top of the old +12 dB fixed boost
+        // (net +7 dB), which already pinned peaks at 0 dBFS. With manual gain
+        // reset to 0 dB and software speech AGC enabled, no extra fixed boost
+        // is needed; AGC lifts quiet speech to about -18 dBFS RMS and leaves
+        // roughly 6 dB of peak headroom for PC speech recognition.
+        private const val BLUETOOTH_GAIN_COMPENSATION_DB = 0f
     }
 
     private data class InputRoute(
@@ -239,7 +238,6 @@ internal class MicrophoneCapture(
 
                 var localRecorder: AudioRecord? = null
                 var noiseSuppressor: NoiseSuppressor? = null
-                var automaticGainControl: AutomaticGainControl? = null
                 var echoCanceler: AcousticEchoCanceler? = null
                 var failure: Exception? = null
                 try {
@@ -256,11 +254,6 @@ internal class MicrophoneCapture(
                                 NoiseSuppressor.create(audioRecord.audioSessionId)?.also { it.enabled = true }
                             }.onFailure { Log.w(TAG, "Noise suppression unavailable", it) }.getOrNull()
                         }
-                        if (config.agc && AutomaticGainControl.isAvailable()) {
-                            automaticGainControl = runCatching {
-                                AutomaticGainControl.create(audioRecord.audioSessionId)?.also { it.enabled = true }
-                            }.onFailure { Log.w(TAG, "Automatic gain control unavailable", it) }.getOrNull()
-                        }
                         if (config.aec && AcousticEchoCanceler.isAvailable()) {
                             echoCanceler = runCatching {
                                 AcousticEchoCanceler.create(audioRecord.audioSessionId)?.also { it.enabled = true }
@@ -269,7 +262,7 @@ internal class MicrophoneCapture(
                         onEffects(
                             MicrophoneEffectsState(
                                 noiseSuppression = noiseSuppressor?.enabled == true,
-                                agc = automaticGainControl?.enabled == true,
+                                agc = config.agc,
                                 aec = echoCanceler?.enabled == true,
                             )
                         )
@@ -305,7 +298,6 @@ internal class MicrophoneCapture(
                     try { localRecorder?.release() } catch (_: Exception) {}
                     if (recorder === localRecorder) recorder = null
                     try { noiseSuppressor?.release() } catch (_: Exception) {}
-                    try { automaticGainControl?.release() } catch (_: Exception) {}
                     try { echoCanceler?.release() } catch (_: Exception) {}
                     onEffects(MicrophoneEffectsState(noiseSuppression = false, agc = false, aec = false))
                 }
@@ -353,7 +345,7 @@ internal class MicrophoneCapture(
     private fun captureFrames(audioRecord: AudioRecord) {
         val frame = ShortArray(FRAME_SAMPLES)
         val bytes = ByteArray(FRAME_BYTES)
-        var limiterGain = 1.0
+        val dspState = MicrophoneDspState()
         var frameCounter = 0
         var connectionFailureReported = false
 
@@ -415,21 +407,17 @@ internal class MicrophoneCapture(
             if (frameCounter % 10 == 0 && routeChangeRequested.get()) break
             if (yieldRequested.get()) break
 
-            var inputPeak = 0.0
             val bluetoothBoost =
                 if (activeRoute?.bluetooth == true) BLUETOOTH_GAIN_COMPENSATION_DB else 0f
             val effectiveGainDb = (config.gainDb + bluetoothBoost)
                 .coerceIn(MicrophoneDsp.MIN_GAIN_DB, MicrophoneDsp.MAX_GAIN_DB)
-            val gainLinear = 10.0.pow(effectiveGainDb.toDouble() / 20.0)
-            for (sample in frame) {
-                inputPeak = maxOf(inputPeak, abs(sample.toDouble()) / 32768.0 * gainLinear)
-            }
 
-            limiterGain = MicrophoneDsp.processFrame(
+            MicrophoneDsp.processFrame(
                 frame,
                 effectiveGainDb,
+                config.agc,
                 config.limiter,
-                limiterGain,
+                dspState,
             )
 
             var sumSquares = 0.0
@@ -442,9 +430,8 @@ internal class MicrophoneCapture(
             }
 
             val rms = sqrt(sumSquares / FRAME_SAMPLES)
-            val peakDb = if (inputPeak > 0.0) (20.0 * log10(inputPeak)).toFloat() else -96f
             val rmsDb = if (rms > 0.0) (20.0 * log10(rms)).toFloat() else -96f
-            onLevel(peakDb, rmsDb)
+            onLevel(dspState.preLimiterPeakDb, rmsDb)
 
             try {
                 val stream = output ?: continue

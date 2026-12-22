@@ -39,6 +39,7 @@ type PersistedMicSettings = {
   autoResume: boolean;
   preferBluetoothMic: boolean;
   autoEnabled: boolean;
+  gainCalibrated144: boolean;
 };
 
 const DEFAULT_MIC_SETTINGS: PersistedMicSettings = {
@@ -52,6 +53,7 @@ const DEFAULT_MIC_SETTINGS: PersistedMicSettings = {
   autoResume: true,
   preferBluetoothMic: true,
   autoEnabled: true,
+  gainCalibrated144: true,
 };
 
 function loadMicSettings(): PersistedMicSettings {
@@ -59,11 +61,17 @@ function loadMicSettings(): PersistedMicSettings {
     const raw = window.localStorage.getItem(MIC_SETTINGS_KEY);
     if (!raw) return DEFAULT_MIC_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<PersistedMicSettings>;
+    let gainDb = Number.isFinite(parsed.gainDb) ? Number(parsed.gainDb) : 0;
+    // v1.4.4: the old -5 dB manual trim compensated for the +12 dB fixed
+    // Bluetooth boost. That fixed boost is gone and software AGC now sets the
+    // speech level, so reset the old -5 dB value to 0 dB once.
+    if (parsed.gainCalibrated144 !== true && gainDb === -5) gainDb = 0;
     return {
       ...DEFAULT_MIC_SETTINGS,
       ...parsed,
-      gainDb: Number.isFinite(parsed.gainDb) ? Number(parsed.gainDb) : 0,
+      gainDb,
       inputSource: typeof parsed.inputSource === 'string' ? parsed.inputSource : 'MIC',
+      gainCalibrated144: true,
     };
   } catch {
     return DEFAULT_MIC_SETTINGS;
@@ -133,6 +141,7 @@ export function PhoneMicrophone() {
           autoResume,
           preferBluetoothMic,
           autoEnabled,
+          gainCalibrated144: true,
         } satisfies PersistedMicSettings),
       );
     } catch {
@@ -513,7 +522,7 @@ export function PhoneMicrophone() {
             />
           </label>
           <label className="flex items-center justify-between gap-3 text-xs">
-            <span>自动增益（Android 系统效果）</span>
+            <span>自动增益（语音电平自动调节）</span>
             <input
               type="checkbox"
               checked={agc}
@@ -558,7 +567,7 @@ export function PhoneMicrophone() {
               />
             </label>
             <p className="mt-2 text-[11px] text-muted-foreground">
-              连接蓝牙眼镜或耳机时自动改用其麦克风，断开后自动切回手机内置麦克风。蓝牙麦克风会自动使用“语音通话”路由，确保眼镜麦克风真正被选中；蓝牙眼镜单程走的是 HFP 通话通道，并自动补偿 +12 dB 音量，提升语音识别率。
+              连接蓝牙眼镜或耳机时自动改用其麦克风，断开后自动切回手机内置麦克风。蓝牙麦克风会自动使用“语音通话”路由，确保眼镜麦克风真正被选中；输入增益默认 0 dB，自动增益按说话电平调节到约 -18 dBFS，峰值限幅保留约 1 dB 余量，减少削波并提高电脑端语音识别率。
             </p>
           </div>
           <div className="border-t border-border/60 pt-3">
