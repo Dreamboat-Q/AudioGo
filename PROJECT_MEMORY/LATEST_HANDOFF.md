@@ -16,8 +16,8 @@
 **验证**
 - `cargo test -p gemacast-pc`：87 passed / 0 failed；`bun run build`（tsc+vite）通过；`gradle assembleArm64Release` 成功；`aapt2 dump badging` 确认 APK versionName=1.4.1 / versionCode=1004001 / native-code arm64-v8a / MODIFY_AUDIO_SETTINGS + BLUETOOTH(maxSdk=30)。
 - 电脑端运行时实测（本机模拟 TCP 音频客户端，两次连接中间断开 2 秒）：日志只有一次 `Android microphone output connected to VB-Audio Virtual Cable`；第一次断开打印 `virtual microphone stays open with silence`；重连后无第二次打开输出日志，只有 `Android microphone connected`，随后再断开仍保持；证明 `CABLE Input` 流跨手机让出/重连未关闭。
-- 安装：静默安装 1.4.1 到 `C:\Program Files\Audio-Go\`，版本 1.4.1；已后台启动并监听 0.0.0.0:17878；旧 1.4.0 留下的桌面快捷方式已删除。
-- 产物：`Downloads\doubao\AudioGo\1.4.1\` 下 `AudioGo-1.4.1-Setup.exe`（4,778,157 B，SHA256 `BD5C203921ABD766950495BA8ADDB1F7939FD5FB41A69F9BB1BEB5476C78AD63`）、`Audio-Go-1.4.1-portable.exe`（11,850,240 B，`E8F2181410165AC36172C083C898BDFB37472EC7DC7F901386E59DE1587AD882`）、`AudioGo-1.4.1-android-arm64.apk`（19,786,844 B，`9A778169671A305D5E30806FDBD1F12888B78E3102E22A56954B3499506EA09D`）。
+- 安装：静默安装 1.4.1 到 `C:\Program Files\Audio-Go\`，版本 1.4.1；已后台启动并监听 0.0.0.0:17878；旧 1.4.0 留下的桌面快捷方式已删除。首次静默覆盖运行中的 1.4.0 时出现旧 exe 未被替换，已在 NSIS 的 taskkill 后加入 `Sleep 1000` + 第二次 taskkill 并实测运行中 1.4.1 覆盖安装成功（安装前 PID 20740，安装后进程退出、文件 SHA256 与便携版一致、重启后新 PID 15760 监听 17878）。
+- 产物：`Downloads\doubao\AudioGo\1.4.1\` 下 `AudioGo-1.4.1-Setup.exe`（4,778,170 B，SHA256 `DAE01C1E747F5493153564AF40CC549A729E7AD35316FEBC9BA2258867273871`）、`Audio-Go-1.4.1-portable.exe`（11,850,240 B，`E8F2181410165AC36172C083C898BDFB37472EC7DC7F901386E59DE1587AD882`）、`AudioGo-1.4.1-android-arm64.apk`（19,786,844 B，`9A778169671A305D5E30806FDBD1F12888B78E3102E22A56954B3499506EA09D`）。首次发布的安装包被此加固版替换，Release 资产以本表 SHA256 为准。
 
 **未完成 / 风险**
 - 手机 ADB 断线（`adb devices` 空），1.4.1 APK 尚未安装真机，眼镜麦克风实际枚举/路由、输入法/微信/来电响铃让出与恢复未真机实测；需手机安装后看界面「当前输入设备」并实际收音。

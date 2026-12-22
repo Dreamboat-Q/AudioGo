@@ -32,6 +32,9 @@ Section "AudioGo" SEC_MAIN
   ; in silent mode the install would finish "successfully" while keeping the old
   ; exe. Stop any running instance first so the payload is actually replaced.
   ExecWait '"$WINDIR\Sysnative\taskkill.exe" /IM Audio-Go.exe /T /F' $0
+  ; Give Windows a moment to release the executable file lock before overwriting.
+  Sleep 1000
+  ExecWait '"$WINDIR\Sysnative\taskkill.exe" /IM Audio-Go.exe /T /F' $0
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
   FileWrite $9 "Stopped running instance (taskkill exit code: $0)$\r$\n"
   FileClose $9
