@@ -2,6 +2,27 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.4.2 (2026-12-22)
+
+> 麦克风自动/无感模式、妙想桌面首页滑动修复、蓝牙眼镜麦克风 +12 dB 补偿、16 KB ELF 对齐和仓库中文/旧名清理。完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.2.md`。
+
+### 手机麦克风自动模式
+
+- 新增「自动开启」开关（默认开启），设置持久化在手机本地；自动与手动模式共用增益、限幅、降噪、AGC/AEC、输入源、本机应用优先等全部设置。
+- Windows 端新增 `CABLE Output` 活动会话枚举（排除系统空闲会话和自身进程），通过 UDP `17879` 向局域网手机发送 `micDemand` 信标；手机自动待命前台服务按需启动/停止采集，3.5 秒无心跳自动超时，手动停止后在本次需求期间不再自动拉起。
+- 自动待命不打开 `AudioRecord`，避免常开麦克风把电脑→手机播放压到蓝牙 HFP 通话音质。
+
+### 界面与蓝牙麦克风
+
+- 首页改为整页单一滚动容器，修复妙想桌面拖拽/滚轮无法滚动主界面的问题。
+- 蓝牙眼镜/耳机麦克风输入自动补偿 +12 dB，限幅器保护；界面显示实际输入设备和自动模式状态。
+- 麦克风自动增益（Android AGC）默认开启；前向播放增益与反向麦克风输入增益范围统一为 -20..+20 dB，手机与原生端同步钳制。
+
+### 发布与仓库
+
+- Android arm64 原生库以 16 KB 最大页对齐链接，消除 16 KB 页设备兼容性警告。
+- 文档统一 AudioGo 中文优先，清理用户可见的 `Audio-Go` / `Gemacast` 旧称；GitHub `main` 同步全部源码与文档。
+
 ## 1.4.1 (2026-12-22)
 
 > 核对并补齐手机麦克风需求：支持蓝牙眼镜/耳机麦克风自动切换；手机本地应用（输入法语音输入、微信/网络语音、来电与响铃、录音应用）真正优先并自动恢复；电脑端虚拟麦克风在手机让出期间保持打开。完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.1.md`。

@@ -144,7 +144,7 @@ class MainActivity : TauriActivity() {
                 putExtra("MIC_GAIN_DB", request.optDouble("gainDb", 0.0).toFloat())
                 putExtra("MIC_LIMITER", request.optBoolean("limiter", true))
                 putExtra("MIC_NOISE_SUPPRESSION", request.optBoolean("noiseSuppression", true))
-                putExtra("MIC_AGC", request.optBoolean("agc", false))
+                putExtra("MIC_AGC", request.optBoolean("agc", true))
                 putExtra("MIC_AEC", request.optBoolean("aec", false))
                 putExtra("MIC_INPUT_SOURCE", request.optString("inputSource", "MIC"))
                 putExtra("MIC_AUTO_YIELD", request.optBoolean("autoYield", true))
@@ -171,8 +171,42 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    /**
+     * Persist automatic microphone settings and arm/disarm the foreground
+     * listener. Called whenever the microphone card's settings change while the
+     * app is in the foreground; native SharedPreferences keep it armed across
+     * process/service restarts.
+     */
+    @Keep
+    fun configureAutoMicrophone(payload: String): String {
+        return try {
+            val settings = MicrophoneAutoStore.saveFromJson(this, JSONObject(payload))
+            if (!settings.enabled) {
+                val intent = Intent(this, GemaCastService::class.java).apply {
+                    action = "DISARM_AUTO_MIC"
+                }
+                if (GemaCastService.isRunning || GemaCastService.microphoneAutoArmed ||
+                    GemaCastService.microphoneActive
+                ) {
+                    startService(intent)
+                }
+                return "DISARMED"
+            }
+            if (getMicrophonePermissionState() != "GRANTED") return "NO_PERMISSION"
+            if (settings.host.isBlank()) return "NO_HOST"
+            val intent = Intent(this, GemaCastService::class.java).apply {
+                action = "ARM_AUTO_MIC"
+            }
+            startForegroundService(intent)
+            "ARMED"
+        } catch (error: Exception) {
+            "ERROR:${error.message ?: "Could not configure automatic microphone"}"
+        }
+    }
+
     @Keep
     fun getMicrophoneCaptureState(): String {
+        val autoSettings = MicrophoneAutoStore.load(this)
         return JSONObject().apply {
             put("permission", getMicrophonePermissionState())
             put("active", GemaCastService.microphoneActive)
@@ -188,6 +222,11 @@ class MainActivity : TauriActivity() {
             put("inputDeviceName", GemaCastService.microphoneInputDevice)
             put("inputBluetooth", GemaCastService.microphoneInputBluetooth)
             put("preferBluetoothMic", GemaCastService.microphonePreferBluetoothMic)
+            put("autoEnabled", autoSettings.enabled)
+            put("autoArmed", GemaCastService.microphoneAutoArmed)
+            put("autoDemand", GemaCastService.microphonePcDemand)
+            put("autoStarted", GemaCastService.microphoneAutoStarted)
+            put("autoSuppressed", GemaCastService.microphoneAutoSuppressed)
         }.toString()
     }
 
@@ -572,7 +611,8 @@ class MainActivity : TauriActivity() {
      */
     @Keep
     fun isPlaybackServiceRunning(): String {
-        val running = GemaCastService.isRunning || GemaCastService.microphoneActive
+        val running = GemaCastService.isRunning || GemaCastService.microphoneActive ||
+            GemaCastService.microphoneAutoArmed
         android.util.Log.i("AudioGoLockTest", "SERVICE event=exit-request-query running=$running")
         return running.toString()
     }

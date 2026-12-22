@@ -1,28 +1,28 @@
-# Audio-Go production signing identity
+# AudioGo production signing identity
 
 **Created:** 2026-12-10  
 **Scope:** first-party production signing for the `Dreamboat-Q/AudioGo` repository.
 
 ## Identity
 
-The repository previously inherited an OpenPGP fingerprint from its upstream project. The matching public key identifies a different individual, so that key is not treated as Audio-Go's signing identity and must not be used to sign this fork's releases.
+The repository previously inherited an OpenPGP fingerprint from its upstream project. The matching public key identifies a different individual, so that key is not treated as AudioGo's signing identity and must not be used to sign this fork's releases.
 
-Audio-Go now has a project-specific signing identity:
+AudioGo now has a project-specific signing identity:
 
 - OpenPGP fingerprint: `2F524D87BE62002ECC64F3B191328E45634037AA`
-- User ID: `Audio-Go Release Signing <release@audiogo.invalid>`
+- User ID: `AudioGo Release Signing <release@audiogo.invalid>`
 - Algorithm: Ed25519 signing key, no scheduled expiry.
 - The deliberately non-routable `.invalid` address is an identifier, not a contact address or verified email.
 - The full public key is distributed as `pubkey.asc` with the signed release. The fingerprint is pinned in both release-tag and release workflows and printed in release notes.
 
-The v1.1.0 user-facing installers are `Audio-Go-Setup.exe` and `Audio-Go-Android.apk`. Each has a detached GPG `.sig` file. The APK is also signed with the Android release keystore described below.
+The v1.1.0 user-facing installers are `AudioGo-Setup.exe` and `AudioGo-Android.apk`. Each has a detached GPG `.sig` file. The APK is also signed with the Android release keystore described below.
 
 Verify the downloaded installers by importing the included public key and checking both detached signatures:
 
 ```sh
 gpg --import pubkey.asc
-gpg --verify Audio-Go-Setup.exe.sig Audio-Go-Setup.exe
-gpg --verify Audio-Go-Android.apk.sig Audio-Go-Android.apk
+gpg --verify AudioGo-Setup.exe.sig AudioGo-Setup.exe
+gpg --verify AudioGo-Android.apk.sig AudioGo-Android.apk
 ```
 
 The GPG signature verifies release-asset integrity and project provenance. It is **not** a Windows Authenticode signature and does not make Windows display a verified publisher. The fingerprint must match the value above before trusting the key.

@@ -5,11 +5,11 @@ use tauri::State;
 
 /// Playback gain limits. Mirrored by the frontend (`MIN_GAIN_DB` / `MAX_GAIN_DB`
 /// in `gemacast-mobile/src/core/persistence.ts`) and by `GainSlider`.
-pub const MIN_GAIN_DB: f32 = -5.0;
+pub const MIN_GAIN_DB: f32 = -20.0;
 /// Raised from +24 to +30 on request: the PC capture level is low enough that
 /// plain 0 dB is barely audible on the phone, and +24 still left headroom on the
 /// table. The soft limiter in `fill_output` keeps +30 from hard-clipping.
-pub const MAX_GAIN_DB: f32 = 30.0;
+pub const MAX_GAIN_DB: f32 = 20.0;
 
 #[tauri::command]
 pub async fn notify_streaming_stopped(state: State<'_, AppState>) -> Result<(), String> {
@@ -436,11 +436,12 @@ mod playback_gain_tests {
 
     #[test]
     fn playback_gain_supports_the_full_new_range() {
-        assert_eq!(MIN_GAIN_DB, -5.0);
-        assert_eq!(MAX_GAIN_DB, 30.0);
-        assert!((playback_gain_linear(30.0).unwrap() - 10f32.powf(30.0 / 20.0)).abs() < 1e-6);
-        assert!((playback_gain_linear(24.0).unwrap() - 10f32.powf(24.0 / 20.0)).abs() < 1e-6);
+        assert_eq!(MIN_GAIN_DB, -20.0);
+        assert_eq!(MAX_GAIN_DB, 20.0);
+        assert!((playback_gain_linear(20.0).unwrap() - 10f32.powf(20.0 / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(-20.0).unwrap() - 10f32.powf(-20.0 / 20.0)).abs() < 1e-6);
         assert!((playback_gain_linear(12.0).unwrap() - 10f32.powf(12.0 / 20.0)).abs() < 1e-6);
+        assert!((playback_gain_linear(30.0).unwrap() - 10f32.powf(MAX_GAIN_DB / 20.0)).abs() < 1e-6);
     }
 
     #[test]
@@ -513,7 +514,7 @@ pub fn start_microphone_capture(
         let payload = serde_json::json!({
             "host": host,
             "port": port.unwrap_or(17878),
-            "gainDb": gain_db.unwrap_or(0.0).clamp(-12.0, 20.0),
+            "gainDb": gain_db.unwrap_or(0.0).clamp(-20.0, 20.0),
             "limiter": limiter.unwrap_or(true),
             "noiseSuppression": noise_suppression.unwrap_or(true),
             "agc": agc.unwrap_or(false),
@@ -547,6 +548,23 @@ pub fn start_microphone_capture(
             auto_resume,
             prefer_bluetooth_mic,
         );
+        Err("Phone microphone capture is available in the Android app".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn configure_auto_microphone(app: tauri::AppHandle, payload: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::services::discovery::native::call_native_string_method(
+            &app,
+            "configureAutoMicrophone",
+            Some(payload),
+        )
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, payload);
         Err("Phone microphone capture is available in the Android app".to_string())
     }
 }

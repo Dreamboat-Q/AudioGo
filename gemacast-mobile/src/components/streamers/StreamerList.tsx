@@ -5,28 +5,30 @@ import { StreamerCard } from './StreamerCard';
 import { EmptyState } from './EmptyState';
 import { PullToRefreshIndicator } from './PullToRefreshIndicator';
 
+type StreamerListProps = {
+  /** Page-level scroll container owned by AppShell. */
+  scrollContainerRef?: React.RefObject<HTMLElement | null>;
+};
+
 const PULL_THRESHOLD = 64;
 
-export function StreamerList() {
+export function StreamerList({ scrollContainerRef }: StreamerListProps = {}) {
   const controller = useStreamerListController();
 
   const {
-    ref: scrollRef,
     pull,
     refreshing,
-  } = usePullToRefresh<HTMLDivElement>({
+  } = usePullToRefresh<HTMLElement>({
     onRefresh: () => controller.refreshStreamers().then(() => undefined),
     threshold: PULL_THRESHOLD,
+    containerRef: scrollContainerRef,
   });
 
   return (
-    <section className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+    <section className="relative flex flex-col">
       <PullToRefreshIndicator pull={pull} refreshing={refreshing} threshold={PULL_THRESHOLD} />
 
-      <div
-        ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain hide-scrollbar"
-      >
+      <div className="hide-scrollbar">
         <div
           style={{
             transform: `translateY(${refreshing ? PULL_THRESHOLD : pull}px)`,

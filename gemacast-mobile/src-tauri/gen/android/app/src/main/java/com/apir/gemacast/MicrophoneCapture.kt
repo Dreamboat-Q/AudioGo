@@ -32,7 +32,7 @@ internal data class MicrophoneConfig(
     val gainDb: Float = 0f,
     val limiter: Boolean = true,
     val noiseSuppression: Boolean = true,
-    val agc: Boolean = false,
+    val agc: Boolean = true,
     val aec: Boolean = false,
     val inputSource: String = "MIC",
     val autoYield: Boolean = true,
@@ -87,6 +87,12 @@ internal class MicrophoneCapture(
         private const val RESUME_POLL_MS = 350L
         private const val BLUETOOTH_PROBE_RETRY_MS = 15_000L
         private const val BLUETOOTH_CONNECT_TIMEOUT_MS = 1_500L
+        // Bluetooth HFP/SCO microphone input arrives noticeably quieter than
+        // the phone's built-in microphone (measured around -30 dBFS peaks for
+        // far-field speech). A fixed software boost brings it up to a normal
+        // speech level for PC voice recognition; the limiter still guards
+        // against clipping when the speaker is close to the glasses.
+        private const val BLUETOOTH_GAIN_COMPENSATION_DB = 12f
     }
 
     private data class InputRoute(
@@ -410,14 +416,18 @@ internal class MicrophoneCapture(
             if (yieldRequested.get()) break
 
             var inputPeak = 0.0
-            val gainLinear = 10.0.pow(config.gainDb.coerceIn(MicrophoneDsp.MIN_GAIN_DB, MicrophoneDsp.MAX_GAIN_DB).toDouble() / 20.0)
+            val bluetoothBoost =
+                if (activeRoute?.bluetooth == true) BLUETOOTH_GAIN_COMPENSATION_DB else 0f
+            val effectiveGainDb = (config.gainDb + bluetoothBoost)
+                .coerceIn(MicrophoneDsp.MIN_GAIN_DB, MicrophoneDsp.MAX_GAIN_DB)
+            val gainLinear = 10.0.pow(effectiveGainDb.toDouble() / 20.0)
             for (sample in frame) {
                 inputPeak = maxOf(inputPeak, abs(sample.toDouble()) / 32768.0 * gainLinear)
             }
 
             limiterGain = MicrophoneDsp.processFrame(
                 frame,
-                config.gainDb,
+                effectiveGainDb,
                 config.limiter,
                 limiterGain,
             )

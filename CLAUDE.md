@@ -1,6 +1,6 @@
 # Development constraints
 
-Repository instructions for changes to Audio-Go. Architecture is documented in
+Repository instructions for changes to AudioGo. Architecture is documented in
 [ARCHITECTURE.md](ARCHITECTURE.md); setup and checks are in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -90,14 +90,14 @@ describe('StreamerList', () => {
     expect(screen.getByRole('button', { name: /继续播放/i })).toBeTruthy();
   });
 
-  it('scrolls without a visible scrollbar', () => {
+  it('does not create a nested scroll container that traps page scrolling', () => {
     useAppStore.getState().setStatus(Status.Listening);
     render(<StreamerList />);
-    const scroller = screen.getByLabelText('发现的电脑').closest('.overflow-y-auto');
-    // Scrolling must survive hiding the bar — `hide-scrollbar` only suppresses
-    // the chrome, so the container has to keep `overflow-y-auto`.
-    expect(scroller).toBeTruthy();
-    expect(scroller?.className).toContain('hide-scrollbar');
-    expect(scroller?.className).not.toContain('custom-scrollbar');
+    const listShell = screen.getByLabelText('发现的电脑').closest('.hide-scrollbar');
+    // The page shell owns the only vertical scroller now; the list must not
+    // swallow wheel/touch scrolling by exposing its own overflow-y-auto.
+    expect(listShell).toBeTruthy();
+    expect(listShell?.className).not.toContain('overflow-y-auto');
+    expect(listShell?.className).not.toContain('overflow-hidden');
   });
 });

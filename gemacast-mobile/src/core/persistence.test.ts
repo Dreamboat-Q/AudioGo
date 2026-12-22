@@ -65,10 +65,10 @@ describe('settings persistence', () => {
   it('clamps persisted gain to the supported range once calibrated', () => {
     localStorage.setItem('gemacast_volume_calibration', '3');
     localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: 40 }));
-    expect(loadSettings().gainDb).toBe(30);
+    expect(loadSettings().gainDb).toBe(20);
 
     localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: -30 }));
-    expect(loadSettings().gainDb).toBe(-5);
+    expect(loadSettings().gainDb).toBe(-20);
   });
 
   it('forces the removed exclusive and screen-on switches off for old installs', () => {

@@ -1,7 +1,9 @@
-# Contributing to Audio-Go
+# AudioGo 贡献指南
 
-[Architecture](ARCHITECTURE.md) · [Repository rules](CLAUDE.md) ·
-[Website](web/README.md) · [Container checks](docker/README.md)
+本项目产品名统一为 **AudioGo**。源码中的 `gemacast-core`、`gemacast-pc`、`gemacast-mobile` 目录、包名 `com.apir.gemacast` 和日志目录是历史内部标识，为兼容已有安装与升级暂时保留；文档、安装包、界面和发布说明一律使用 AudioGo。
+
+[架构说明](ARCHITECTURE.md) · [开发约束](CLAUDE.md) ·
+[官网说明](web/README.md) · [容器检查](docker/README.md)
 
 ## Toolchain
 
@@ -23,8 +25,8 @@ Frontend commands are defined in each application's `package.json`.
 ## Setup
 
 ```bash
-git clone https://github.com/Dreamboat-Q/Audio-Go.git
-cd Audio-Go
+git clone https://github.com/Dreamboat-Q/AudioGo.git
+cd AudioGo
 ```
 
 Install dependencies for the frontend being developed:
@@ -178,7 +180,7 @@ PC panic reports overwrite `crash.log` in the configuration directory:
 
 ## Reporting bugs
 
-Include these fields in an [issue](https://github.com/Dreamboat-Q/Audio-Go/issues):
+Include these fields in an [issue](https://github.com/Dreamboat-Q/AudioGo/issues):
 
 - Windows and Android app versions or source commit.
 - PC OS and audio device; phone model and Android version.

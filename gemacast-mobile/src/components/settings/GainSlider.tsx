@@ -58,7 +58,7 @@ export function GainSlider() {
             onClick={handleReset}
             aria-label="将增益重置为 0 dB"
           >
-            Reset
+            重置
           </button>
         )}
       </div>

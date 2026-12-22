@@ -1,5 +1,28 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-22（第二十七轮）— 自动麦克风/主界面滑动/眼镜麦增益/±20 dB，正式版 1.4.2
+
+**改动**
+- PC 端 `gemacast-core/src/adapters/virtual_mic_activity.rs` 枚举 Windows `CABLE Output` 音频会话，仅当真实应用 Active（排除系统空闲会话与自身 pid）判定虚拟麦克风被占用；`gemacast-pc/src/tasks/mic_demand_beacon.rs` 每 500 ms 轮询，经 UDP 17879 向已知手机 IP/广播发送 `{"type":"micDemand","device_id":...,"in_use":bool}`，状态变化立即发、空闲每 5 秒重发；`udp_listener.rs` 维护 `PhoneEndpointTracker`（Probe 来源 IP）。
+- 手机端新增 `MicrophoneAutoStore.kt`（SharedPreferences `audiogo_mic_prefs`），`GemaCastService.kt` 支持 `ARM_AUTO_MIC`/`DISARM_AUTO_MIC`、UDP 17879 监听、自动待命前台服务（`microphoneAutoArmed` 计入 microphone FGS type）、收到需求自动 `startMicrophoneCapture`，`in_use=false` 或 3.5 秒超时自动停止；手动停止后本次需求期间抑制自动拉起。`MainActivity.configureAutoMicrophone` 落盘设置并 arm/disarm；`getMicrophoneCaptureState` 新增 autoEnabled/autoArmed/autoDemand/autoStarted/autoSuppressed；`isPlaybackServiceRunning` 计入 autoArmed。
+- `PhoneMicrophone.tsx` 增加自动开启开关（默认 true）、状态提示、设置 localStorage `audiogo.mic.settings.v2` 持久化，并在 pcId/host/设置/权限变化时同步原生；`tauri-bridge.ts` 增 `configureAutoMicrophone` 与状态字段；`commands.rs`/`lib.rs` 增 `configure_auto_microphone`。
+- 主界面滚动修复：`AppShell.tsx` 整页 `main` 作为唯一横向约束滚动容器（`overflow-y-auto hide-scrollbar`），`StreamerList.tsx` 移除嵌套 `overflow-y-auto`，`use-pull-to-refresh.ts` 支持传入 `containerRef`；单测改为断言无嵌套滚动容器。
+- 眼镜麦克风：ADB 实测活跃录音输入确为 `AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET`（Xiaomi AI Glasses）；对蓝牙输入在 `MicrophoneCapture.kt` 自动 `+12 dB` 软件补偿（`BLUETOOTH_GAIN_COMPENSATION_DB`），限幅保护。麦克风自动增益（Android AGC）默认开启。
+- 增益范围：播放增益 `persistence.ts` / `commands.rs` 改为 -20..+20 dB；麦克风增益 `MicrophoneDsp.kt` / `MicrophoneAutoStore.kt` / `commands.rs` 改为 -20..+20 dB；`GainSlider` 按钮 Reset 改“重置”，PhoneMicrophone 滑块加 -20/0/+20 刻度。
+- Android 链接加 `-C link-arg=-Wl,-z,max-page-size=16384`（构建脚本 `_tools/build-android.ps1`），APK 内 libgemacast_mobile_lib.so 与 libc++_shared.so 全部 LOAD 段 0x4000 对齐；构建脚本自动从 `tauri.conf.json` 同步 `tauri.properties`（本轮曾因 tauri.properties 残留 1.4.1 返工重打）。
+- 文档统一 AudioGo 中文优先，清理用户可见 `Audio-Go`/`Gemacast`；源码目录/包名保留以兼容升级。版本 1.4.2 全量更新（Cargo/package/tauri.conf/tauri.properties/manifest/version.txt/NSIS DisplayVersion）。
+
+**验证**
+- 前端 `bun run build` 通过、`bun test` 354 passed / 0 failed；Kotlin/Android `assembleArm64Release` 成功，APK versionName=1.4.2/versionCode=1004002，签名 CN=AudioGo；`zipalign -c -P 16` 通过。
+- PC 1.4.2 静默安装到 `C:\Program Files\Audio-Go\`；日志确认 `mic_demand_beacon` 初始化 in_use=false；用 Python sounddevice 打开 `CABLE Output (VB-Audio Virtual Cable)` 录音 7 秒，PC 日志 `[AutoMic] ... in_use=true` → 7 秒后 `in_use=false` 精确跟随。
+- 手机安装 1.4.2 并启动：`GemaCastMic: Auto microphone armed for 192.168.0.31:17878`，`ADB` 看到 GemaCastService isForeground=true types=0x82；PC 触发录音时手机 0.2 秒内 `PC microphone demand -> auto capture started (192.168.0.31:17878)`，PC 日志 `Android microphone connected: 192.168.0.11`；PC 释放后约 4 秒手机 `demand ended -> auto capture stopped`，PC 收到 early eof 且虚拟麦保持静音打开。截图确认首页显示「自动开启」勾选与「自动待命」状态。
+- 尚未用真实微信/QQ 语音通话验证占用检测（用 sounddevice 占用同一 `CABLE Output` 端点等效验证）；妙想桌面鼠标滚动修复未在妙想桌面内复测（ADB input 被小米权限禁止注入），代码与单测已确保整页单一滚动容器。
+
+**产物** `Downloads\doubao\AudioGo\1.4.2\`：
+- `AudioGo-1.4.2-Setup.exe` 4,798,318 B `30207F34EE32A8E5DF13F03CBB151FD44C5D6893E63D92884C04D07E7A5FD91C`
+- `AudioGo-1.4.2-portable.exe` 11,910,656 B `242A416D6A45B068A28AD70E20D712C73377C0FD20C676D04C031260FF4B030C`
+- `AudioGo-1.4.2-android-arm64.apk` 19,793,536 B `A4DC7393E6C9A8DC81EEE5CFC6C1FDB856032EDA3460DCB9E46CF349BE3E6967`
+
 ## 2026-12-22（第二十六轮）— 手机麦克风需求补全：蓝牙眼镜路由 + 本机应用真优先 + 电脑虚拟麦克风常开（正式版 1.4.1）
 
 **需求核对（ChatGPT 归档原文）**

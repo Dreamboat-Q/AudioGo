@@ -8,7 +8,7 @@ cargo run --release -p gemacast-core --example opus_frame_bench
 
 The example uses the production encoder configuration (48 kHz stereo, current target bitrate, LowDelay application, complexity 5 and Music signal). It compares legal Opus frame durations of 2.5, 5, 10 and 20 ms using the same deterministic stereo signal, with one second of warm-up and five four-second measurement trials per duration.
 
-It reports packets per second, p50/p95 encode call wall time, mean and maximum Opus payload size, estimated Opus payload bitrate, estimated IPv4/UDP bitrate including the 9-byte Audio-Go packet header, and cumulative encode-call wall time as a percentage of media duration. The last value is **not** an OS thread-CPU counter; scheduler activity can affect it.
+It reports packets per second, p50/p95 encode call wall time, mean and maximum Opus payload size, estimated Opus payload bitrate, estimated IPv4/UDP bitrate including the 9-byte AudioGo packet header, and cumulative encode-call wall time as a percentage of media duration. The last value is **not** an OS thread-CPU counter; scheduler activity can affect it.
 
 The network estimate includes 28 bytes of IPv4+UDP headers; it excludes Wi-Fi MAC/security overhead, retransmissions and contention. The benchmark is codec-only: it does not measure capture callback buffering, the packet pacer, jitter-buffer residence, decode cost or acoustic end-to-end latency.
 

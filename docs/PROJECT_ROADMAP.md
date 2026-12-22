@@ -1,4 +1,4 @@
-# Audio-Go Feature Roadmap
+# AudioGo Feature Roadmap
 
 This roadmap retains the historical 26-item index. **The first release contains exactly 15 tasks:** #1–#7, #18–#20 and #22–#26. Microphone #8–#17 and #21 are excluded and reserved for a future iteration; they do not count toward first-release progress or acceptance.
 
@@ -20,11 +20,11 @@ Status meanings:
 
 | # | Work item | Current assessment | Acceptance criteria |
 |---|---|---|---|
-| 1 | Windows system and Audio-Go app volume control the phone stream | Implemented in source; field acceptance pending | The PC reads default render-endpoint master dB and the Audio-Go process-session level, converts both to linear gain, combines them with mute state, and sends them to Android. Android applies PC state only when Match Volume With PC is enabled, preserving user gain. WASAPI loopback is pre-volume by default, so applying endpoint gain once is correct; verify target-driver behavior, startup/ongoing scaling, and reconnect resync on Windows hardware. |
+| 1 | Windows system and AudioGo app volume control the phone stream | Implemented in source; field acceptance pending | The PC reads default render-endpoint master dB and the AudioGo process-session level, converts both to linear gain, combines them with mute state, and sends them to Android. Android applies PC state only when Match Volume With PC is enabled, preserving user gain. WASAPI loopback is pre-volume by default, so applying endpoint gain once is correct; verify target-driver behavior, startup/ongoing scaling, and reconnect resync on Windows hardware. |
 | 2 | Android playback volume remains independently adjustable | Implemented in source; field acceptance pending | User gain remains independent and its ratio is preserved when PC volume changes or mute toggles; verify on Android hardware. |
 | 3 | Separate Audio Gain control | Implemented in source; field acceptance pending | Gain is independent from PC master volume and Android system volume; no state overwrites another. Verify on hardware. |
 | 4 | PC mute state synchronization | Implemented in source; automated tests passed | PC mute/unmute reaches connected phones; zero volume and mute remain distinct. System mute is synchronized as playback behavior only; no tray badge, flashing indicator, tooltip, or user-facing mute-status display is added. Verify real Windows transitions on hardware. |
-| 5 | Digital-silence render-session keepalive | Implemented in source; automated sample-format tests passed | A dedicated CPAL output stream keeps the Audio-Go render session active using digital silence: F32/I16 zero samples and U16 midpoint samples. It does not play a pilot tone and is not mixed into phone PCM. Verify Volume Mixer session persistence, inaudibility, output-device changes, and background playback on Windows hardware. |
+| 5 | Digital-silence render-session keepalive | Implemented in source; automated sample-format tests passed | A dedicated CPAL output stream keeps the AudioGo render session active using digital silence: F32/I16 zero samples and U16 midpoint samples. It does not play a pilot tone and is not mixed into phone PCM. Verify Volume Mixer session persistence, inaudibility, output-device changes, and background playback on Windows hardware. |
 
 ## 2. End-to-end latency
 
@@ -64,16 +64,16 @@ Status meanings:
 
 ## 5. Competitor audit and acceptance
 
-Compare LAN Audio, Audio Share, Audio Relay, and Gemacast feature-by-feature. Record only capabilities that are relevant to Audio-Go's PC-to-Android use case, identify licensing constraints before copying code, and add any genuinely missing high-value capability as a separately numbered work item. Do not treat a competitor feature as implemented merely because it appears in a README.
+Compare LAN Audio, Audio Share, Audio Relay, and AudioGo feature-by-feature. Record only capabilities that are relevant to AudioGo's PC-to-Android use case, identify licensing constraints before copying code, and add any genuinely missing high-value capability as a separately numbered work item. Do not treat a competitor feature as implemented merely because it appears in a README.
 
 ## Current snapshot
 
 - Baseline branch: `main`
 - Snapshot before this roadmap: `e256d661b60d1b5d84ae2b213f365969172d0c35`
 - A failing mute/unmute test fixture was corrected in commit `125e754a49992e9c3847594543151425a469041a`.
-- Windows desktop capture uses the Application Loopback API (exclude Gemacast's own process tree) with CPAL fallback. The loopback tap is treated as pre-endpoint-volume by default; the endpoint master gain is therefore synchronized separately to Android.
-- The PC app creates a persistent low-level render session with CPAL. The Windows reader obtains the Audio-Go process's Volume Mixer scalar and the default endpoint's master dB/mute state separately. It converts endpoint dB to linear gain, multiplies by the Audio-Go session gain, and sends the combined gain plus mute state to Android. The Android Match Volume With PC option controls whether this combined state is applied. This is based on the default pre-volume loopback tap; CPAL fallback paths still require a real-device double-application check.
-- The keepalive uses a dedicated CPAL render session and emits digital silence only (F32/I16 zero samples; U16 midpoint samples), not a pilot tone and not samples injected into phone PCM. The Windows Application Loopback path excludes Gemacast's own process tree. Sample-format tests pass; Volume Mixer persistence, inaudibility, output-device changes, and physical background behavior remain to be verified.
+- Windows desktop capture uses the Application Loopback API (exclude AudioGo's own process tree) with CPAL fallback. The loopback tap is treated as pre-endpoint-volume by default; the endpoint master gain is therefore synchronized separately to Android.
+- The PC app creates a persistent low-level render session with CPAL. The Windows reader obtains the AudioGo process's Volume Mixer scalar and the default endpoint's master dB/mute state separately. It converts endpoint dB to linear gain, multiplies by the AudioGo session gain, and sends the combined gain plus mute state to Android. The Android Match Volume With PC option controls whether this combined state is applied. This is based on the default pre-volume loopback tap; CPAL fallback paths still require a real-device double-application check.
+- The keepalive uses a dedicated CPAL render session and emits digital silence only (F32/I16 zero samples; U16 midpoint samples), not a pilot tone and not samples injected into phone PCM. The Windows Application Loopback path excludes AudioGo's own process tree. Sample-format tests pass; Volume Mixer persistence, inaudibility, output-device changes, and physical background behavior remain to be verified.
 - The volume watcher polls endpoint/session state every 250 ms while running and broadcasts only meaningful changes. Endpoint dB conversion and zero-volume handling have automated tests; no tray mute indicator or user-facing mute status is required.
 - Windows and Android physical-device tests are separate acceptance gates; CI success alone does not satisfy them.
 

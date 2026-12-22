@@ -13,6 +13,9 @@ use gemacast_core::network::PresenceListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
+use std::net::IpAddr;
+
+use crate::state::PhoneEndpointTracker;
 use crate::traits::TrayNotifier;
 
 /// Spawn the UDP presence listener and a relay into the inbound control channel.
@@ -21,6 +24,7 @@ pub fn spawn_udp_listener(
     listener: PresenceListener,
     mut presence_rx: mpsc::Receiver<(ControlMessage, SocketAddr)>,
     inbound_control_tx: mpsc::Sender<(ControlMessage, SocketAddr)>,
+    phone_endpoints: PhoneEndpointTracker,
     tray: Arc<dyn TrayNotifier>,
 ) {
     set.spawn(async move {
@@ -31,8 +35,17 @@ pub fn spawn_udp_listener(
     });
 
     set.spawn(async move {
-        while let Some(msg) = presence_rx.recv().await {
-            let _ = inbound_control_tx.send(msg).await;
+        while let Some((msg, addr)) = presence_rx.recv().await {
+            if let ControlMessage::Probe {
+                device_id: Some(device_id),
+            } = &msg
+                && let IpAddr::V4(ip) = addr.ip()
+                && !ip.is_loopback()
+                && let Ok(mut tracker) = phone_endpoints.lock()
+            {
+                tracker.insert(device_id.clone(), ip);
+            }
+            let _ = inbound_control_tx.send((msg, addr)).await;
         }
     });
 }

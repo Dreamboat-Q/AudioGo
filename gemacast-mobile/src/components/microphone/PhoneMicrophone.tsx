@@ -14,12 +14,61 @@ const INITIAL_STATE: MicrophoneCaptureState = {
   rmsDb: -96,
   error: null,
   noiseSuppression: false,
-  agc: false,
+  agc: true,
   aec: false,
   inputDeviceName: '手机内置麦克风',
   inputBluetooth: false,
   preferBluetoothMic: true,
+  autoEnabled: true,
+  autoArmed: false,
+  autoDemand: false,
+  autoStarted: false,
+  autoSuppressed: false,
 };
+
+const MIC_SETTINGS_KEY = 'audiogo.mic.settings.v2';
+
+type PersistedMicSettings = {
+  gainDb: number;
+  limiter: boolean;
+  noiseSuppression: boolean;
+  agc: boolean;
+  aec: boolean;
+  inputSource: string;
+  autoYield: boolean;
+  autoResume: boolean;
+  preferBluetoothMic: boolean;
+  autoEnabled: boolean;
+};
+
+const DEFAULT_MIC_SETTINGS: PersistedMicSettings = {
+  gainDb: 0,
+  limiter: true,
+  noiseSuppression: true,
+  agc: true,
+  aec: false,
+  inputSource: 'MIC',
+  autoYield: true,
+  autoResume: true,
+  preferBluetoothMic: true,
+  autoEnabled: true,
+};
+
+function loadMicSettings(): PersistedMicSettings {
+  try {
+    const raw = window.localStorage.getItem(MIC_SETTINGS_KEY);
+    if (!raw) return DEFAULT_MIC_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<PersistedMicSettings>;
+    return {
+      ...DEFAULT_MIC_SETTINGS,
+      ...parsed,
+      gainDb: Number.isFinite(parsed.gainDb) ? Number(parsed.gainDb) : 0,
+      inputSource: typeof parsed.inputSource === 'string' ? parsed.inputSource : 'MIC',
+    };
+  } catch {
+    return DEFAULT_MIC_SETTINGS;
+  }
+}
 
 function dbPercent(value: number): number {
   return Math.max(0, Math.min(100, ((value + 60) / 60) * 100));
@@ -41,23 +90,66 @@ export function PhoneMicrophone() {
   const streamerAddr = useAppStore((state) => state.connectedStreamer?.addr);
   const lastAddr = useAppStore((state) => state.lastConnectedStreamer?.addr);
   const discoveredAddr = useAppStore((state) => state.discoveredStreamers[0]?.addr);
+  const connectedPcId = useAppStore((state) => state.connectedStreamer?.deviceId);
+  const lastPcId = useAppStore((state) => state.lastConnectedStreamer?.deviceId);
+  const discoveredPcId = useAppStore((state) => state.discoveredStreamers[0]?.deviceId);
+  const initialSettings = useMemo(loadMicSettings, []);
   const [mic, setMic] = useState(INITIAL_STATE);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [gainDb, setGainDb] = useState(0);
-  const [limiter, setLimiter] = useState(true);
-  const [noiseSuppression, setNoiseSuppression] = useState(true);
-  const [agc, setAgc] = useState(false);
-  const [aec, setAec] = useState(false);
-  const [inputSource, setInputSource] = useState('MIC');
-  const [autoYield, setAutoYield] = useState(true);
-  const [autoResume, setAutoResume] = useState(true);
-  const [preferBluetoothMic, setPreferBluetoothMic] = useState(true);
+  const [autoResult, setAutoResult] = useState<string | null>(null);
+  const [autoEnabled, setAutoEnabled] = useState(initialSettings.autoEnabled);
+  const [gainDb, setGainDb] = useState(initialSettings.gainDb);
+  const [limiter, setLimiter] = useState(initialSettings.limiter);
+  const [noiseSuppression, setNoiseSuppression] = useState(initialSettings.noiseSuppression);
+  const [agc, setAgc] = useState(initialSettings.agc);
+  const [aec, setAec] = useState(initialSettings.aec);
+  const [inputSource, setInputSource] = useState(initialSettings.inputSource);
+  const [autoYield, setAutoYield] = useState(initialSettings.autoYield);
+  const [autoResume, setAutoResume] = useState(initialSettings.autoResume);
+  const [preferBluetoothMic, setPreferBluetoothMic] = useState(
+    initialSettings.preferBluetoothMic,
+  );
 
   const host = useMemo(
     () => hostFromAddr(streamerAddr) ?? hostFromAddr(lastAddr) ?? hostFromAddr(discoveredAddr),
     [streamerAddr, lastAddr, discoveredAddr],
   );
+  const pcId = connectedPcId ?? lastPcId ?? discoveredPcId ?? '';
+
+  // 持久化麦克风设置，WebView 重载/升级后保持与音频设置一致的长期行为。
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        MIC_SETTINGS_KEY,
+        JSON.stringify({
+          gainDb,
+          limiter,
+          noiseSuppression,
+          agc,
+          aec,
+          inputSource,
+          autoYield,
+          autoResume,
+          preferBluetoothMic,
+          autoEnabled,
+        } satisfies PersistedMicSettings),
+      );
+    } catch {
+      // localStorage 不可用时仅本次会话生效。
+    }
+  }, [
+    gainDb,
+    limiter,
+    noiseSuppression,
+    agc,
+    aec,
+    inputSource,
+    autoYield,
+    autoResume,
+    preferBluetoothMic,
+    autoEnabled,
+  ]);
 
   // 挂载时先拉一次原生状态，即使在通知栏启动的麦克风会话也能在 WebView 重载后接上。
   useEffect(() => {
@@ -65,10 +157,7 @@ export function PhoneMicrophone() {
     tauriBridge
       .getMicrophoneCaptureState()
       .then((next) => {
-        if (mounted) {
-          setMic(next);
-          setPreferBluetoothMic(next.preferBluetoothMic);
-        }
+        if (mounted) setMic(next);
       })
       .catch(() => {
         // 非 Android 预览构建没有原生桥接。
@@ -78,9 +167,58 @@ export function PhoneMicrophone() {
     };
   }, []);
 
-  // 仅在麦克风开启（或启停请求进行中）时轮询。
+  // 自动模式：设置/电脑地址/权限变化时同步给原生服务。原生端会保存到
+  // SharedPreferences 并以后台前台服务监听电脑的“麦克风占用”信标。
   useEffect(() => {
-    if (!mic.active && !busy) return;
+    if (mic.permission === 'UNKNOWN') return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      tauriBridge
+        .configureAutoMicrophone({
+          enabled: autoEnabled,
+          pcId,
+          host: host ?? '',
+          port: 17878,
+          gainDb,
+          limiter,
+          noiseSuppression,
+          agc,
+          aec,
+          inputSource,
+          autoYield,
+          autoResume,
+          preferBluetoothMic,
+        })
+        .then((result) => {
+          if (!cancelled) setAutoResult(result);
+        })
+        .catch(() => {
+          if (!cancelled) setAutoResult(null);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    autoEnabled,
+    pcId,
+    host,
+    gainDb,
+    limiter,
+    noiseSuppression,
+    agc,
+    aec,
+    inputSource,
+    autoYield,
+    autoResume,
+    preferBluetoothMic,
+    mic.permission,
+  ]);
+
+  // 麦克风开启、启停请求、自动模式开启或原生自动待命时轮询状态。
+  useEffect(() => {
+    if (!mic.active && !busy && !autoEnabled && !mic.autoArmed) return;
     let mounted = true;
     const refresh = async () => {
       try {
@@ -93,12 +231,12 @@ export function PhoneMicrophone() {
       }
     };
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 400);
+    const interval = window.setInterval(() => void refresh(), 500);
     return () => {
       mounted = false;
       window.clearInterval(interval);
     };
-  }, [mic.active, busy]);
+  }, [mic.active, busy, autoEnabled, mic.autoArmed]);
 
   if (!host && !mic.active) return null;
 
@@ -210,16 +348,25 @@ export function PhoneMicrophone() {
   ]
     .filter(Boolean)
     .join(' · ');
-  const subtitle = !active
-    ? '把这部手机当作电脑麦克风（48 kHz 局域网）'
-    : mic.yielded
+  const subtitle = active
+    ? mic.yielded
       ? `已暂停：${mic.yieldReason ?? '手机上的应用正在使用麦克风'}`
       : mic.error
         ? mic.error === '正在重连电脑…'
           ? '正在等待电脑虚拟麦克风…'
           : mic.error
-        : `正在把${mic.inputDeviceName}的声音发送到电脑`;
+        : `${mic.autoStarted ? '电脑正在语音，已自动连接：' : ''}正在把${mic.inputDeviceName}的声音发送到电脑`
+    : autoEnabled
+      ? mic.autoArmed
+        ? '自动待命：电脑开始语音时会自动开启，用完自动停止'
+        : autoResult === 'NO_PERMISSION'
+          ? '自动模式需要麦克风权限：先点一次“开启麦克风”授权'
+          : autoResult === 'NO_HOST'
+            ? '自动模式等待电脑地址：先连接一次电脑'
+            : '正在准备自动模式…'
+      : '把这部手机当作电脑麦克风（48 kHz 局域网）';
   const statusLine = mic.error ?? message;
+  const autoToggleDisabled = busy;
 
   return (
     <section
@@ -249,10 +396,32 @@ export function PhoneMicrophone() {
             className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             {active ? <MicOff size={16} /> : <Mic size={16} />}
-            {busy ? '请稍候…' : active ? '停止麦克风' : '开启麦克风'}
+            {busy ? '请稍候…' : active ? '停止麦克风' : '立即开启'}
           </button>
         </div>
       </div>
+
+      <label className="flex items-center justify-between gap-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs">
+        <span className="min-w-0">
+          <span className="block font-medium">自动开启</span>
+          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+            电脑上的微信、QQ、会议软件开始用“CABLE Output”麦克风时，自动切到手机/眼镜麦克风；电脑用完后自动停止，不占带宽也不耗电。
+          </span>
+        </span>
+        <input
+          aria-label="自动开启手机麦克风"
+          type="checkbox"
+          checked={autoEnabled}
+          disabled={autoToggleDisabled}
+          onChange={(event) => setAutoEnabled(event.currentTarget.checked)}
+        />
+      </label>
+
+      {autoEnabled && mic.autoArmed && !active && (
+        <div className="rounded-md border border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
+          自动待命已开启：手机保持在后台等待电脑的语音信号，通知栏会有一条“自动待命”通知；麦克风本身没有在录音。
+        </div>
+      )}
 
       {active && mic.yielded && (
         <div className="rounded-md border border-status-warn/40 bg-status-warn/10 px-3 py-2 text-xs">
@@ -312,7 +481,7 @@ export function PhoneMicrophone() {
           <input
             aria-label="麦克风输入增益"
             type="range"
-            min={-12}
+            min={-20}
             max={20}
             step={1}
             value={gainDb}
@@ -320,6 +489,11 @@ export function PhoneMicrophone() {
             onChange={(event) => setGainDb(Number(event.currentTarget.value))}
             className="w-full accent-primary disabled:opacity-50"
           />
+          <div className="flex justify-between text-[10px] text-muted-foreground/70">
+            <span>-20 dB</span>
+            <span>0 dB</span>
+            <span>+20 dB</span>
+          </div>
           <label className="flex items-center justify-between gap-3 text-xs">
             <span>峰值限幅</span>
             <input
@@ -384,7 +558,7 @@ export function PhoneMicrophone() {
               />
             </label>
             <p className="mt-2 text-[11px] text-muted-foreground">
-              连接蓝牙眼镜或耳机时自动改用其麦克风，断开后自动切回手机内置麦克风。蓝牙麦克风会自动使用“语音通话”路由，确保眼镜麦克风真正被选中。
+              连接蓝牙眼镜或耳机时自动改用其麦克风，断开后自动切回手机内置麦克风。蓝牙麦克风会自动使用“语音通话”路由，确保眼镜麦克风真正被选中；蓝牙眼镜单程走的是 HFP 通话通道，并自动补偿 +12 dB 音量，提升语音识别率。
             </p>
           </div>
           <div className="border-t border-border/60 pt-3">

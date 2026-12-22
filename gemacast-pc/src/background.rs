@@ -82,6 +82,7 @@ async fn run_background_tasks(
 #[allow(dead_code)]
 struct BackgroundEngine {
     registry: Arc<SharedMapDeviceRegistry>,
+    phone_endpoints: crate::state::PhoneEndpointTracker,
     is_broadcasting: Arc<AtomicBool>,
     ws_connections: WsConnectionMap,
     authorizer: SessionAuthorizer,
@@ -93,6 +94,7 @@ impl BackgroundEngine {
     fn new(event_loop_proxy: EventLoopProxy<TrayEvent>) -> Self {
         Self {
             registry: Arc::new(SharedMapDeviceRegistry::new()),
+            phone_endpoints: crate::state::new_phone_endpoint_tracker(),
             is_broadcasting: Arc::new(AtomicBool::new(true)),
             ws_connections: Arc::new(Mutex::new(Default::default())),
             authorizer: SessionAuthorizer::default(),
@@ -110,6 +112,7 @@ impl BackgroundEngine {
 
         EngineWithChannels {
             registry: self.registry,
+            phone_endpoints: self.phone_endpoints,
             is_broadcasting: self.is_broadcasting,
             ws_connections: self.ws_connections,
             authorizer: self.authorizer,
@@ -130,6 +133,7 @@ impl BackgroundEngine {
 
 struct EngineWithChannels {
     registry: Arc<SharedMapDeviceRegistry>,
+    phone_endpoints: crate::state::PhoneEndpointTracker,
     is_broadcasting: Arc<AtomicBool>,
     ws_connections: WsConnectionMap,
     authorizer: SessionAuthorizer,
@@ -158,6 +162,7 @@ impl EngineWithChannels {
 
         EngineWithAdapters {
             registry: self.registry,
+            phone_endpoints: self.phone_endpoints,
             is_broadcasting: self.is_broadcasting,
             ws_connections: self.ws_connections,
             authorizer: self.authorizer,
@@ -180,6 +185,7 @@ impl EngineWithChannels {
 
 struct EngineWithAdapters {
     registry: Arc<SharedMapDeviceRegistry>,
+    phone_endpoints: crate::state::PhoneEndpointTracker,
     is_broadcasting: Arc<AtomicBool>,
     ws_connections: WsConnectionMap,
     authorizer: SessionAuthorizer,
@@ -272,6 +278,7 @@ impl EngineWithAdapters {
 
         Some(EngineReady {
             registry: self.registry,
+            phone_endpoints: self.phone_endpoints,
             is_broadcasting: self.is_broadcasting,
             ws_connections: self.ws_connections,
             authorizer: self.authorizer,
@@ -299,6 +306,7 @@ impl EngineWithAdapters {
 
 struct EngineReady {
     registry: Arc<SharedMapDeviceRegistry>,
+    phone_endpoints: crate::state::PhoneEndpointTracker,
     is_broadcasting: Arc<AtomicBool>,
     ws_connections: WsConnectionMap,
     authorizer: SessionAuthorizer,
@@ -349,6 +357,17 @@ impl EngineReady {
         #[cfg(target_os = "windows")]
         crate::tasks::reverse_mic_server::spawn(&mut set);
 
+        // PC -> phone automatic microphone demand: watches active capture
+        // sessions on CABLE Output and beacons the paired phone when a voice app
+        // starts or stops using the virtual microphone.
+        #[cfg(target_os = "windows")]
+        crate::tasks::mic_demand_beacon::spawn(
+            &mut set,
+            self.streamer_id.clone(),
+            (*self.registry).clone(),
+            self.phone_endpoints.clone(),
+        );
+
         tracing::info!("Spawning all background tasks...");
 
         let (control_shutdown_tx, control_shutdown_rx) = tokio::sync::oneshot::channel::<()>();
@@ -377,6 +396,7 @@ impl EngineReady {
             self.listener,
             self.presence_rx,
             self.inbound_control_tx.clone(),
+            self.phone_endpoints,
             self.tray.clone(),
         );
 

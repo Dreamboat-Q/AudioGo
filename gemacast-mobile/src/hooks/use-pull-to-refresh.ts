@@ -21,7 +21,7 @@ function startedInIgnoredRegion(target: EventTarget | null): boolean {
   return element?.closest(`[${PULL_REFRESH_IGNORE_ATTR}]`) != null;
 }
 
-type PullToRefreshOptions = {
+type PullToRefreshOptions<T extends HTMLElement> = {
   /** Runs when the user releases past the threshold. May be async. */
   onRefresh: () => void | Promise<void>;
   /** Pull distance (px) required to trigger a refresh. */
@@ -34,6 +34,12 @@ type PullToRefreshOptions = {
   minSpinMs?: number;
   /** When true, the gesture is inert (native scroll only). */
   disabled?: boolean;
+  /**
+   * Optional external scroll container. When provided, the gesture listens on
+   * this element instead of creating its own ref; the page shell can pass its
+   * single page-level scroller so pull-to-refresh still reads the real scrollTop.
+   */
+  containerRef?: React.RefObject<T | null>;
 };
 
 type PullToRefreshState<T extends HTMLElement> = {
@@ -61,8 +67,10 @@ export function usePullToRefresh<T extends HTMLElement>({
   resistance = 2,
   minSpinMs = 600,
   disabled = false,
-}: PullToRefreshOptions): PullToRefreshState<T> {
-  const ref = useRef<T | null>(null);
+  containerRef,
+}: PullToRefreshOptions<T>): PullToRefreshState<T> {
+  const ownRef = useRef<T | null>(null);
+  const ref = containerRef ?? ownRef;
   const [pull, setPull] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 

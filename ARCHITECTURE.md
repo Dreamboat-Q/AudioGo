@@ -1,6 +1,8 @@
-# Architecture
+# AudioGo 架构说明
 
-Gemacast consists of a Rust desktop streamer and a Tauri Android player.
+AudioGo 由 Rust 桌面串流端和 Tauri Android 播放端组成，手机界面使用 React，官网使用 Vue。完整架构见下方英文参考；源码内部目录/包名仍保留历史 `gemacast-*` 标识，以保证已有安装和发布签名可平滑覆盖升级，产品对外名称统一为 **AudioGo**。
+
+Internal crate paths in the English reference retain their historical `gemacast-*` names; all user-facing naming is AudioGo.
 The mobile interface uses React; the download website uses Vue.
 
 ## Audio pipeline

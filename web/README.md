@@ -1,4 +1,4 @@
-# Audio-Go website
+# AudioGo website
 
 Vue 3, TypeScript, Vite, and Tailwind CSS website for the Windows sender,
 Android player, project scope, and CI test-build downloads. The mobile React
@@ -31,7 +31,7 @@ deferred until playback implementation and acceptance are complete.
 | `src/components/footer/` | FAQ and project links |
 | `src/components/header/` | Branding and navigation |
 | `src/assets/`, `public/` | GO logo, styles and favicon |
-| `src/core/links.ts` | Audio-Go repository, issue and workflow links |
+| `src/core/links.ts` | AudioGo repository, issue and workflow links |
 
 See [README](../README.md), [CONTRIBUTING](../CONTRIBUTING.md), and
 [PROJECT_ROADMAP](../docs/PROJECT_ROADMAP.md) for the maintained project scope.

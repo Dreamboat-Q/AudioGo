@@ -1,11 +1,13 @@
 package com.apir.gemacast
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
@@ -18,7 +20,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.core.content.ContextCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -32,16 +36,31 @@ import kotlinx.coroutines.launch
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.SocketException
 import android.content.Context
 import android.net.wifi.WifiManager
+import org.json.JSONObject
 
 class GemaCastService : Service() {
     companion object {
         const val CHANNEL_ID = "GemaCastChannel"
         const val NOTIFICATION_ID = 1
+        const val AUTO_MIC_DEMAND_PORT = 17879
+        private const val AUTO_MIC_DEMAND_TIMEOUT_MS = 3500L
         @Volatile
         var isRunning = false
             private set
+
+        // Automatic phone -> PC microphone mode. The service stays in the
+        // foreground with the microphone type while armed, listens for the PC's
+        // `micDemand` UDP beacon on port 17879, and starts/stops capture without
+        // opening the app. Settings live in MicrophoneAutoStore SharedPreferences.
+        @Volatile var microphoneAutoEnabled = false
+        @Volatile var microphoneAutoArmed = false
+        @Volatile var microphonePcDemand = false
+        @Volatile var microphoneAutoStarted = false
+        @Volatile var microphoneAutoSuppressed = false
 
         // Phone -> PC microphone state. Read by MainActivity.getMicrophoneCaptureState().
         @Volatile var microphoneActive = false
@@ -118,6 +137,22 @@ class GemaCastService : Service() {
 
     /** Independent phone -> PC microphone capture; null while the feature is off. */
     @Volatile private var microphoneCapture: MicrophoneCapture? = null
+
+    private var autoMicUdpThread: Thread? = null
+    @Volatile private var autoMicUdpSocket: DatagramSocket? = null
+    @Volatile private var lastAutoMicDemandAt: Long = 0L
+    private val autoMicDemandTimeout: Runnable = object : Runnable {
+        override fun run() {
+            if (!microphonePcDemand) return
+            val remaining = AUTO_MIC_DEMAND_TIMEOUT_MS -
+                (SystemClock.elapsedRealtime() - lastAutoMicDemandAt)
+            if (remaining <= 0L) {
+                handleAutoMicDemand(false, null)
+            } else {
+                outputRouteHandler.postDelayed(this, remaining)
+            }
+        }
+    }
 
     /** True once the user hits Disconnect; then a stop really releases everything. */
     private var disconnectRequested = false
@@ -465,7 +500,7 @@ class GemaCastService : Service() {
         if (isRunning || mediaSession != null) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         }
-        if (microphoneActive || microphoneCapture?.isRunning == true) {
+        if (microphoneActive || microphoneCapture?.isRunning == true || microphoneAutoArmed) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         }
         return types
@@ -499,7 +534,10 @@ class GemaCastService : Service() {
             this, 6, stopMicIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val capturing = microphoneActive || microphoneCapture?.isRunning == true
         val text = when {
+            !capturing && microphoneAutoArmed ->
+                "自动待命：电脑开始语音时会自动开启"
             microphoneYielded -> if (microphoneAutoResume) {
                 "已让给手机本地应用，结束后自动恢复"
             } else {
@@ -508,16 +546,18 @@ class GemaCastService : Service() {
             microphoneError != null -> microphoneError
             else -> "正在把${microphoneInputDevice}的声音发送到电脑…"
         }
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("AudioGo 麦克风")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_stat_audio)
             .setContentIntent(pendingOpenIntent)
             .setOngoing(true)
             .setSilent(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止麦克风", pendingStopMic)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+        if (capturing) {
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止麦克风", pendingStopMic)
+        }
+        return builder.build()
     }
 
     private fun showMicrophoneOnlyNotification() {
@@ -530,14 +570,20 @@ class GemaCastService : Service() {
     private fun refreshForegroundNotification() {
         if (isRunning || mediaSession != null) {
             buildAndShowNotification()
-        } else if (microphoneActive || microphoneCapture?.isRunning == true) {
+        } else if (microphoneActive || microphoneCapture?.isRunning == true || microphoneAutoArmed) {
             showMicrophoneOnlyNotification()
+        } else {
+            stopMicrophoneForegroundIfIdle()
         }
     }
 
     private fun stopMicrophoneForegroundIfIdle() {
         if (isRunning || mediaSession != null) {
             buildAndShowNotification()
+            return
+        }
+        if (microphoneAutoArmed && microphoneAutoEnabled) {
+            showMicrophoneOnlyNotification()
             return
         }
         try {
@@ -601,54 +647,73 @@ class GemaCastService : Service() {
             port,
             config,
             onError = { message ->
-                microphoneActive = false
-                microphoneError = message
-                microphonePeakDb = -96f
-                microphoneRmsDb = -96f
-                microphoneNoiseSuppression = false
-                microphoneAgc = false
-                microphoneAec = false
                 if (microphoneCapture === captureHolder[0]) {
-                    microphoneCapture = null
-                    outputRouteHandler.post { stopMicrophoneForegroundIfIdle() }
+                    microphoneActive = false
                 }
-            },
-            onLevel = { peak, rms ->
-                microphoneActive = true
-                microphonePeakDb = peak
-                microphoneRmsDb = rms
-            },
-            onEffects = { effects ->
-                microphoneNoiseSuppression = effects.noiseSuppression
-                microphoneAgc = effects.agc
-                microphoneAec = effects.aec
-            },
-            onConnectionState = { connected ->
-                microphoneError = if (connected) null else "正在重连电脑…"
-                outputRouteHandler.post {
-                    if (microphoneActive || microphoneCapture?.isRunning == true) refreshForegroundNotification()
-                }
-            },
-            onYield = { yielded, reason ->
-                microphoneYielded = yielded
-                microphoneYieldReason = reason
-                if (yielded) {
-                    microphoneError = null
+                if (microphoneCapture === captureHolder[0]) {
+                    microphoneError = message
                     microphonePeakDb = -96f
                     microphoneRmsDb = -96f
                     microphoneNoiseSuppression = false
                     microphoneAgc = false
                     microphoneAec = false
+                    microphoneCapture = null
+                    microphoneAutoStarted = false
+                    outputRouteHandler.post { stopMicrophoneForegroundIfIdle() }
                 }
-                outputRouteHandler.post {
-                    if (microphoneActive || microphoneCapture?.isRunning == true) refreshForegroundNotification()
+            },
+            onLevel = { peak, rms ->
+                if (microphoneCapture === captureHolder[0]) {
+                    microphoneActive = true
+                    microphonePeakDb = peak
+                    microphoneRmsDb = rms
+                }
+            },
+            onEffects = { effects ->
+                if (microphoneCapture === captureHolder[0]) {
+                    microphoneNoiseSuppression = effects.noiseSuppression
+                    microphoneAgc = effects.agc
+                    microphoneAec = effects.aec
+                }
+            },
+            onConnectionState = { connected ->
+                if (microphoneCapture === captureHolder[0]) {
+                    microphoneError = if (connected) null else "正在重连电脑…"
+                    outputRouteHandler.post {
+                        if (microphoneCapture === captureHolder[0] &&
+                            (microphoneActive || microphoneCapture?.isRunning == true || microphoneAutoArmed)
+                        ) refreshForegroundNotification()
+                    }
+                }
+            },
+            onYield = { yielded, reason ->
+                if (microphoneCapture === captureHolder[0]) {
+                    microphoneYielded = yielded
+                    microphoneYieldReason = reason
+                    if (yielded) {
+                        microphoneError = null
+                        microphonePeakDb = -96f
+                        microphoneRmsDb = -96f
+                        microphoneNoiseSuppression = false
+                        microphoneAgc = false
+                        microphoneAec = false
+                    }
+                    outputRouteHandler.post {
+                        if (microphoneCapture === captureHolder[0] &&
+                            (microphoneActive || microphoneCapture?.isRunning == true || microphoneAutoArmed)
+                        ) refreshForegroundNotification()
+                    }
                 }
             },
             onInputDevice = { name, bluetooth ->
-                microphoneInputDevice = name
-                microphoneInputBluetooth = bluetooth
-                outputRouteHandler.post {
-                    if (microphoneActive || microphoneCapture?.isRunning == true) refreshForegroundNotification()
+                if (microphoneCapture === captureHolder[0]) {
+                    microphoneInputDevice = name
+                    microphoneInputBluetooth = bluetooth
+                    outputRouteHandler.post {
+                        if (microphoneCapture === captureHolder[0] &&
+                            (microphoneActive || microphoneCapture?.isRunning == true || microphoneAutoArmed)
+                        ) refreshForegroundNotification()
+                    }
                 }
             },
         )
@@ -658,8 +723,175 @@ class GemaCastService : Service() {
     }
 
     private fun stopMicrophoneCapture() {
+        val wasAutoStarted = microphoneAutoStarted
+        microphoneAutoStarted = false
+        // Stopping during an active PC request suppresses the next repeated
+        // demand beacon until the PC releases the mic, so "停止" stays stopped.
+        if (microphonePcDemand) microphoneAutoSuppressed = true
         releaseMicrophoneCapture()
+        if (wasAutoStarted && microphoneAutoArmed) {
+            outputRouteHandler.post {
+                if (microphoneAutoArmed && !microphonePcDemand) refreshForegroundNotification()
+            }
+        }
         stopMicrophoneForegroundIfIdle()
+    }
+
+    private fun hasMicrophonePermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun armAutoMicrophone() {
+        val settings = MicrophoneAutoStore.load(this)
+        microphoneAutoEnabled = settings.enabled
+        val canArm = settings.enabled && settings.host.isNotBlank() && hasMicrophonePermission()
+        if (!canArm) {
+            microphoneAutoArmed = false
+            microphonePcDemand = false
+            microphoneAutoSuppressed = false
+            cancelAutoMicDemandTimeout()
+            stopAutoMicrophoneListener()
+            if (isRunning || mediaSession != null) {
+                buildAndShowNotification()
+            } else if (microphoneActive || microphoneCapture?.isRunning == true) {
+                showMicrophoneOnlyNotification()
+            } else {
+                stopMicrophoneForegroundIfIdle()
+            }
+            return
+        }
+        microphoneAutoArmed = true
+        ensureAutoMicrophoneListener()
+        if (isRunning || mediaSession != null) {
+            buildAndShowNotification()
+        } else {
+            showMicrophoneOnlyNotification()
+        }
+        android.util.Log.i(
+            "GemaCastMic",
+            "Auto microphone armed for ${settings.host}:${settings.port} pcId=${settings.pcId}"
+        )
+    }
+
+    private fun disarmAutoMicrophone() {
+        microphoneAutoEnabled = false
+        microphoneAutoArmed = false
+        microphonePcDemand = false
+        microphoneAutoSuppressed = false
+        cancelAutoMicDemandTimeout()
+        stopAutoMicrophoneListener()
+        if (microphoneAutoStarted) {
+            microphoneAutoStarted = false
+            releaseMicrophoneCapture()
+        }
+        if (isRunning || mediaSession != null) {
+            buildAndShowNotification()
+        } else {
+            stopMicrophoneForegroundIfIdle()
+        }
+        android.util.Log.i("GemaCastMic", "Auto microphone disarmed")
+    }
+
+    private fun cancelAutoMicDemandTimeout() {
+        outputRouteHandler.removeCallbacks(autoMicDemandTimeout)
+    }
+
+    private fun scheduleAutoMicDemandTimeout() {
+        outputRouteHandler.removeCallbacks(autoMicDemandTimeout)
+        outputRouteHandler.postDelayed(autoMicDemandTimeout, AUTO_MIC_DEMAND_TIMEOUT_MS)
+    }
+
+    private fun ensureAutoMicrophoneListener() {
+        if (autoMicUdpThread?.isAlive == true) return
+        val thread = Thread({
+            try {
+                val socket = DatagramSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), AUTO_MIC_DEMAND_PORT))
+                    soTimeout = 1000
+                }
+                autoMicUdpSocket = socket
+                android.util.Log.i("GemaCastMic", "Auto microphone listening on UDP $AUTO_MIC_DEMAND_PORT")
+                val buffer = ByteArray(2048)
+                while (microphoneAutoArmed) {
+                    val packet = DatagramPacket(buffer, buffer.size)
+                    try {
+                        socket.receive(packet)
+                    } catch (_: java.net.SocketTimeoutException) {
+                        continue
+                    } catch (_: SocketException) {
+                        break
+                    }
+                    val text = String(packet.data, packet.offset, packet.length, Charsets.UTF_8)
+                    val json = try {
+                        JSONObject(text)
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    if (json.optString("type") != "micDemand") continue
+                    val settings = MicrophoneAutoStore.load(applicationContext)
+                    if (!settings.enabled || settings.host.isBlank()) continue
+                    val packetPcId = json.optString("device_id", "")
+                    if (settings.pcId.isNotBlank() && packetPcId.isNotBlank() &&
+                        packetPcId != settings.pcId
+                    ) continue
+                    val inUse = json.optBoolean("in_use", false)
+                    val remoteHost = packet.address?.hostAddress?.takeIf { it.isNotBlank() }
+                    outputRouteHandler.post { handleAutoMicDemand(inUse, remoteHost) }
+                }
+            } catch (error: Exception) {
+                android.util.Log.w("GemaCastMic", "Auto microphone listener stopped", error)
+            } finally {
+                try { autoMicUdpSocket?.close() } catch (_: Exception) {}
+            }
+        }, "GemaCast-AutoMicUdp")
+        thread.isDaemon = true
+        autoMicUdpThread = thread
+        thread.start()
+    }
+
+    private fun stopAutoMicrophoneListener() {
+        val thread = autoMicUdpThread
+        autoMicUdpThread = null
+        val socket = autoMicUdpSocket
+        autoMicUdpSocket = null
+        try { socket?.close() } catch (_: Exception) {}
+        if (thread != null && thread !== Thread.currentThread()) {
+            try { thread.join(250) } catch (_: InterruptedException) {}
+        }
+    }
+
+    private fun handleAutoMicDemand(inUse: Boolean, remoteHost: String?) {
+        if (!microphoneAutoArmed) return
+        if (inUse) {
+            microphonePcDemand = true
+            lastAutoMicDemandAt = SystemClock.elapsedRealtime()
+            scheduleAutoMicDemandTimeout()
+            if (!remoteHost.isNullOrBlank()) {
+                MicrophoneAutoStore.updateEndpoint(applicationContext, remoteHost, 17878)
+            }
+            if (microphoneAutoSuppressed) return
+            val existing = microphoneCapture
+            if (existing != null && existing.isRunning) return
+            if (!hasMicrophonePermission()) return
+            val settings = MicrophoneAutoStore.load(applicationContext)
+            val host = remoteHost?.takeIf { it.isNotBlank() } ?: settings.host
+            if (host.isBlank()) return
+            val port = if (remoteHost.isNullOrBlank()) settings.port else 17878
+            microphoneAutoStarted = true
+            startMicrophoneCapture(host, port, settings.config)
+            android.util.Log.i("GemaCastMic", "PC microphone demand -> auto capture started ($host:$port)")
+        } else {
+            microphonePcDemand = false
+            microphoneAutoSuppressed = false
+            cancelAutoMicDemandTimeout()
+            if (microphoneAutoStarted) {
+                microphoneAutoStarted = false
+                releaseMicrophoneCapture()
+                refreshForegroundNotification()
+                android.util.Log.i("GemaCastMic", "PC microphone demand ended -> auto capture stopped")
+            }
+        }
     }
 
     private fun buildAndShowNotification() {
@@ -726,7 +958,27 @@ class GemaCastService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         android.util.Log.i("AudioGoLockTest", "SERVICE event=onStartCommand action=${intent?.action} flags=$flags startId=$startId running=$isRunning playing=$isPlayingState")
 
-        if (intent?.action == "START_MICROPHONE") {
+        if (intent == null || intent.action.isNullOrEmpty()) {
+            // Sticky restart of an armed automatic microphone. Only microphone
+            // capture uses START_STICKY, so restore it from durable preferences.
+            val settings = MicrophoneAutoStore.load(this)
+            if (settings.enabled) {
+                armAutoMicrophone()
+                return START_STICKY
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent.action == "ARM_AUTO_MIC") {
+            armAutoMicrophone()
+            return START_STICKY
+        }
+        if (intent.action == "DISARM_AUTO_MIC") {
+            disarmAutoMicrophone()
+            return START_NOT_STICKY
+        }
+
+        if (intent.action == "START_MICROPHONE") {
             val host = intent.getStringExtra("MIC_HOST")?.trim().orEmpty()
             val port = intent.getIntExtra("MIC_PORT", 17878)
             if (host.isEmpty() || port !in 1..65535) {
@@ -737,19 +989,21 @@ class GemaCastService : Service() {
                 gainDb = intent.getFloatExtra("MIC_GAIN_DB", 0f),
                 limiter = intent.getBooleanExtra("MIC_LIMITER", true),
                 noiseSuppression = intent.getBooleanExtra("MIC_NOISE_SUPPRESSION", true),
-                agc = intent.getBooleanExtra("MIC_AGC", false),
+                agc = intent.getBooleanExtra("MIC_AGC", true),
                 aec = intent.getBooleanExtra("MIC_AEC", false),
                 inputSource = intent.getStringExtra("MIC_INPUT_SOURCE") ?: "MIC",
                 autoYield = intent.getBooleanExtra("MIC_AUTO_YIELD", true),
                 autoResume = intent.getBooleanExtra("MIC_AUTO_RESUME", true),
                 preferBluetoothMic = intent.getBooleanExtra("MIC_PREFER_BLUETOOTH", true),
             )
+            microphoneAutoStarted = false
+            MicrophoneAutoStore.updateEndpoint(applicationContext, host, port)
             startMicrophoneCapture(host, port, config)
             return START_NOT_STICKY
         }
-        if (intent?.action == "STOP_MICROPHONE") {
+        if (intent.action == "STOP_MICROPHONE") {
             stopMicrophoneCapture()
-            return START_NOT_STICKY
+            return if (microphoneAutoArmed) START_STICKY else START_NOT_STICKY
         }
 
         if (intent?.action == "SYNC_SOURCE_IDLE") {
@@ -909,6 +1163,8 @@ class GemaCastService : Service() {
         cancelIdleStop()
         // Explicit disconnect / final teardown ends both directions. Merely pausing
         // playback goes through enterDormant() and leaves the microphone untouched.
+        microphoneAutoStarted = false
+        if (microphonePcDemand) microphoneAutoSuppressed = true
         releaseMicrophoneCapture()
         disconnectRequested = false
         isRunning = false
@@ -946,7 +1202,14 @@ class GemaCastService : Service() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        stopSelf()
+        if (microphoneAutoArmed && microphoneAutoEnabled) {
+            // Audio streaming ended, but automatic microphone mode still needs
+            // the foreground service (and its microphone type) to listen for the
+            // PC's micDemand beacon and to open AudioRecord from the background.
+            showMicrophoneOnlyNotification()
+        } else {
+            stopSelf()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -971,6 +1234,11 @@ class GemaCastService : Service() {
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
         outputDeviceCheck = null
         cancelIdleStop()
+        cancelAutoMicDemandTimeout()
+        microphoneAutoArmed = false
+        microphonePcDemand = false
+        microphoneAutoStarted = false
+        stopAutoMicrophoneListener()
         releaseMicrophoneCapture()
         super.onDestroy()
         isRunning = false

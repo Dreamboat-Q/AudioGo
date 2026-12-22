@@ -15,4 +15,9 @@ impl Ports {
     /// UDP real-time audio, PC -> phone.
     /// UDP audio-streaming endpoint shared by the Windows streamer and Android player.
     pub const AUDIO_UDP: u16 = 23556;
+
+    /// UDP microphone-demand beacon, PC -> phone.
+    /// The PC sends `{"type":"micDemand","device_id":...,"in_use":bool}` to this
+    /// port whenever a Windows app starts/stops capturing from CABLE Output.
+    pub const PHONE_MIC_DEMAND: u16 = 17879;
 }

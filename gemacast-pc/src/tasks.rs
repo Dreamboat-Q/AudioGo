@@ -2,6 +2,8 @@ pub mod audio_engine;
 pub mod command_handler;
 pub mod control_dispatcher;
 #[cfg(target_os = "windows")]
+pub mod mic_demand_beacon;
+#[cfg(target_os = "windows")]
 pub mod reverse_mic_server;
 pub mod device_watchdog;
 pub mod udp_listener;

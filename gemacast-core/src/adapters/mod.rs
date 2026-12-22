@@ -7,6 +7,7 @@ pub mod process_lister;
 #[cfg(target_os = "windows")]
 pub mod reverse_mic_output;
 pub mod transport;
+pub mod virtual_mic_activity;
 
 #[cfg(target_os = "windows")]
 pub use capture::{DefaultCaptureFactory, PlatformCaptureBackend};

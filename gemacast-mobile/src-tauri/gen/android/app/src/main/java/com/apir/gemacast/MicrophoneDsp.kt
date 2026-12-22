@@ -6,11 +6,11 @@ import kotlin.math.roundToInt
 
 /**
  * Allocation-free input gain and peak limiter used before microphone PCM16 transport.
- * Gain is limited to the AudioRelay-style range -12..+20 dB. The limiter applies
+ * Gain is limited to -20..+20 dB. The limiter applies
  * attack immediately and releases by at most 0.08 linear gain per 20 ms frame.
  */
 internal object MicrophoneDsp {
-    const val MIN_GAIN_DB = -12f
+    const val MIN_GAIN_DB = -20f
     const val MAX_GAIN_DB = 20f
     private const val LIMITER_CEILING = 0.98
 

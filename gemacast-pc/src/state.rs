@@ -13,6 +13,15 @@ use gemacast_core::domain::types::{DeviceId, DiscoveredDevice};
 
 use crate::traits::{DeviceRegistry, RegistrationOutcome};
 
+/// Last LAN IPv4 address each phone used when it probed this PC. Kept even
+/// while the phone is not registered for audio so the PC can send automatic
+/// microphone demand beacons when a voice app starts using CABLE Output.
+pub type PhoneEndpointTracker = Arc<Mutex<HashMap<DeviceId, std::net::Ipv4Addr>>>;
+
+pub fn new_phone_endpoint_tracker() -> PhoneEndpointTracker {
+    Arc::new(Mutex::new(HashMap::new()))
+}
+
 /// Thread-safe device registry backed by `Arc<Mutex<HashMap>>`.
 ///
 /// Created once at startup and shared (via `Arc<dyn DeviceRegistry>`) with all

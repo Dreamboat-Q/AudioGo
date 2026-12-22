@@ -1,6 +1,6 @@
 > **v1.0.0 release provenance — passed:** The published `v1.0.0` annotated tag peels to source commit `4b6531fde33e76338eb3de66212a35e9bcf21728`, which is the protected-main merge commit used by Release workflow run `48987366888` (`head_sha` matches exactly). The Production signing preflight, Windows MSI checks, Android APK signing/metadata/permission checks, API 31 emulator install/launch/uninstall, GPG asset signing, updater generation and final announce all succeeded before publication. The one-time recovery path is closed for this published tag. Never retag or mutate a published release. For future versions, require the same exact-source provenance and fail-closed gates before publication.
 
-# Audio-Go first-release physical acceptance
+# AudioGo first-release physical acceptance
 
 Scope: **15 tasks** — #1–#7, #18–#20, #22–#26. Microphone #8–#17 and #21 are excluded.
 
@@ -10,7 +10,7 @@ Run as one coordinated Windows + Android acceptance pass using artifacts built f
 
 - Record the exact HyperOS build and Android API level; regional firmware can differ. Xiaomi documents a 64-bit Snapdragon 8 Gen 2, so the ARM64 test APK ABI is suitable, but no Xiaomi 13 Ultra physical test is implied.
 - Compare playback with screen on and screen off. Android LOW_LATENCY Wi-Fi lock is restricted to a connected AP, screen-on, foreground app; API 29–33 additionally use HIGH_PERF for background/screen-off, while API 34+ aliases HIGH_PERF to LOW_LATENCY and cannot obtain that old behaviour through this API.
-- If field testing shows screen-off network pauses, check Xiaomi's battery policy for Audio-Go and consider the app-specific **No restrictions** setting. HyperOS menu labels may vary by version/region; do not change the setting pre-emptively unless needed.
+- If field testing shows screen-off network pauses, check Xiaomi's battery policy for AudioGo and consider the app-specific **No restrictions** setting. HyperOS menu labels may vary by version/region; do not change the setting pre-emptively unless needed.
 - The normal Android mediaPlayback foreground-service notification is expected as a platform control while playback runs. No separate app-authored status or mute indicator is expected.
 
 ## Setup record
@@ -28,8 +28,8 @@ Run as one coordinated Windows + Android acceptance pass using artifacts built f
 
 | Stage | Tasks | Procedure | Expected result |
 |---|---:|---|---|
-| 1. Silent startup and keepalive | #5 | Start the PC app once, then launch it a second time. Open Windows Volume Mixer. Leave it idle with no phone connected. | No first-run welcome or duplicate-instance popup. One Audio-Go process/session. Render session is present but produces no audible tone/click/noise. Closing the app releases the session. |
-| 2. Volume and mute matrix | #1–#5 | Connect Android. Adjust Windows master volume and Audio-Go app-session volume separately. Toggle Match PC Volume on/off. Change Android system media volume and Audio Gain separately. Test PC mute and zero-volume independently, then unmute. | With matching enabled, PC master + Audio-Go app gain affect phone playback. With matching disabled, Android user gain is preserved. Android system volume and Audio Gain remain independent. PC mute silences; zero slider is not reported as mute; unmute restores gain. No app-authored state notification. |
+| 1. Silent startup and keepalive | #5 | Start the PC app once, then launch it a second time. Open Windows Volume Mixer. Leave it idle with no phone connected. | No first-run welcome or duplicate-instance popup. One AudioGo process/session. Render session is present but produces no audible tone/click/noise. Closing the app releases the session. |
+| 2. Volume and mute matrix | #1–#5 | Connect Android. Adjust Windows master volume and AudioGo app-session volume separately. Toggle Match PC Volume on/off. Change Android system media volume and Audio Gain separately. Test PC mute and zero-volume independently, then unmute. | With matching enabled, PC master + AudioGo app gain affect phone playback. With matching disabled, Android user gain is preserved. Android system volume and Audio Gain remain independent. PC mute silences; zero slider is not reported as mute; unmute restores gain. No app-authored state notification. |
 | 3. Reconnect state restoration | #1, #4 | Disconnect. Change persisted Gain and Match PC preference while disconnected. Reconnect. Repeat with matching off. If possible, connect to a second PC that reports no volume-sync capability after the first PC was muted. | Saved settings apply before new stream starts. Initial stream volume uses new settings. Previous PC state does not leak to the next host. Restore failure must not start playback with stale values. |
 | 4. Output-route changes | #24, #5 | While playing, change Windows default output endpoint. On Android, switch speaker/wired/Bluetooth where available. Repeat while paused, then resume. | One local route recovery; no duplicate restarts, network-loss misclassification or stale event reviving stopped playback. PC control WebSocket remains after local rebuild. Record Android API level; API 37+ same-config callback is a known parked limitation. |
 
