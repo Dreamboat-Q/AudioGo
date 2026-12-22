@@ -18,7 +18,7 @@ AudioGo 通过同一个 Wi-Fi 或局域网，把 Windows 电脑的桌面音频�
 
 ### 项目状态
 
-**当前正式版本为 [v1.4.2](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.4.2)。** 每个 GitHub Release 提供 Windows 安装程序、Windows 便携版和 Android ARM64 APK。
+**当前正式版本为 [v1.4.3](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.4.3)。** 每个 GitHub Release 提供 Windows 安装程序、Windows 便携版和 Android ARM64 APK。
 
 ### 支持的平台
 
@@ -31,7 +31,7 @@ macOS、Linux、iOS 和其他平台不属于本项目交付范围。
 
 ### 当前功能范围
 
-- 采集 Windows 桌面混音，或单独采集某个应用程序的音频，通过 Wi-Fi / 局域网 UDP 串流到一台或多台 Android 手机。
+- 采集 Windows 桌面混音，或单独采集某个应用程序的音频，通过 Wi-Fi / 局域网 UDP 串流到一台或多台 Android 手机。**v1.4.3 起桌面回环采集每 500 ms 跟踪系统默认播放设备；默认输出切换或临时虚拟音频设备消失时自动重绑到新设备，不踢掉已连接的手机。**
 - 每台手机有独立的播放、音源、码率和缓冲设置；支持 Opus 或未压缩 PCM、自适应抖动缓冲、丢包隐藏、断线/重启/换 Wi-Fi 自动恢复、音量匹配与手机独立增益（-20..+20 dB）。
 - 首次配对使用六位数验证码，控制通道使用经过身份验证的 TLS 连接；通过 mDNS + UDP 自动发现局域网电脑并自动重连。手动输入 IP 只是备用方式。
 - 通知栏磁贴后台启动/停止、锁屏媒体键与眼镜双击播放/暂停、离开 Wi-Fi 自动休眠与回来续播。
@@ -48,8 +48,8 @@ macOS、Linux、iOS 和其他平台不属于本项目交付范围。
 
 ### 安装与使用
 
-- Windows：下载 `AudioGo-1.4.2-Setup.exe` 覆盖安装，或使用 `AudioGo-1.4.2-portable.exe` 绿色版。
-- Android：下载 `AudioGo-1.4.2-android-arm64.apk` 覆盖安装（同一发布签名）。
+- Windows：下载 `AudioGo-1.4.3-Setup.exe` 覆盖安装，或使用 `AudioGo-1.4.3-portable.exe` 绿色版。
+- Android：下载 `AudioGo-1.4.3-android-arm64.apk` 覆盖安装（同一发布签名）。
 - 使用手机麦克风功能前，先在 Windows 上安装免费的 VB-CABLE 虚拟声卡，并在需要麦克风的软件里选择 `CABLE Output (VB-Audio Virtual Cable)` 作为输入设备。
 - 自动麦克风模式下，手机端会保留一条“自动待命”通知；电脑上的软件真正打开 `CABLE Output` 时才开始录音，用完自动停止。
 
@@ -86,7 +86,7 @@ AudioGo streams Windows desktop audio to an Android phone over a shared Wi-Fi or
 
 ### Project status
 
-**The current public release is [v1.4.2](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.4.2).** Each GitHub Release provides a Windows installer, a Windows portable executable and an Android ARM64 APK.
+**The current public release is [v1.4.3](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v1.4.3).** Each GitHub Release provides a Windows installer, a Windows portable executable and an Android ARM64 APK.
 
 ### Supported platforms
 
@@ -115,7 +115,7 @@ Guest networks, client isolation, VPN routing or firewall rules may block discov
 
 ### Install and use
 
-- Windows: download `AudioGo-1.4.2-Setup.exe` and install over the previous version, or use `AudioGo-1.4.2-portable.exe`.
+- Windows: download `AudioGo-1.4.3-Setup.exe` and install over the previous version, or use `AudioGo-1.4.3-portable.exe`.
 - Android: download `AudioGo-1.4.1-android-arm64.apk` and install over the previous version (same release signing key).
 - Before using the phone microphone feature, install the free VB-CABLE virtual audio cable on Windows and select `CABLE Output (VB-Audio Virtual Cable)` as the microphone in the target application.
 

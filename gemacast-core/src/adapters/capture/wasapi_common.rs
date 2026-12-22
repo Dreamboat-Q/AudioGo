@@ -555,7 +555,7 @@ pub unsafe fn activate_process_loopback(
 /// # Safety
 ///
 /// Calls COM interfaces on `device`.
-unsafe fn endpoint_friendly_name(
+pub(crate) unsafe fn endpoint_friendly_name(
     device: &windows::Win32::Media::Audio::IMMDevice,
 ) -> Option<String> {
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
@@ -577,6 +577,42 @@ unsafe fn endpoint_friendly_name(
 
         let _ = PropVariantClear(&mut value);
         name
+    }
+}
+
+/// Stable identity of one render endpoint. The endpoint ID survives friendly-name
+/// changes; the name is included only so logs and comparisons stay readable.
+///
+/// # Safety
+///
+/// Calls COM interfaces on `device`.
+pub(crate) unsafe fn endpoint_fingerprint(
+    device: &windows::Win32::Media::Audio::IMMDevice,
+) -> Option<String> {
+    unsafe {
+        let id = device.GetId().ok()?.to_string().ok()?;
+        let name = endpoint_friendly_name(device).unwrap_or_default();
+        Some(format!("{id}|{name}"))
+    }
+}
+
+/// Fingerprint of the current default console render endpoint, or `None` when
+/// Windows has no default output (for example while an audio driver is restarting).
+///
+/// # Safety
+///
+/// Calls COM interfaces.
+pub(crate) unsafe fn default_render_endpoint_fingerprint() -> Option<String> {
+    use windows::Win32::Media::Audio::{
+        IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
+    };
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        endpoint_fingerprint(&device)
     }
 }
 

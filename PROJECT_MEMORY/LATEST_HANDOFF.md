@@ -1,3 +1,12 @@
+# AudioGo 交接记录（续）
+
+## 2026-12-22（第二十八轮）— 默认播放设备切换修复，正式版 1.4.3
+
+- 现象：1.4.2 安装后重启，电脑和手机均无声音。排查确认：登录时 Windows 默认输出短暂落到妙想桌面/远程工具创建的「远程音频」临时端点，AudioGo 启动时 WASAPI 桌面回环绑定了该端点；随后默认输出回到 Mi TV，但旧采集仍盯着已失效的「远程音频」，发送包每分钟只有 1800 字节（纯静音），而系统实际在 Mi TV 上出声。
+- 修复：gemacast-core/src/adapters/capture/wasapi_loopback.rs 桌面采集按经历时间每 500 ms 检查默认输出端点指纹（端点 ID + 名称）；变化/消失即 StreamError::DeviceNotAvailable，由引擎自动重建采集，保留手机会话。新增启动日志真实端点名和 [WASAPI] Default output device changed; restarting desktop loopback capture 日志；wasapi_common.rs 导出端点指纹助手。
+- 实测：安装 1.4.3 后用 nircmd 将默认输出从 Mi TV 切到 CABLE Input 再切回，日志两次出现默认设备变化并 Desktop capture recovered without reconnecting players restored_players=1；切回后 AudioSend 从 1800 bytes/s（静音）恢复为约 34000 bytes/s 的有效音频。单测 default_output_watcher_detects_switch_and_removal_but_ignores_unknown_initial 通过。
+- 版本 1.4.3：Cargo/package/tauri.conf/version.txt/manifest/NSIS 同步；Android 版本号同步并重打 APK（功能与 1.4.2 相同，仅跟随版本）。
+
 # AudioGo — Latest Handoff
 
 ## 2026-12-22（第二十七轮）— 自动麦克风/主界面滑动/眼镜麦增益/±20 dB，正式版 1.4.2

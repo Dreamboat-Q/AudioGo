@@ -2,6 +2,9 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.4.3 (2026-12-22)
+
+> 修复电脑默认播放设备变化后 AudioGo 仍绑定旧设备、导致手机只收到静音包的问题；修复登录/重启后默认输出落在「远程音频」临时设备后电脑与手机都没声音的问题。完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.3.md`。
 ## 1.4.2 (2026-12-22)
 
 > 麦克风自动/无感模式、妙想桌面首页滑动修复、蓝牙眼镜麦克风 +12 dB 补偿、16 KB ELF 对齐和仓库中文/旧名清理。完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.2.md`。

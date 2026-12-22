@@ -11,13 +11,14 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Notify, mpsc};
 
 use super::wasapi_common::{
-    WasapiFormat, activate_process_loopback, decode_samples_to_f32, downmix_to_stereo_with_mask,
-    get_default_mix_format, parse_mix_format,
+    WasapiFormat, activate_process_loopback, decode_samples_to_f32,
+    default_render_endpoint_fingerprint, downmix_to_stereo_with_mask, endpoint_fingerprint,
+    endpoint_friendly_name, get_default_mix_format, parse_mix_format,
 };
 
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HANDLE, WAIT_FAILED, WAIT_OBJECT_0},
+        Foundation::{CloseHandle, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT},
         Media::Audio::Endpoints::IAudioEndpointVolume,
         Media::Audio::{
             IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator,
@@ -211,6 +212,13 @@ pub(crate) fn create_wasapi_application_loopback(
     }
 }
 
+/// True when a watched default endpoint has moved to a different device or vanished.
+/// `initial == None` means the endpoint identity could not be read at startup, so the
+/// watcher stays disabled rather than treating every poll as a change.
+fn default_output_changed(initial: Option<&str>, current: Option<&str>) -> bool {
+    initial.is_some() && initial != current
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_application_loopback_thread(
     pid: u32,
@@ -226,19 +234,20 @@ fn run_application_loopback_thread(
     counters: Arc<CaptureCounters>,
 ) {
     let setup = unsafe { initialize_application_loopback(pid, mode, capture_kind, capture_event) };
-    let (audio_client, capture_client, format, mut resampler, master_volume) = match setup {
-        Ok(setup) => setup,
-        Err(error) => {
-            let _ = init_tx.send(Err(error.to_string()));
-            unsafe {
-                let _ = CloseHandle(capture_event);
-                let _ = CloseHandle(command_event);
-                CoUninitialize();
+    let (audio_client, capture_client, format, mut resampler, master_volume, desktop_endpoint) =
+        match setup {
+            Ok(setup) => setup,
+            Err(error) => {
+                let _ = init_tx.send(Err(error.to_string()));
+                unsafe {
+                    let _ = CloseHandle(capture_event);
+                    let _ = CloseHandle(command_event);
+                    CoUninitialize();
+                }
+                notify.notify_waiters();
+                return;
             }
-            notify.notify_waiters();
-            return;
-        }
-    };
+        };
 
     if init_tx.send(Ok(())).is_err() {
         drop(capture_client);
@@ -257,12 +266,41 @@ fn run_application_loopback_thread(
     let mut master_gain = 1.0_f32;
     let mut last_master_gain_poll: Option<Instant> = None;
     let wait_handles = [command_event, capture_event];
+    // Classic endpoint loopback stays attached to the endpoint it opened, even after
+    // Windows moves the default output elsewhere (for example when MiScreenShare's
+    // temporary "remote audio" endpoint disappears). Poll the default endpoint while
+    // waiting so a route change becomes a normal stream error and the engine rebuilds
+    // the capture on the new default device.
+    let watch_default_output = capture_kind == "desktop" && desktop_endpoint.is_some();
+    let wait_timeout = if watch_default_output { 500 } else { INFINITE };
+    let mut last_output_check = Instant::now();
 
     'capture: loop {
-        let wait_result = unsafe { WaitForMultipleObjects(&wait_handles, false, INFINITE) };
+        let wait_result = unsafe { WaitForMultipleObjects(&wait_handles, false, wait_timeout) };
         if wait_result == WAIT_FAILED {
             let _ = stream_error_tx.try_send(cpal::StreamError::DeviceNotAvailable);
             break;
+        }
+
+        // Check by elapsed time, not only on WAIT_TIMEOUT: while audio is flowing the
+        // capture event fires every few milliseconds, so a timeout-only check would be
+        // starved forever and never notice the default endpoint moving.
+        if watch_default_output && last_output_check.elapsed() >= Duration::from_millis(500) {
+            last_output_check = Instant::now();
+            let current_endpoint = unsafe { default_render_endpoint_fingerprint() };
+            if default_output_changed(desktop_endpoint.as_deref(), current_endpoint.as_deref()) {
+                tracing::info!(
+                    previous_endpoint = desktop_endpoint.as_deref().unwrap_or("<unknown>"),
+                    current_endpoint = current_endpoint.as_deref().unwrap_or("<unavailable>"),
+                    "[WASAPI] Default output device changed; restarting desktop loopback capture"
+                );
+                let _ = stream_error_tx.try_send(cpal::StreamError::DeviceNotAvailable);
+                break;
+            }
+        }
+
+        if wait_result == WAIT_TIMEOUT {
+            continue;
         }
 
         if wait_result.0 == WAIT_OBJECT_0.0 {
@@ -352,6 +390,7 @@ type WasapiInitialization = (
     WasapiFormat,
     Option<CaptureResampler>,
     Option<IAudioEndpointVolume>,
+    Option<String>,
 );
 
 /// Log the buffer size WASAPI actually granted, next to what was asked for.
@@ -402,37 +441,39 @@ unsafe fn initialize_application_loopback(
     //
     // Process capture remains on the Application Loopback API because it must isolate
     // one process tree.
-    let (audio_client, mix_format_ptr, endpoint_name, master_volume) = if capture_kind == "desktop"
-    {
-        unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).map_err(AudioError::WindowsApi)?;
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+    let (audio_client, mix_format_ptr, endpoint_name, desktop_endpoint, master_volume) =
+        if capture_kind == "desktop" {
+            unsafe {
+                CoInitializeEx(None, COINIT_MULTITHREADED).map_err(AudioError::WindowsApi)?;
+                let enumerator: IMMDeviceEnumerator =
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                        .map_err(AudioError::WindowsApi)?;
+                let device = enumerator
+                    .GetDefaultAudioEndpoint(eRender, eConsole)
                     .map_err(AudioError::WindowsApi)?;
-            let device = enumerator
-                .GetDefaultAudioEndpoint(eRender, eConsole)
-                .map_err(AudioError::WindowsApi)?;
-            let audio_client: IAudioClient = device
-                .Activate(CLSCTX_ALL, None)
-                .map_err(AudioError::WindowsApi)?;
-            let mix_format_ptr = audio_client
-                .GetMixFormat()
-                .map_err(AudioError::WindowsApi)?;
-            // Classic endpoint loopback already contains master-volume scaling.
-            // Do not apply IAudioEndpointVolume again on the desktop path.
-            (audio_client, mix_format_ptr, None, None)
-        }
-    } else {
-        let audio_client = unsafe { activate_process_loopback(pid, mode)? };
-        let (mix_format_ptr, endpoint_name) = unsafe { get_default_mix_format()? };
-        let master_volume = unsafe { get_default_endpoint_volume() };
-        if master_volume.is_none() {
-            tracing::warn!(
-                "[WASAPI] Could not read the default endpoint volume; process capture will use unity gain"
-            );
-        }
-        (audio_client, mix_format_ptr, endpoint_name, master_volume)
-    };
+                let endpoint_name = endpoint_friendly_name(&device);
+                let desktop_endpoint = endpoint_fingerprint(&device);
+                let audio_client: IAudioClient = device
+                    .Activate(CLSCTX_ALL, None)
+                    .map_err(AudioError::WindowsApi)?;
+                let mix_format_ptr = audio_client
+                    .GetMixFormat()
+                    .map_err(AudioError::WindowsApi)?;
+                // Classic endpoint loopback already contains master-volume scaling.
+                // Do not apply IAudioEndpointVolume again on the desktop path.
+                (audio_client, mix_format_ptr, endpoint_name, desktop_endpoint, None)
+            }
+        } else {
+            let audio_client = unsafe { activate_process_loopback(pid, mode)? };
+            let (mix_format_ptr, endpoint_name) = unsafe { get_default_mix_format()? };
+            let master_volume = unsafe { get_default_endpoint_volume() };
+            if master_volume.is_none() {
+                tracing::warn!(
+                    "[WASAPI] Could not read the default endpoint volume; process capture will use unity gain"
+                );
+            }
+            (audio_client, mix_format_ptr, endpoint_name, None, master_volume)
+        };
     let format = match unsafe { parse_mix_format(mix_format_ptr) } {
         Ok(format) => format,
         Err(error) => {
@@ -498,6 +539,7 @@ unsafe fn initialize_application_loopback(
         format,
         resampler,
         master_volume,
+        desktop_endpoint,
     ))
 }
 
@@ -723,6 +765,16 @@ mod master_gain_tests {
         assert_eq!(samples, [0.5, -0.5]);
         apply_master_gain(&mut samples, 3.0);
         assert_eq!(samples, [0.5, -0.5]);
+    }
+
+    #[test]
+    fn default_output_watcher_detects_switch_and_removal_but_ignores_unknown_initial() {
+        use super::default_output_changed;
+
+        assert!(!default_output_changed(Some("tv"), Some("tv")));
+        assert!(default_output_changed(Some("remote"), Some("tv")));
+        assert!(default_output_changed(Some("tv"), None));
+        assert!(!default_output_changed(None, Some("tv")));
     }
 }
 
