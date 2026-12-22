@@ -78,6 +78,14 @@ async fn run(
         let should_send = state_changed || in_use || tick % IDLE_BEACON_EVERY_TICKS == 0;
         if should_send {
             send_beacon(&socket, &streamer_id, in_use, &registry, &phone_endpoints).await;
+            // Repeat a stop transition twice so a single lost UDP packet can
+            // never leave HFP/SCO open; the phone also has a 450 ms timeout.
+            if state_changed && !in_use {
+                for _ in 0..2 {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                    send_beacon(&socket, &streamer_id, false, &registry, &phone_endpoints).await;
+                }
+            }
         }
 
         tick = tick.wrapping_add(1);

@@ -1,5 +1,13 @@
 # Project memory changelog
 
+## 2026-12-22（第三十二轮）— 眼镜麦默认/全自动麦克风/停麦自动恢复，发布 1.4.7
+
+- **默认眼镜麦 + 固定方案**：`MicrophoneConfig.preferBluetoothMic` 默认回 `true`；`MicrophoneAutoStore` 只持久化 pcId/host/port，`FIXED_CONFIG` 固定 0 dB/limiter/NS/AGC/无 AEC/`MIC`/autoYield/autoResume/`preferBluetoothMic=true`，忽略旧版偏好；`PhoneMicrophone.tsx` 删除全部设置项，只留自动状态/电平/立即开启按钮。
+- **开麦静音 + 可靠恢复**：`MicrophoneCapture` 采集前保存 A2DP 音量并静音（`muteMediaForCapture`），停麦清理路由后 `restoreMediaVolumeAfterCapture` 立即及 +150/+400 ms 复查写回；`prepareInputRoute` 眼镜断开回退时触发 `onBluetoothRouteReleased` 重建播放流；`startMicrophoneCapture` 忽略旧 intent extras 固定用 `FIXED_CONFIG`。
+- **响应与预热**：`AUTO_MIC_DEMAND_TIMEOUT_MS` 1500→450 ms；`mic_demand_beacon.rs` 停止状态重复发 3 次；`createPreRollRecorder` 改用 `AudioSource.MIC` + 默认内置麦（旧版 VOICE_RECOGNITION + 固定首个内置麦实测低约 30 dB）。
+- **实测**：PC 1.4.7 已覆盖安装运行；测试 `in_use=true` 11:53:45.604 → 反连 45.729（约 125 ms，对端手机仍 1.4.6），`in_use=false` 54.621 → 断开 54.629（约 8 ms）；`AudioSend` expired_frames=0/max_frame_age≈10 ms，自动档位维持 30 ms。前端 354 pass、typecheck 通过；PC cargo test 87 pass。Android 构建通过但手机 USB ADB 断开，1.4.7 APK 尚未安装真机实测。
+- **发布物**：归档 `Downloads\doubao\AudioGo\1.4.7\`——Setup 4,799,914 B `D108F9D1…7D2A5`；portable 11,915,264 B `731B0C81…4E9`；APK 19,787,640 B `3ED95E43…E1F4`（versionName 1.4.7 / versionCode 1004007）。
+
 ## 2026-12-22（第三十一轮）— 自动麦克风默认内置麦/开麦不再降质/停麦重建播放流，发布 1.4.6
 
 - **默认内置麦**：`MicrophoneConfig.preferBluetoothMic`、`START_MICROPHONE`、`MainActivity.configureAutoMicrophone`、`PhoneMicrophone.INITIAL_STATE/DEFAULT_MIC_SETTINGS` 默认改 `false`；`MicrophoneAutoStore`/`PhoneMicrophone` 加 `prefer_builtin_146`/`preferBuiltin146` 一次性迁移旧用户的 `true` 到 `false`，设置里仍可手动切回眼镜麦。

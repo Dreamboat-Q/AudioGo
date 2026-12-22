@@ -23,6 +23,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -36,7 +37,7 @@ internal data class MicrophoneConfig(
     val inputSource: String = "MIC",
     val autoYield: Boolean = true,
     val autoResume: Boolean = true,
-    val preferBluetoothMic: Boolean = false,
+    val preferBluetoothMic: Boolean = true,
 )
 
 internal data class MicrophoneEffectsState(
@@ -130,8 +131,11 @@ internal class MicrophoneCapture(
     private var scoRequestedByUs = false
     private var routeSnapshot: AudioRouteSnapshot? = null
     private var lastBluetoothProbeFailedAt = 0L
-    private var musicVolumeBeforeRoute: Int? = null
-    private var scoMusicVolumeBefore: Int? = null
+    // Saved before any route switch while the phone is still on A2DP/speaker.
+    // Restored only AFTER the communication route is cleared, so the active
+    // output device receives the user's normal media volume again.
+    private var savedMediaVolume: Int? = null
+    private val mediaVolumeGeneration = AtomicLong(0)
     private val ownSessionIds: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
@@ -248,6 +252,10 @@ internal class MicrophoneCapture(
                 val dspState = MicrophoneDspState()
                 var preemptedRoute: InputRoute? = null
                 var skipBluetoothRoute = false
+                // Mute phone playback for the whole capture session. A Bluetooth
+                // HFP microphone shares the radio with A2DP, and even on the
+                // built-in fallback the media would leak into the PC microphone.
+                muteMediaForCapture()
                 try {
                     // Android's Bluetooth SCO/communication-device handshake takes
                     // about 1.1 s on this phone. Start streaming from the built-in
@@ -427,6 +435,9 @@ internal class MicrophoneCapture(
             unregisterCallbacks()
             val hadBluetoothRoute = bluetoothRouteActive || routeSnapshot != null || scoRequestedByUs
             deactivateBluetoothRoute()
+            // Clear the communication route first, then put the user's normal
+            // volume back on whatever output (A2DP glasses or speaker) is active.
+            restoreMediaVolumeAfterCapture()
             if (hadBluetoothRoute) onBluetoothRouteReleased()
             activeRoute = null
             try { socket?.close() } catch (_: Exception) {}
@@ -573,7 +584,14 @@ internal class MicrophoneCapture(
                 lastBluetoothProbeFailedAt = SystemClock.elapsedRealtime()
             }
         }
-        if (bluetoothRouteActive) deactivateBluetoothRoute()
+        if (bluetoothRouteActive) {
+            val hadRoute = bluetoothRouteActive || routeSnapshot != null || scoRequestedByUs
+            deactivateBluetoothRoute()
+            // Glasses were removed mid-capture: the AAudio track is still bound
+            // to the dead SCO endpoint, so ask Rust to rebuild it on the speaker/
+            // A2DP route while the built-in fallback keeps streaming.
+            if (hadRoute) onBluetoothRouteReleased()
+        }
         val builtInName = builtInMicName()
         val route = InputRoute(null, builtInName, false)
         activeRoute = route
@@ -640,13 +658,6 @@ internal class MicrophoneCapture(
 
     private fun activateBluetoothRoute(device: AudioDeviceInfo): Boolean {
         captureRouteSnapshot()
-        if (musicVolumeBeforeRoute == null) {
-            musicVolumeBeforeRoute = try {
-                audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            } catch (_: Exception) {
-                null
-            }
-        }
         // Mark the route as ours before changing the global mode so our own
         // MODE_IN_COMMUNICATION never looks like a VoIP call to isCallBusy().
         bluetoothRouteActive = true
@@ -676,7 +687,7 @@ internal class MicrophoneCapture(
                 if (selected?.id == device.id) {
                     lastBluetoothProbeFailedAt = 0L
                     Log.i(TAG, "Bluetooth communication device selected: ${bluetoothLabel(device)}")
-                    muteMediaVolumeOnSco()
+                    forceMuteMediaWhileSco()
                     return true
                 }
                 Log.w(TAG, "Timed out waiting for Bluetooth communication device: ${bluetoothLabel(device)}")
@@ -708,53 +719,77 @@ internal class MicrophoneCapture(
         }
         lastBluetoothProbeFailedAt = 0L
         Log.i(TAG, "Bluetooth SCO requested: ${bluetoothLabel(device)}")
-        muteMediaVolumeOnSco()
+        forceMuteMediaWhileSco()
         return true
     }
 
     /**
-     * A Bluetooth headset cannot carry A2DP high-quality media and its HFP/SCO
-     * microphone at the same time. AudioRelay / audio-share mute playback while
-     * the headset microphone is active; do the same instead of forcing media
-     * through the 8/16 kHz phone-call channel. Save the current SCO bucket so
-     * the old value can be restored before the communication route is cleared;
-     * afterwards GemaCastService asks Rust to rebuild the output stream so the
-     * existing AAudio track is not left attached to the dead SCO endpoint.
+     * Bluetooth HFP/SCO microphones and A2DP high-quality playback cannot run
+     * together. Save the normal output volume before any route change, then
+     * mute STREAM_MUSIC for the entire capture (including the built-in fallback
+     * when the glasses are off).
      */
-    private fun muteMediaVolumeOnSco() {
-        if (scoMusicVolumeBefore != null) return
+    private fun muteMediaForCapture() {
+        if (savedMediaVolume != null) return
+        mediaVolumeGeneration.incrementAndGet()
         try {
-            val originalSco = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            scoMusicVolumeBefore = originalSco
-            if (originalSco != 0) {
+            val original = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            savedMediaVolume = original
+            if (original != 0) {
                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-                Log.i(TAG, "SCO media muted $originalSco -> 0 while Bluetooth microphone is active")
+                Log.i(TAG, "Media muted $original -> 0 for microphone capture")
             }
         } catch (error: Exception) {
-            Log.w(TAG, "Could not mute media during Bluetooth microphone capture", error)
+            Log.w(TAG, "Could not mute media for microphone capture", error)
         }
     }
 
-    private fun restoreScoMediaVolumeIfNeeded() {
-        val original = scoMusicVolumeBefore ?: return
-        scoMusicVolumeBefore = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val stillOwner = try {
-                val communication = audioManager.communicationDevice
-                communication != null &&
-                    (communication.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                        communication.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
-            } catch (_: Exception) {
-                false
-            }
-            if (!stillOwner) return
-        }
+    /**
+     * MIUI may keep a separate bt_sco_hs volume bucket (older versions left it
+     * at 30). Once the communication device is actually SCO, force STREAM_MUSIC
+     * to 0 again so the 8/16 kHz call route never becomes audible.
+     */
+    private fun forceMuteMediaWhileSco() {
         try {
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0)
-            Log.i(TAG, "SCO media volume restored to $original")
+            val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (current != 0) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                Log.i(TAG, "SCO media bucket forced $current -> 0")
+            }
         } catch (error: Exception) {
-            Log.w(TAG, "Could not restore SCO media volume", error)
+            Log.w(TAG, "Could not force-mute media on SCO route", error)
         }
+    }
+
+    /**
+     * Must run AFTER clearCommunicationDevice()/mode restore so the volume is
+     * written to the real active output bucket (bt_a2dp / speaker), not to the
+     * dying SCO bucket. This is what makes sound return without toggling the
+     * microphone on and off again.
+     */
+    private fun restoreMediaVolumeAfterCapture() {
+        val original = savedMediaVolume ?: return
+        savedMediaVolume = null
+        val generation = mediaVolumeGeneration.get()
+        val handler = Handler(Looper.getMainLooper())
+        fun applyStage(stage: String) {
+            // A new capture may have started during the 150/400 ms retry window.
+            if (running.get() || mediaVolumeGeneration.get() != generation) return
+            try {
+                val before = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0)
+                val after = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                Log.i(TAG, "Media volume restore[$stage]: $before -> $after (target $original)")
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not restore media volume after mic stop", error)
+            }
+        }
+        applyStage("now")
+        // Android/MIUI can finish switching the active output from SCO back to
+        // A2DP slightly asynchronously; repeat after the switch so the real
+        // media bucket definitely gets the saved value.
+        handler.postDelayed({ applyStage("+150ms") }, 150)
+        handler.postDelayed({ applyStage("+400ms") }, 400)
     }
 
     private fun captureRouteSnapshot() {
@@ -857,21 +892,12 @@ internal class MicrophoneCapture(
         val currentMode = try { audioManager.mode } catch (_: Exception) { AudioManager.MODE_NORMAL }
         if (currentMode == AudioManager.MODE_IN_CALL || currentMode == AudioManager.MODE_RINGTONE) {
             scoRequestedByUs = false
-            scoMusicVolumeBefore = null
-            musicVolumeBeforeRoute = null
             return
         }
         if (currentMode == AudioManager.MODE_IN_COMMUNICATION && hasOtherActiveRecorder(null)) {
             scoRequestedByUs = false
-            scoMusicVolumeBefore = null
-            musicVolumeBeforeRoute = null
             return
         }
-        // Restore the SCO bucket while the SCO communication device is still
-        // selected; once it is cleared, STREAM_MUSIC points back at A2DP and
-        // setStreamVolume would overwrite the user's normal music volume.
-        restoreScoMediaVolumeIfNeeded()
-        musicVolumeBeforeRoute = null
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val previousId = snapshot.communicationDeviceId
@@ -973,12 +999,6 @@ internal class MicrophoneCapture(
     // ---------------------------------------------------------------------
 
     private fun createPreRollRecorder(): AudioRecord? {
-        val builtIn = try {
-            audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-        } catch (_: Exception) {
-            null
-        } ?: return null
         val minBuffer = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -990,8 +1010,13 @@ internal class MicrophoneCapture(
             .setSampleRate(SAMPLE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
             .build()
+        // 1.4.7: mirror the normal built-in route exactly — AudioSource.MIC and
+        // the system's default voice microphone, without pinning the first
+        // TYPE_BUILTIN_MIC. Previous pre-roll versions used VOICE_RECOGNITION
+        // plus setPreferredDevice(first built-in mic), which on this phone was
+        // ~30 dB quieter than the normal route and unusable for the first words.
         val builder = AudioRecord.Builder()
-            .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            .setAudioSource(MediaRecorder.AudioSource.MIC)
             .setAudioFormat(format)
             .setBufferSizeInBytes(maxOf(minBuffer * 2, FRAME_BYTES * 4))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1002,12 +1027,7 @@ internal class MicrophoneCapture(
             try { recorder.release() } catch (_: Exception) {}
             return null
         }
-        val preferred = try {
-            recorder.setPreferredDevice(builtIn)
-        } catch (_: Exception) {
-            false
-        }
-        Log.i(TAG, "Pre-roll built-in mic ready: ${builtIn.productName} preferred=$preferred")
+        Log.i(TAG, "Pre-roll built-in mic ready: source=MIC default device")
         return recorder
     }
 

@@ -2,6 +2,17 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.4.7 (2026-12-22)
+
+> 恢复蓝牙眼镜麦克风优先、手机端麦克风全自动精简；开麦固定静音媒体，停麦自动恢复音量并重建播放流；停止超时压到 450 ms，修正预热麦克风偏小 30 dB 的问题。
+
+### 全自动麦克风与播放恢复
+
+- 手机端删除全部麦克风设置项，固定调音方案（0 dB、限幅、降噪、AGC、清晰度增强、自动让出/恢复）；默认 `preferBluetoothMic=true`，摘掉眼镜自动回退内置麦；旧版设置的 `preferBuiltin146` 等值全部忽略，避免 UI 与原生状态不一致。
+- 开麦前保存并静音 `STREAM_MUSIC`；停麦先释放通信路由，再把音量写回实际输出设备并在 150/400 ms 复查；眼镜中途断开也会通知 Rust 重建 AAudio 播放流，修复“停麦后无声、必须开关麦克风才恢复”。
+- `AUTO_MIC_DEMAND_TIMEOUT_MS` 1500→450 ms；PC 停止信标重复 3 次；预热录音改为 `AudioSource.MIC` + 默认内置麦（旧版 `VOICE_RECOGNITION` + 固定第一个内置麦实测低约 30 dB）。
+- 验证：前端 354 pass，PC `cargo test` 87 pass，PC 新版 `in_use=true`→反连约 125 ms、`in_use=false`→断开约 8 ms；Android APK 构建通过（手机 USB 断开，真机 1.4.7 待装待测）。详见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.7.md`。
+
 ## 1.4.6 (2026-12-22)
 
 > 自动麦克风默认改用手机内置麦：不占蓝牙通话通道，收音时可继续 A2DP 高清播放，启动不再等约 1.4 秒 SCO 握手；手动切到眼镜麦时开麦静音媒体、停麦恢复并重建播放流；PC 端占用检测提速到 50 ms。

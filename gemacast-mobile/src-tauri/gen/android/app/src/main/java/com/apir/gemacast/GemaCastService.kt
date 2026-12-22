@@ -47,11 +47,11 @@ class GemaCastService : Service() {
         const val CHANNEL_ID = "GemaCastChannel"
         const val NOTIFICATION_ID = 1
         const val AUTO_MIC_DEMAND_PORT = 17879
-        // PC sends a 100 ms heartbeat while CABLE Output is active and an
-        // explicit stop packet on release. 1.5 s is 15 missed heartbeats: long
-        // enough to survive a Wi-Fi hiccup, short enough that a lost stop
-        // packet does not keep HFP/SCO holding playback for several seconds.
-        private const val AUTO_MIC_DEMAND_TIMEOUT_MS = 1500L
+        // PC sends a 50 ms heartbeat while CABLE Output is active and repeats the
+        // explicit stop transition. 450 ms is nine missed heartbeats: enough to
+        // survive a Wi-Fi hiccup, short enough to release HFP/SCO well under a
+        // second even if every stop packet were lost.
+        private const val AUTO_MIC_DEMAND_TIMEOUT_MS = 450L
         @Volatile
         var isRunning = false
             private set
@@ -998,17 +998,7 @@ class GemaCastService : Service() {
                 microphoneError = "电脑地址或麦克风端口无效"
                 return START_NOT_STICKY
             }
-            val config = MicrophoneConfig(
-                gainDb = intent.getFloatExtra("MIC_GAIN_DB", 0f),
-                limiter = intent.getBooleanExtra("MIC_LIMITER", true),
-                noiseSuppression = intent.getBooleanExtra("MIC_NOISE_SUPPRESSION", true),
-                agc = intent.getBooleanExtra("MIC_AGC", true),
-                aec = intent.getBooleanExtra("MIC_AEC", false),
-                inputSource = intent.getStringExtra("MIC_INPUT_SOURCE") ?: "MIC",
-                autoYield = intent.getBooleanExtra("MIC_AUTO_YIELD", true),
-                autoResume = intent.getBooleanExtra("MIC_AUTO_RESUME", true),
-                preferBluetoothMic = intent.getBooleanExtra("MIC_PREFER_BLUETOOTH", false),
-            )
+            val config = MicrophoneAutoStore.FIXED_CONFIG
             microphoneAutoStarted = false
             MicrophoneAutoStore.updateEndpoint(applicationContext, host, port)
             startMicrophoneCapture(host, port, config)

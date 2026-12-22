@@ -141,15 +141,7 @@ class MainActivity : TauriActivity() {
                 action = "START_MICROPHONE"
                 putExtra("MIC_HOST", host)
                 putExtra("MIC_PORT", port)
-                putExtra("MIC_GAIN_DB", request.optDouble("gainDb", 0.0).toFloat())
-                putExtra("MIC_LIMITER", request.optBoolean("limiter", true))
-                putExtra("MIC_NOISE_SUPPRESSION", request.optBoolean("noiseSuppression", true))
-                putExtra("MIC_AGC", request.optBoolean("agc", true))
-                putExtra("MIC_AEC", request.optBoolean("aec", false))
-                putExtra("MIC_INPUT_SOURCE", request.optString("inputSource", "MIC"))
-                putExtra("MIC_AUTO_YIELD", request.optBoolean("autoYield", true))
-                putExtra("MIC_AUTO_RESUME", request.optBoolean("autoResume", true))
-                putExtra("MIC_PREFER_BLUETOOTH", request.optBoolean("preferBluetoothMic", false))
+                // 1.4.7: microphone processing/routing is a fixed tuned profile.
             }
             startForegroundService(intent)
             "STARTED"
@@ -172,26 +164,14 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * Persist automatic microphone settings and arm/disarm the foreground
-     * listener. Called whenever the microphone card's settings change while the
-     * app is in the foreground; native SharedPreferences keep it armed across
-     * process/service restarts.
+     * Save the current PC endpoint and keep the automatic microphone listener
+     * armed. 1.4.7 removed the on/off checkbox and every processing knob, so
+     * this always arms with the fixed tuned profile whenever a host is known.
      */
     @Keep
     fun configureAutoMicrophone(payload: String): String {
         return try {
             val settings = MicrophoneAutoStore.saveFromJson(this, JSONObject(payload))
-            if (!settings.enabled) {
-                val intent = Intent(this, GemaCastService::class.java).apply {
-                    action = "DISARM_AUTO_MIC"
-                }
-                if (GemaCastService.isRunning || GemaCastService.microphoneAutoArmed ||
-                    GemaCastService.microphoneActive
-                ) {
-                    startService(intent)
-                }
-                return "DISARMED"
-            }
             if (getMicrophonePermissionState() != "GRANTED") return "NO_PERMISSION"
             if (settings.host.isBlank()) return "NO_HOST"
             val intent = Intent(this, GemaCastService::class.java).apply {

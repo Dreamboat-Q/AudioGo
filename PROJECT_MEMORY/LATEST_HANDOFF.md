@@ -1,5 +1,12 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-22（第三十二轮）— 眼镜麦默认/全自动麦克风/停麦恢复，发布 1.4.7
+
+- 用户反馈：1.4.6 的“优先蓝牙眼镜麦”没勾选仍会静音；手机不在身边，内置麦识别差；要求默认静音、去掉一堆麦克风选项、恢复眼镜麦优先（摘眼镜自动内置）；并要求主动排查冲突/延迟/自动档位。Mi TV 静音状态与方向锁未动。
+- 代码：`MicrophoneAutoStore` 固定 `FIXED_CONFIG`（preferBluetoothMic=true）只存 host/port/pcId，忽略旧偏好；`PhoneMicrophone.tsx` 精简为全自动卡片；`GemaCastService`/`MainActivity` 固定方案、超时 450 ms；`MicrophoneCapture` 保存 A2DP 音量→采集静音→停麦清路由后恢复（+150/400 ms 复查）、眼镜中途断开也发 `onBluetoothRouteReleased`、预热改 `AudioSource.MIC` 默认内置麦；`mic_demand_beacon.rs` 停止信标重复 3 次。
+- 验证：前端 354 pass/typecheck；PC cargo test 87 pass；PC 1.4.7 已装并跑，`in_use=true`→反连 125 ms、`in_use=false`→断开 8 ms（对端手机当时仍是 1.4.6）；截图/日志确认 `AudioSend expired_frames=0`。手机 ADB 断开，1.4.7 APK 已生成但未装真机，需插 USB 后 `adb install -r` 并重点验证眼镜麦默认、停麦恢复声音、预热电平。
+- 归档 `Downloads\doubao\AudioGo\1.4.7\` 三资产，SHA256 见 `RELEASE_NOTES_1.4.7.md`。
+
 ## 2026-12-22（第三十一轮）— 自动麦克风默认内置麦/不降质/停麦恢复，发布 1.4.6
 
 - 起因：用户反馈 1.4.5 自动麦体感延迟约 2.5 秒、开麦时播放呈“收音机全损音质”、停麦后完全无声必须开关一次麦克风；用户明确说明 Mi TV 静音/解除静音是手动切眼镜/音响独播，不要改播放设备路由，也不要管妙想桌面。
