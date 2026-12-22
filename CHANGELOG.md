@@ -2,6 +2,23 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.4.5 (2026-12-22)
+
+> 自动麦克风前 1–2 秒先用手机内置麦克风顶上再无缝切眼镜麦克风；修复开麦时播放被 MIUI SCO 音量桶置 0 导致无声；加入按你声音特点调的低切+2.4k/4k 清晰度增强；启动/停止延迟压到约 0.1–0.3 秒。
+
+### 自动麦克风与播放
+
+- PC 端 `CABLE Output` 占用轮询 500 ms → 100 ms，停止时的信标立即发送（修复此前停止后要等空闲周期的问题）；手机自动超时 3.5 秒 → 1.5 秒。
+- 蓝牙 SCO 建立期间先用手机内置麦克风预热顶上前 1–2 秒，眼镜麦克风就绪后无缝切换，不再吞字。
+- 修复开麦后 `STREAM_MUSIC` 的 `bt_sco_hs` 音量桶为 0 导致手机/眼镜无声：进入 SCO 前保存 A2DP 媒体音量，SCO 建立后同步到 SCO 桶（至少 1），停止时恢复原 SCO 桶值并回到 A2DP。
+- 蓝牙 HFP/SCO 同时开麦与播放时媒体会降为 8/16 kHz 窄带“收音机音质”，是蓝牙协议硬件限制（AudioRelay/shair+WO Mic 同样如此），停止麦克风后立即恢复 A2DP。
+
+### 语音清晰度
+
+- 基于 154 秒眼镜麦克风实录（F0 中位约 123 Hz，300–1k 占 71.8%，2–4k 仅 3.2%）加入固定 biquad 链：90 Hz 高通 Q0.707 ＋ 2.4 kHz 峰 +3.5 dB Q0.9 ＋ 4 kHz 高架 +2 dB 斜率 0.7，接原有软件 AGC/限幅。
+- 离线评估 2–4 kHz 能量占比 3.2% → 6.5%，1–2 kHz 7.7% → 9.9%，0 削波。微信/输入法云端识别模型不可替换，由端上 EQ 提升清晰度。
+- 完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.5.md`。
+
 ## 1.4.4 (2026-12-22)
 
 > 取消蓝牙固定增益补偿，改由软件语音自动增益统一调节电平；旧版手动 -5 dB 重置为 0 dB，解决语音峰值贴到 0 dBFS、削波影响电脑端语音识别的问题。

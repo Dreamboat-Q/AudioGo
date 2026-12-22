@@ -1,5 +1,14 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-22（第三十轮）— 自动麦克风提速/开麦有声/清晰度增强，发布 1.4.5
+
+- PC `mic_demand_beacon` 轮询 100 ms、状态变化立即发 start/stop；手机 `AUTO_MIC_DEMAND_TIMEOUT_MS=1500`；`startMicrophoneCapture` 先起采集线程再刷通知。
+- `MicrophoneCapture` 增加内置麦预热：SCO 建立约 0.6–1.3 s 期间用内置麦顶上，眼镜麦就绪无缝切换；`ownSessionIds` 防止残留 SCO。实测 PC 端 `preroll_test3.wav` 0–1 s 内置麦、2–3 s 眼镜麦均有有效电平（peak -38.6 / -42.2 dBFS）。
+- `activateBluetoothRoute` 保存 A2DP 媒体音量，SCO 选定后同步到 `STREAM_MUSIC` SCO 桶（避免 MIUI 默认 0 导致开麦无声），停止时恢复原 SCO 桶；停止后回 `bt_a2dp`、`Muted:false`。
+- `MicrophoneDsp.applyVoiceClarity`：90 Hz 高通 + 2.4 kHz +3.5 dB + 4 kHz +2 dB 高架；修掉归一化后漏乘 32767 的输出缩放 bug。
+- 延迟现象：后台 Rust 构建吃满 CPU 时 PC `expired_frames` 与手机 123 ms 断流使 jitter target 6→16 帧；构建停止后恢复到 3 帧（30 ms）。
+- 1.4.5 三资产归档 `Downloads\doubao\AudioGo\1.4.5\`；PC 已静默安装、手机已装最终 APK（versionCode 1004005）。手机方向锁 `accelerometer_rotation=0`、`user_rotation=0`，以后不得改动。
+
 ## 2026-12-22（第二十九轮）— 眼镜麦克风实录、软件 AGC 与 1.4.4
 
 - 154 秒眼镜 HFP/SCO 实录（旧设置：手动 -5 dB + 蓝牙固定 +12 dB，净 +7 dB）：语音段 RMS -15.55 dBFS、峰值 -0.04 dBFS、390 个削波样本；F0 中位 123 Hz（p10 103 / p90 206），转写 303 字/约 92 秒（含停顿约 3.3 字/秒），频谱 300–1000 Hz 占 71.8%、2 kHz 以上约 3%。

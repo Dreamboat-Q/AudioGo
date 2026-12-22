@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.log10
@@ -128,6 +129,9 @@ internal class MicrophoneCapture(
     private var scoRequestedByUs = false
     private var routeSnapshot: AudioRouteSnapshot? = null
     private var lastBluetoothProbeFailedAt = 0L
+    private var musicVolumeBeforeRoute: Int? = null
+    private var scoMusicVolumeBefore: Int? = null
+    private val ownSessionIds: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
         override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
@@ -240,11 +244,101 @@ internal class MicrophoneCapture(
                 var noiseSuppressor: NoiseSuppressor? = null
                 var echoCanceler: AcousticEchoCanceler? = null
                 var failure: Exception? = null
+                val dspState = MicrophoneDspState()
+                var preemptedRoute: InputRoute? = null
+                var skipBluetoothRoute = false
                 try {
-                    val route = prepareInputRoute()
+                    // Android's Bluetooth SCO/communication-device handshake takes
+                    // about 1.1 s on this phone. Start streaming from the built-in
+                    // microphone immediately (over the same TCP link) while the
+                    // glasses route comes up, then switch to the glasses mic with
+                    // no gap, so the first words of WeChat/IME voice input are not
+                    // swallowed by the setup delay.
+                    if (config.preferBluetoothMic && !bluetoothRouteActive) {
+                        val bluetoothDevice = discoverBluetoothInput()
+                        val currentCommunicationId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            try { audioManager.communicationDevice?.id } catch (_: Exception) { null }
+                        } else {
+                            null
+                        }
+                        if (bluetoothDevice != null && currentCommunicationId != bluetoothDevice.id) {
+                            val preRoll = try {
+                                createPreRollRecorder()
+                            } catch (error: Exception) {
+                                Log.w(TAG, "Pre-roll recorder unavailable; using normal route setup", error)
+                                null
+                            }
+                            if (preRoll != null) {
+                                var activation: FutureTask<Boolean>? = null
+                                recorder = preRoll
+                                ownSessionIds += preRoll.audioSessionId
+                                try {
+                                    // Start the built-in recorder BEFORE switching the
+                                    // audio mode/communication device; otherwise
+                                    // startRecording() blocks on the SCO handshake.
+                                    preRoll.startRecording()
+                                    val preRollRoute = InputRoute(null, "手机内置麦克风（蓝牙眼镜连接中）", false)
+                                    activeRoute = preRollRoute
+                                    onInputDevice(preRollRoute.name, false)
+                                    Log.i(TAG, "Pre-roll on built-in mic while Bluetooth route connects")
+                                    captureRouteSnapshot()
+                                    bluetoothRouteActive = true
+                                    val task = FutureTask { activateBluetoothRoute(bluetoothDevice) }
+                                    activation = task
+                                    Thread(task, "GemaCast-BtRoute").apply {
+                                        isDaemon = true
+                                        start()
+                                    }
+                                    captureFrames(
+                                        preRoll,
+                                        dspState,
+                                        stopWhen = { task.isDone },
+                                        honorRouteChange = false,
+                                    )
+                                } finally {
+                                    try { preRoll.stop() } catch (_: Exception) {}
+                                    try { preRoll.release() } catch (_: Exception) {}
+                                    if (recorder === preRoll) recorder = null
+                                    localRecorder = null
+                                }
+                                routeChangeRequested.set(false)
+                                val task = activation
+                                val activated = if (task != null && task.isDone) {
+                                    try { task.get() } catch (_: Exception) { false }
+                                } else {
+                                    task?.cancel(true)
+                                    false
+                                }
+                                if (running.get() && !yieldRequested.get() && activated) {
+                                    val bluetoothRoute = InputRoute(
+                                        bluetoothDevice,
+                                        bluetoothLabel(bluetoothDevice),
+                                        true,
+                                    )
+                                    preemptedRoute = bluetoothRoute
+                                    activeRoute = bluetoothRoute
+                                    onInputDevice(bluetoothRoute.name, true)
+                                    Log.i(TAG, "Pre-roll finished; switched input to Bluetooth microphone")
+                                } else {
+                                    skipBluetoothRoute = true
+                                    if (bluetoothRouteActive) deactivateBluetoothRoute()
+                                }
+                            }
+                        }
+                    }
+
+                    val route = preemptedRoute ?: if (skipBluetoothRoute) {
+                        val builtInRoute = InputRoute(null, builtInMicName(), false)
+                        activeRoute = builtInRoute
+                        onInputDevice(builtInRoute.name, false)
+                        builtInRoute
+                    } else {
+                        prepareInputRoute()
+                    }
                     val audioRecord = createRecorder(route)
                     localRecorder = audioRecord
                     recorder = audioRecord
+                    ownSessionIds += audioRecord.audioSessionId
                     if (running.get() && !yieldRequested.get() && config.autoYield) {
                         conflictReason(null)?.let { triggerYield(it) }
                     }
@@ -279,7 +373,7 @@ internal class MicrophoneCapture(
                                 conflictReason(audioRecord.audioSessionId)?.let { triggerYield(it) }
                             }
                             if (running.get() && !yieldRequested.get()) {
-                                captureFrames(audioRecord)
+                                captureFrames(audioRecord, dspState)
                             }
                         }
                     }
@@ -342,14 +436,18 @@ internal class MicrophoneCapture(
         }
     }
 
-    private fun captureFrames(audioRecord: AudioRecord) {
+    private fun captureFrames(
+        audioRecord: AudioRecord,
+        dspState: MicrophoneDspState,
+        stopWhen: (() -> Boolean)? = null,
+        honorRouteChange: Boolean = true,
+    ) {
         val frame = ShortArray(FRAME_SAMPLES)
         val bytes = ByteArray(FRAME_BYTES)
-        val dspState = MicrophoneDspState()
         var frameCounter = 0
         var connectionFailureReported = false
 
-        while (running.get() && !yieldRequested.get()) {
+        while (running.get() && !yieldRequested.get() && stopWhen?.invoke() != true) {
             var connected = socket
             if (connected == null || connected.isClosed || output == null) {
                 try {
@@ -395,6 +493,7 @@ internal class MicrophoneCapture(
                 break
             }
             if (read == 0) continue
+            if (stopWhen?.invoke() == true) break
 
             frameCounter += 1
             if (frameCounter % 5 == 0 && config.autoYield) {
@@ -404,7 +503,7 @@ internal class MicrophoneCapture(
                     break
                 }
             }
-            if (frameCounter % 10 == 0 && routeChangeRequested.get()) break
+            if (honorRouteChange && frameCounter % 10 == 0 && routeChangeRequested.get()) break
             if (yieldRequested.get()) break
 
             val bluetoothBoost =
@@ -432,6 +531,12 @@ internal class MicrophoneCapture(
             val rms = sqrt(sumSquares / FRAME_SAMPLES)
             val rmsDb = if (rms > 0.0) (20.0 * log10(rms)).toFloat() else -96f
             onLevel(dspState.preLimiterPeakDb, rmsDb)
+            if (frameCounter % 125 == 0) {
+                Log.i(
+                    TAG,
+                    "Mic level route=${activeRoute?.name ?: "?"} inPeakDb=${dspState.rawInputPeakDb} prePeakDb=${dspState.preLimiterPeakDb} rmsDb=$rmsDb limiter=${dspState.limiterGain} agc=${dspState.agcGain}",
+                )
+            }
 
             try {
                 val stream = output ?: continue
@@ -532,6 +637,13 @@ internal class MicrophoneCapture(
 
     private fun activateBluetoothRoute(device: AudioDeviceInfo): Boolean {
         captureRouteSnapshot()
+        if (musicVolumeBeforeRoute == null) {
+            musicVolumeBeforeRoute = try {
+                audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            } catch (_: Exception) {
+                null
+            }
+        }
         // Mark the route as ours before changing the global mode so our own
         // MODE_IN_COMMUNICATION never looks like a VoIP call to isCallBusy().
         bluetoothRouteActive = true
@@ -561,6 +673,7 @@ internal class MicrophoneCapture(
                 if (selected?.id == device.id) {
                     lastBluetoothProbeFailedAt = 0L
                     Log.i(TAG, "Bluetooth communication device selected: ${bluetoothLabel(device)}")
+                    raiseMediaVolumeOnSco()
                     return true
                 }
                 Log.w(TAG, "Timed out waiting for Bluetooth communication device: ${bluetoothLabel(device)}")
@@ -592,7 +705,55 @@ internal class MicrophoneCapture(
         }
         lastBluetoothProbeFailedAt = 0L
         Log.i(TAG, "Bluetooth SCO requested: ${bluetoothLabel(device)}")
+        raiseMediaVolumeOnSco()
         return true
+    }
+
+    /**
+     * With a Bluetooth mic active Android routes STREAM_MUSIC to the SCO headset.
+     * MIUI keeps the SCO media volume bucket at 0 by default, which makes
+     * AudioGo's player muted (source:streamVolume) even though it is "playing".
+     * While our SCO route owns the microphone, mirror the user's A2DP music
+     * index onto the SCO bucket so playback remains audible; restore the old
+     * SCO index before releasing the route.
+     */
+    private fun raiseMediaVolumeOnSco() {
+        if (scoMusicVolumeBefore != null) return
+        try {
+            val originalSco = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val target = (musicVolumeBeforeRoute ?: originalSco)
+                .coerceAtLeast(1)
+                .coerceAtMost(audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+            scoMusicVolumeBefore = originalSco
+            if (target > originalSco) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                Log.i(TAG, "SCO media volume raised $originalSco -> $target so playback stays audible with mic")
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not raise SCO media volume", error)
+        }
+    }
+
+    private fun restoreScoMediaVolumeIfNeeded() {
+        val original = scoMusicVolumeBefore ?: return
+        scoMusicVolumeBefore = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val stillOwner = try {
+                val communication = audioManager.communicationDevice
+                communication != null &&
+                    (communication.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        communication.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            } catch (_: Exception) {
+                false
+            }
+            if (!stillOwner) return
+        }
+        try {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0)
+            Log.i(TAG, "SCO media volume restored to $original")
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not restore SCO media volume", error)
+        }
     }
 
     private fun captureRouteSnapshot() {
@@ -695,12 +856,21 @@ internal class MicrophoneCapture(
         val currentMode = try { audioManager.mode } catch (_: Exception) { AudioManager.MODE_NORMAL }
         if (currentMode == AudioManager.MODE_IN_CALL || currentMode == AudioManager.MODE_RINGTONE) {
             scoRequestedByUs = false
+            scoMusicVolumeBefore = null
+            musicVolumeBeforeRoute = null
             return
         }
         if (currentMode == AudioManager.MODE_IN_COMMUNICATION && hasOtherActiveRecorder(null)) {
             scoRequestedByUs = false
+            scoMusicVolumeBefore = null
+            musicVolumeBeforeRoute = null
             return
         }
+        // Restore the SCO bucket while the SCO communication device is still
+        // selected; once it is cleared, STREAM_MUSIC points back at A2DP and
+        // setStreamVolume would overwrite the user's normal music volume.
+        restoreScoMediaVolumeIfNeeded()
+        musicVolumeBeforeRoute = null
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val previousId = snapshot.communicationDeviceId
@@ -801,6 +971,45 @@ internal class MicrophoneCapture(
     // Recorder, callbacks and conflict detection
     // ---------------------------------------------------------------------
 
+    private fun createPreRollRecorder(): AudioRecord? {
+        val builtIn = try {
+            audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        val minBuffer = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        if (minBuffer <= 0) return null
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .build()
+        val builder = AudioRecord.Builder()
+            .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(maxOf(minBuffer * 2, FRAME_BYTES * 4))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setPrivacySensitive(false)
+        }
+        val recorder = builder.build()
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            try { recorder.release() } catch (_: Exception) {}
+            return null
+        }
+        val preferred = try {
+            recorder.setPreferredDevice(builtIn)
+        } catch (_: Exception) {
+            false
+        }
+        Log.i(TAG, "Pre-roll built-in mic ready: ${builtIn.productName} preferred=$preferred")
+        return recorder
+    }
+
     private fun createRecorder(route: InputRoute): AudioRecord {
         val source = if (route.bluetooth) {
             MediaRecorder.AudioSource.VOICE_COMMUNICATION
@@ -890,9 +1099,11 @@ internal class MicrophoneCapture(
         } ?: return false
         // Anonymized configurations keep the session id even though package/uid
         // are hidden, so any different non-zero session is another app recording.
+        // Sessions created by this capture (pre-roll, Bluetooth switch, retries)
+        // are ignored while AudioFlinger still reports them briefly.
         return active.any {
             val session = it.clientAudioSessionId
-            session != 0 && session != ownSessionId
+            session != 0 && session != ownSessionId && session !in ownSessionIds
         }
     }
 

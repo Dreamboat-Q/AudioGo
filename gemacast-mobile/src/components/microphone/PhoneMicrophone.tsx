@@ -414,7 +414,7 @@ export function PhoneMicrophone() {
         <span className="min-w-0">
           <span className="block font-medium">自动开启</span>
           <span className="mt-0.5 block text-[11px] text-muted-foreground">
-            电脑上的微信、QQ、会议软件开始用“CABLE Output”麦克风时，自动切到手机/眼镜麦克风；电脑用完后自动停止，不占带宽也不耗电。
+            电脑上的微信、QQ、会议软件开始用“CABLE Output”麦克风时，约 0.1 秒内自动开始收音；蓝牙眼镜连接期间先用手机麦克风顶上，眼镜就绪后无缝切回眼镜麦克风；电脑用完后自动停止，不占带宽也不耗电。
           </span>
         </span>
         <input
@@ -598,7 +598,7 @@ export function PhoneMicrophone() {
             当前生效的系统效果：{activeEffects || '无'}
           </p>
           <p className="text-[11px] text-muted-foreground">
-            Android 的降噪、自动增益和回声消除取决于机型，不支持的效果会自动跳过。Windows 软件里请把麦克风选为“CABLE Output (VB-Audio Virtual Cable)”。
+            Android 的降噪、自动增益和回声消除取决于机型，不支持的效果会自动跳过；软件侧已按你的声音特征加入低切 + 2.4 kHz 存在感 + 4 kHz 高频清晰度增强和语音自动增益。Windows 软件里请把麦克风选为“CABLE Output (VB-Audio Virtual Cable)”。
           </p>
         </div>
       </details>

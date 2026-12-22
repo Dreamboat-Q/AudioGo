@@ -47,7 +47,11 @@ class GemaCastService : Service() {
         const val CHANNEL_ID = "GemaCastChannel"
         const val NOTIFICATION_ID = 1
         const val AUTO_MIC_DEMAND_PORT = 17879
-        private const val AUTO_MIC_DEMAND_TIMEOUT_MS = 3500L
+        // PC sends a 100 ms heartbeat while CABLE Output is active and an
+        // explicit stop packet on release. 1.5 s is 15 missed heartbeats: long
+        // enough to survive a Wi-Fi hiccup, short enough that a lost stop
+        // packet does not keep HFP/SCO holding playback for several seconds.
+        private const val AUTO_MIC_DEMAND_TIMEOUT_MS = 1500L
         @Volatile
         var isRunning = false
             private set
@@ -636,9 +640,6 @@ class GemaCastService : Service() {
         microphonePreferBluetoothMic = config.preferBluetoothMic
         resetMicrophoneState()
         microphoneActive = true
-        // Enter the microphone foreground type synchronously in onStartCommand,
-        // before the worker thread starts, so startForegroundService never times out.
-        refreshForegroundNotification()
 
         val captureHolder = arrayOfNulls<MicrophoneCapture>(1)
         val capture = MicrophoneCapture(
@@ -720,6 +721,10 @@ class GemaCastService : Service() {
         captureHolder[0] = capture
         microphoneCapture = capture
         capture.start()
+        // Enter the microphone foreground type synchronously in onStartCommand.
+        // Start the worker first so Bluetooth SCO setup overlaps notification
+        // building (about 100-200 ms saved on every automatic start).
+        refreshForegroundNotification()
     }
 
     private fun stopMicrophoneCapture() {

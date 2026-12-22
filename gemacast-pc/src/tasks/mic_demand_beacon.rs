@@ -21,8 +21,10 @@ use tokio::task::JoinSet;
 use crate::state::{PhoneEndpointTracker, SharedMapDeviceRegistry};
 use crate::traits::DeviceRegistry;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(500);
-const IDLE_BEACON_EVERY_TICKS: u64 = 10;
+// 100 ms keeps WeChat/IME voice input startup close to instant while still
+// being cheap: a single COM session enumeration costs well under a millisecond.
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
+const IDLE_BEACON_EVERY_TICKS: u64 = 50;
 
 #[derive(Serialize)]
 struct MicDemandPacket<'a> {
@@ -60,7 +62,8 @@ async fn run(
 
     loop {
         let in_use = gemacast_core::adapters::virtual_mic_activity::is_virtual_microphone_in_use();
-        if last_in_use != Some(in_use) {
+        let state_changed = last_in_use != Some(in_use);
+        if state_changed {
             tracing::info!(
                 in_use,
                 "[AutoMic] Virtual microphone demand changed (CABLE Output capture active)"
@@ -68,7 +71,11 @@ async fn run(
             last_in_use = Some(in_use);
         }
 
-        let should_send = in_use || last_in_use.is_none() || tick % IDLE_BEACON_EVERY_TICKS == 0;
+        // Send immediately on both start and stop transitions. Waiting for the
+        // next idle tick after stop would keep the phone's HFP/SCO microphone
+        // open for up to several seconds even though the PC already released
+        // CABLE Output.
+        let should_send = state_changed || in_use || tick % IDLE_BEACON_EVERY_TICKS == 0;
         if should_send {
             send_beacon(&socket, &streamer_id, in_use, &registry, &phone_endpoints).await;
         }

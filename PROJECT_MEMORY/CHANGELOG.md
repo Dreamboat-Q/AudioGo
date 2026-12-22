@@ -1,3 +1,17 @@
+# Project memory changelog
+
+## 2026-12-22（第三十轮）— 自动麦克风吞字/开麦无声/识别增强修复，发布 1.4.5
+
+- **100 ms 需求检测 + 立即 stop 信标**：`mic_demand_beacon.rs` POLL 500→100 ms；修复 `last_in_use` 提前赋值导致停止后等空闲 tick 的问题；手机 `AUTO_MIC_DEMAND_TIMEOUT_MS` 3500→1500 ms；`GemaCastService.startMicrophoneCapture` 先启动采集线程再刷新通知，省约 100–200 ms。
+- **内置麦预热防吞字**：`MicrophoneCapture.createPreRollRecorder()` 在 `activateBluetoothRoute()` 等 communicationDevice（约 0.6–1.3 s）期间先用 `TYPE_BUILTIN_MIC` 录音并通过同一 TCP socket 发送；眼镜 SCO 就绪后停预热、切 `AudioRecord` 蓝牙输入继续同一连接；`ownSessionIds` 忽略自身会话，停止后不残留 SCO。
+- **开麦时无声**：实测开麦后 MIUI 将 `STREAM_MUSIC` 的 `bt_sco_hs` 桶置 0 使 AAudio 播放静音。`activateBluetoothRoute` 进入前保存 A2DP 媒体音量，SCO 设备选定后将 `STREAM_MUSIC` SCO 桶提升至相同等级（至少 1）；停止时清除 communicationDevice 前恢复切换前 SCO 桶值。实测开麦有声音、停止 1 s 内 `Active communication device` 回 `bt_a2dp`、`Muted:false`。
+- **语音清晰度增强**：`MicrophoneDsp.kt` 新增 `applyVoiceClarity`（90 Hz HP Q0.707 + 2.4 kHz peaking +3.5 dB Q0.9 + 4 kHz high-shelf +2 dB slope 0.7，biquad TDF-II，接原有软 AGC/限幅）；基于 154 s 眼镜实录评估 2–4 kHz 3.2%→6.5%、1–2 kHz 7.7%→9.9%。
+- **开发期 DSP 缩放 bug**：新增 EQ 后归一化输入转为 Double，输出时曾漏乘 32767 导致 PCM 近乎全 0；已修为 `filtered * 32767 * totalGain * limiterGain`，真机 PC 录音 `preroll_test3.wav` 验证：0–1 s 内置麦 rms -64.3/peak -38.6 dBFS，2–3 s 眼镜麦 rms -72.5/peak -42.2 dBFS；蓝牙 `inPeakDb` 可到 -78（安静时眼镜麦有语音门限输出全 0，属正常）。
+- **真机时序**：PC `in_use=true` → 手机 `auto capture started` 约 40–100 ms；预热开始 `41.882` → 蓝牙通信设备选定 `42.507` → 预热结束切蓝牙 `42.652`；停止 `50.973` → SCO 媒体音量恢复 `50.989`。
+- **延迟现象复盘**：后台 Android Rust 构建占满 CPU 时 PC `Frame expired at send deadline age_us=109078`，手机接收断流 123 ms 并 starve 199 ms，抖动缓冲 `effective_target` 由 6 帧（60 ms）升到 16 帧（160 ms）；构建结束负载消失后自动回落到 3 帧（30 ms）。日志能看到 PC 采集→发送→手机接收→jitter buffer 部分，A2DP 耳机自身硬件缓存不在日志里。
+- **发布物**：三资产归档 `Downloads\doubao\AudioGo\1.4.5\`——Setup 4,800,281 B `CBC230A2…F558D4`；portable 11,915,776 B `D16971D2…3501B9F`；APK 19,793,636 B `48AA098E…05AC28A`（versionName 1.4.5 / versionCode 1004005，签名 CN=AudioGo，16 KB 对齐）。PC 已静默覆盖安装并运行 1.4.5；手机已 `adb install -r` 1.4.5 最终包。
+- **方向锁**：测试前误关闭后被用户发现，已用 `wm user-rotation lock 0` 恢复 `accelerometer_rotation=0`、`user_rotation=0`；测试结束后再次核对仍为 0。以后动手机前后必须核对，不再碰方向锁。
+
 ## 2026-12-20（第十四轮）— v1.3.0 发布：版本号定 1.3.0，三资产上线 GitHub Release，PC 已覆盖安装
 
 - **版本号 1.2.0 → 1.3.0**：`Cargo.toml`（workspace）/ `Cargo.lock`、`version.txt`、`.release-please-manifest.json`、`gemacast-mobile/package.json`、`tauri.conf.json`、`tauri.properties`（`versionName=1.3.0`、`versionCode=1003000`）、`wix/nsis/AudioGo.nsi`（DisplayVersion 1.3.0）。APK `aapt2 dump badging` 实测 `versionCode=1003000 versionName=1.3.0`。
