@@ -99,6 +99,14 @@ const PROBE_DOWN_INTERVAL: u32 = 200;
 /// longer exactly when the device is struggling — the safe direction.
 const DOWN_DWELL_MS: u32 = 2000;
 
+/// Extra depth added when jumping the target after a starvation episode that a
+/// delivery gap explains. A single radio scan can produce two ~60-90ms gaps
+/// ~180ms apart; `starvation_recovery` suppresses a second floor update for
+/// 500ms, so without this headroom the ramp from gap #1 lands one frame short
+/// of gap #2 and starves a second time. 20ms covers the gap growth measured on
+/// 5GHz scans (60ms → 78-89ms) without keeping the extra depth after recovery.
+const STARVATION_RECOVERY_HEADROOM_FRAMES: u32 = 2;
+
 /// How long to track starvation events for rate limiting probes.
 const STARVATION_WINDOW_SECS: u64 = 30;
 /// Probe interval when starvation occurred recently — 6 seconds between
@@ -768,20 +776,43 @@ impl TargetController {
         self.probe_floor = relaxed;
     }
 
-    /// Immediately jump `effective_target` and `ramp_goal` to `probe_floor` after
-    /// starvation recovery. Eliminates the window where the buffer is undersized
-    /// while the ramp catches up — every callback in that window is a starvation
-    /// risk. Safe to do instantly (unlike a normal ramp-up) because the buffer is
+    /// Immediately jump `effective_target` and `ramp_goal` after starvation
+    /// recovery. Eliminates the window where the buffer is undersized while the
+    /// ramp catches up — every callback in that window is a starvation risk.
+    /// Safe to do instantly (unlike a normal ramp-up) because the buffer is
     /// already empty here: there is no audio in flight for a splice to click on.
-    pub fn jump_to_floor(&mut self) {
-        if self.probe_floor > self.effective_target {
+    ///
+    /// Two recovery sources are covered:
+    /// - `probe_floor` (a starvation no arrival gap explains), unchanged;
+    /// - the live gap-derived target when it has already risen above the depth
+    ///   that just starved. The normal ramp stays rate-limited, but during a
+    ///   radio scan a second 60-90ms gap can arrive before it finishes, and the
+    ///   `starvation_recovery` cooldown then skips the next update. Jumping to
+    ///   the quantified gap target plus a small headroom closes that second gap.
+    pub fn jump_to_floor(&mut self, config: &JitterConfig, stats: &JitterStats) {
+        let cap = Self::comfort_cap_frames(config) as u32;
+        let min_depth = Self::min_depth_frames(config) as u32;
+        let quantum = Self::adaptive_quantum(config);
+        let raw = self.target_breakdown(config, stats).raw;
+        let gap_jump = if raw > self.effective_target {
+            raw.saturating_add(STARVATION_RECOVERY_HEADROOM_FRAMES)
+        } else {
+            raw
+        };
+        let jump = Self::quantize_target(self.probe_floor.max(gap_jump), quantum)
+            .max(min_depth)
+            .min(cap.max(min_depth));
+        if jump > self.effective_target {
             tracing::debug!(
-                "[JitterMgr] Starvation recovery jump: effective={}→{}",
+                "[JitterMgr] Starvation recovery jump: effective={}→{}, raw={}, probe_floor={}, max_gap={:.1}",
                 self.effective_target,
+                jump,
+                raw,
                 self.probe_floor,
+                stats.max_gap_frames(),
             );
-            self.effective_target = self.probe_floor;
-            self.ramp_goal = self.probe_floor;
+            self.effective_target = jump;
+            self.ramp_goal = jump;
             self.target_exit_count = 0;
         }
     }
@@ -1013,6 +1044,35 @@ mod tests {
                 "the floor may only stand down for a gap term that is actually standing up",
             );
         }
+    }
+
+    /// A scan burst produces two gaps ~180ms apart. The recovery jump must use
+    /// the live gap target (plus headroom), not only the learned floor, or the
+    /// second gap lands while the old rate-limited ramp is still one frame short.
+    #[test]
+    fn recovery_jump_covers_a_second_scan_gap_without_waiting_for_the_ramp() {
+        let config = JitterConfig {
+            precise_target: true,
+            ..cfg()
+        };
+        let mut control = TargetController::new();
+        control.effective_target = 4;
+        control.ramp_goal = 4;
+        let mut stats = JitterStats::new();
+        stats.record_gap(6.0, Instant::now());
+
+        let raw = control.target_breakdown(&config, &stats).raw;
+        assert_eq!(raw, 7, "gap term should ask for 70ms while the buffer is at 40ms");
+
+        control.apply_starvation_floor(&config, &stats);
+        assert_eq!(control.probe_floor, 0, "the gap term, not the floor, owns this recovery");
+        control.jump_to_floor(&config, &stats);
+        assert_eq!(
+            control.effective_target,
+            raw + STARVATION_RECOVERY_HEADROOM_FRAMES,
+            "recovery must jump past the next 78-89ms gap immediately",
+        );
+        assert_eq!(control.ramp_goal, control.effective_target);
     }
 
     /// The field log shows `effective_target=52, cap=50`: `quantize_target`

@@ -72,7 +72,7 @@ export class NetworkController {
 
       useAppStore.getState().setWifiAvailable(network.wifiAvailable);
       const current = useAppStore.getState();
-      if (network.wifiAvailable && !current.lastConnectedStreamer) {
+      if (network.wifiAvailable && !current.lastConnectedStreamer && !current.isSuspended) {
         const savedStreamer = loadLastStreamer();
         if (savedStreamer) {
           current.patch({ lastConnectedStreamer: savedStreamer, isSuspended: false });

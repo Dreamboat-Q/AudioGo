@@ -1223,7 +1223,7 @@ impl JitterBufferManager {
                 self.control.record_starvation(ctx.now);
                 self.control
                     .apply_starvation_floor(&self.config, &self.stats);
-                self.control.jump_to_floor();
+                self.control.jump_to_floor(&self.config, &self.stats);
             }
             // Refresh the floor-bump cooldown. Scaled to the target: a
             // fixed 500ms is shorter than a 2.4GHz DTIM cycle, so the

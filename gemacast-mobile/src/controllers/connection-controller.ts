@@ -197,6 +197,14 @@ export class ConnectionController {
   private autoReconnectInProgress = false;
   private autoReconnectGeneration = 0;
   private autoReconnectNextAttemptAt = 0;
+  /**
+   * Sticky in-memory stop latch for an explicit user disconnect (tile or
+   * notification). Store fields like isSuspended can be rehydrated by the
+   * periodic network refresh or visibility events; this latch cannot, and is
+   * only cleared by an explicit start (tile tap / manual connect). A fresh
+   * WebView gets a fresh latch, matching "opening the app auto-connects".
+   */
+  private userStopped = false;
 
   private cancelScheduledAutoReconnect(): void {
     this.autoReconnectGeneration += 1;
@@ -210,6 +218,7 @@ export class ConnectionController {
    * PCs using measured HTTPS probe RTT. Unknown PCs are never auto-paired.
    */
   scheduleAutoReconnect(delayMs = AUTO_RECONNECT_DISCOVERY_SETTLE_MS): void {
+    if (this.userStopped) return;
     const state = store.getState();
     if (
       !state.settings.autoReconnect ||
@@ -233,6 +242,7 @@ export class ConnectionController {
   }
 
   async reconnectToBestPairedStreamer(): Promise<void> {
+    if (this.userStopped) return;
     if (this.autoReconnectInProgress) return;
     const initial = store.getState();
     if (
@@ -339,7 +349,10 @@ export class ConnectionController {
     streamer: DiscoveredStreamer,
     options: { silent?: boolean } = {},
   ): Promise<Result<true, GemaCastError>> {
-    if (!options.silent) this.cancelScheduledAutoReconnect();
+    if (!options.silent) {
+      this.userStopped = false;
+      this.cancelScheduledAutoReconnect();
+    }
     store.getState().patch({
       isLoading: true,
       status: Status.Connecting,
@@ -561,7 +574,43 @@ export class ConnectionController {
     tauriBridge.killPlayback().catch(console.warn);
   }
 
+  /**
+   * An explicit user stop (tile or notification Disconnect) must stay stopped
+   * even while the background WebView is still alive. Without this, the next
+   * periodic `streamer-discovered` event sees a paired PC and auto-reconnects
+   * a few seconds after the user turned streaming off.
+   */
+  markUserDisconnected(): void {
+    this.userStopped = true;
+    this.cancelScheduledAutoReconnect();
+    store.getState().patch({ isSuspended: true });
+  }
+
+  async reconnectFromTile(): Promise<void> {
+    const state = store.getState();
+    if (
+      state.status === Status.Connecting ||
+      state.status === Status.Connected ||
+      state.status === Status.Playing ||
+      state.status === Status.Paused ||
+      state.status === Status.Reconnecting
+    ) {
+      return;
+    }
+    // Tile tap is an explicit user start; clear the suspension left by a
+    // previous tile/notification stop so reconnectOnAppOpen and the fallback
+    // scheduleAutoReconnect are both eligible again.
+    this.userStopped = false;
+    store.getState().patch({ isSuspended: false });
+    await this.reconnectOnAppOpen().catch(console.warn);
+    const after = store.getState();
+    if (after.status === Status.Listening || after.status === Status.Idle) {
+      this.scheduleAutoReconnect(0);
+    }
+  }
+
   async reconnectOnAppOpen() {
+    if (this.userStopped) return;
     const state = store.getState();
     if (!state.settings.autoReconnect) return;
     if (state.status !== Status.Listening && state.status !== Status.Idle) return;
@@ -769,6 +818,7 @@ export class ConnectionController {
   }
 
   async linkRecovered(deviceRegistered: boolean | null) {
+    if (this.userStopped) return;
     const state = store.getState();
     if (
       state.status === Status.Connected ||

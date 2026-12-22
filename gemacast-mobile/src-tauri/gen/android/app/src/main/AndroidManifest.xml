@@ -29,7 +29,8 @@
             android:foregroundServiceType="mediaPlayback"
             android:stopWithTask="false" />
 
-        <!-- Quick Settings toggle: one tap opens the app, the next stops the stream. -->
+        <!-- Quick Settings toggle: tap while streaming stops it; tap while idle
+             starts the last paired PC in the background (no UI flash). -->
         <service
             android:name=".AudioGoTileService"
             android:exported="true"
@@ -43,7 +44,7 @@
             
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:label="@string/main_activity_title"
             android:name=".MainActivity"
             android:exported="true">

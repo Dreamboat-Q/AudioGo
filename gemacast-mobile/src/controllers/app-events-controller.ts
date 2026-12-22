@@ -175,11 +175,18 @@ export class AppEventsController {
       this.listenEvent<string>('service-command', async (event) => {
         const cmd = event.payload;
         if (cmd === 'DISCONNECT') {
-          await connectionController.disconnect(true);
+          // Keep the remembered PC in memory (suspended, not forgotten):
+          // NetworkController.refresh rehydrates a missing lastConnectedStreamer
+          // from persistence and clears isSuspended, which would otherwise let
+          // the next Presence event silently reconnect right after a user stop.
+          await connectionController.disconnect(false);
+          connectionController.markUserDisconnected();
         } else if (cmd === 'STOP_STREAM') {
           await playbackController.stop();
         } else if (cmd === 'RESUME') {
           await playbackController.start();
+        } else if (cmd === 'TILE_START') {
+          await connectionController.reconnectFromTile();
         }
       }),
     );

@@ -2,6 +2,32 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.3.1 (2026-12-22)
+
+> 稳定性与日常体验修复版：磁贴后台启动、Auto 1 帧精准卡边、出行/重启自动续播、静音保持、眼镜媒体键、音量互相影响。完整用户向说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.3.1.md`。
+
+### 通知栏磁贴
+
+* **空闲点磁贴后台连接不弹 APP**：冷启动用 `makeTaskLaunchBehind` 将 `MainActivity` 放到当前任务后面；热进程通过 `cacheDir/.ipc_port` 发 `TILE_START` 本地 IPC，直接让前端重连。`MainActivity` 改为 `singleTop`。
+* **运行中点磁贴真正停止**：发 `USER_DISCONNECT` 并在 1.5 秒后结束后台进程，避免自动重连又拉回；再次点磁贴或打开 APP 会取消延迟退出。
+* 修复 Android 15/16 上 creator 侧误用 sender-side `setPendingIntentBackgroundActivityStartMode` 导致点磁贴崩溃，改为 `setPendingIntentCreatorBackgroundActivityStartMode`。
+
+### 延迟与自动档
+
+* **Auto 1 帧精准卡边**：`precise_target` 开启时量子 1 帧、无死区；starvation 恢复按实时 gap 目标 + 2 帧余量立即跳升，覆盖 Wi-Fi 扫描的连续双 gap。
+* **TS 自动档瘦身**：只给 5GHz/有线 20ms、2.4GHz/未知 30ms 安全底与 400ms 上限，抖动交给 Rust 逐帧控制；`audio-telemetry.targetMs` 实时回传实际目标。
+
+### 后台与恢复
+
+* PC 安装器恢复无条件写入 `HKCU\...\Run\Audio-Go` 自启项；手机后台按 Presence 跟随同一 PC 新 IP，通知栏播放无活跃会话时用 `last_route` 重建。
+* 离开 Wi-Fi 自动进入 dormant 释放耗电锁，回到 Wi-Fi 或再次感知 Presence 后自动续播；显式暂停/断开不自动恢复。
+* 取消电脑静音自动挂起（`SOURCE_IDLE_SUSPEND_AFTER=None`），输出流保持常热；对 HyperOS 连续 60s 零数据静音 AudioTrack 加确定性极小抖动（峰值 3e-4）绕过。
+* source-idle 的 MediaSession 镜像与恢复逻辑修复；眼镜媒体键按 toggle 处理。
+
+### 音量
+
+* 恢复 PC/手机音量互相影响：以 PC 31.3% 线性电平为锚点归一化手机侧 PC 乘数，上限 3×；`matchPcVolume` 强制开启，校准 v3 重置旧增益。
+
 ## 1.3.0 (2026-12-20)
 
 > v1.2.0 发布后的集中修复与体验版：叠字根因、发包积压、自动响度补偿、锁屏恢复、设备发现、日志落盘。完整用户向说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.3.0.md`。

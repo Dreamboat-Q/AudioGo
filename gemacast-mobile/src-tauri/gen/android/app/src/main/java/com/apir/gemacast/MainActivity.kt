@@ -41,6 +41,13 @@ class MainActivity : TauriActivity() {
         private const val BATTERY_PROMPT_SUPPRESSED_KEY = "battery_prompt_suppressed"
         private const val DEBUG_PLAYBACK_SERVICE_ACTION = "com.apir.gemacast.DEBUG_PLAYBACK_SERVICE"
         private const val DEBUG_PLAYBACK_ACTION_EXTRA = "audioGoPlaybackAction"
+        const val ACTION_TILE_START = "com.apir.gemacast.action.TILE_START"
+        const val EXTRA_START_IN_BACKGROUND = "com.apir.gemacast.extra.START_IN_BACKGROUND"
+
+        /** True while this process still owns a MainActivity instance. */
+        @Volatile
+        var hasInstance: Boolean = false
+            private set
     }
     private var gemaCastService: GemaCastService? = null
     private var webViewSystemBars: WebViewSystemBars? = null
@@ -623,10 +630,18 @@ class MainActivity : TauriActivity() {
             e.printStackTrace()
         }
         enableEdgeToEdge()
+        AudioGoTileService.cancelPendingProcessKill()
+        hasInstance = true
         super.onCreate(savedInstanceState)
         webViewSystemBars = WebViewSystemBars(findViewById(android.R.id.content)).also { it.install() }
 
         handleDebugPlaybackServiceIntent(intent)
+        android.util.Log.i(
+            "AudioGoTile",
+            "MainActivity onCreate tileStart=${intent?.action == ACTION_TILE_START} " +
+                "background=${intent?.getBooleanExtra(EXTRA_START_IN_BACKGROUND, false) == true} " +
+                "flags=${intent?.flags}"
+        )
         if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) {
             promptBatteryOptimization()
             requestNotificationPermission()
@@ -679,11 +694,19 @@ class MainActivity : TauriActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        AudioGoTileService.cancelPendingProcessKill()
         setIntent(intent)
+        android.util.Log.i(
+            "AudioGoTile",
+            "MainActivity onNewIntent tileStart=${intent.action == ACTION_TILE_START} " +
+                "background=${intent.getBooleanExtra(EXTRA_START_IN_BACKGROUND, false)}"
+        )
         handleDebugPlaybackServiceIntent(intent)
     }
 
     override fun onDestroy() {
+        hasInstance = false
+        android.util.Log.i("AudioGoTile", "MainActivity onDestroy")
         releaseMulticastLock()
         pcIdentityConfirmationState.cancelAll()
         pcIdentityConfirmationDialog?.dismiss()

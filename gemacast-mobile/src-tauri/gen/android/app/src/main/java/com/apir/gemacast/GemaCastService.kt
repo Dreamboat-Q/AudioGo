@@ -663,6 +663,7 @@ class GemaCastService : Service() {
         cancelIdleStop()
         disconnectRequested = false
         isRunning = false
+        isPlayingState = false
         sourceIdle = false
         // Post the terminal state first so any attached controller observes
         // STATE_STOPPED, then drop the session entirely. Deactivating alone is
