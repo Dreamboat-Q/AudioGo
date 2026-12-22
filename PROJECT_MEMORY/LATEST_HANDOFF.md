@@ -4,8 +4,8 @@
 
 - 154 秒眼镜 HFP/SCO 实录（旧设置：手动 -5 dB + 蓝牙固定 +12 dB，净 +7 dB）：语音段 RMS -15.55 dBFS、峰值 -0.04 dBFS、390 个削波样本；F0 中位 123 Hz（p10 103 / p90 206），转写 303 字/约 92 秒（含停顿约 3.3 字/秒），频谱 300–1000 Hz 占 71.8%、2 kHz 以上约 3%。
 - 1.4.4 麦克风：`BLUETOOTH_GAIN_COMPENSATION_DB` 12 → 0；移除 Android 系统 AGC 效果，`MicrophoneDsp.kt` 新增软件语音 AGC（20 ms 帧，门限 -40 dBFS、目标约 -18 dBFS RMS、增益 -12..+12 dB、快压慢放，静音保持不放大底噪）；限幅上限 0.98 → 0.89；`PhoneMicrophone.tsx` 一次性把旧手动 -5 dB 重置为 0 dB（`gainCalibrated144` 标记）。离线回放实录：活跃语音 RMS -20.3 dBFS、峰值 -1.01 dBFS、削波 0。
-- 无声排查：Windows 默认端点 `1 - Mi TV` 的端点静音被设为 muted=1（此前试图静音妙想桌面时误伤了系统播放端点），导致电脑外放与 AudioGo 采集同时静音；已取消端点静音，保留音量 19%，AudioSend 从 1800 字节/窗口恢复到约 34000。教训：只对 `MiScreenShare.exe` 会话静音，绝不能动默认播放端点。
-- 妙想桌面：`MiScreenShare.exe` 会话 mute=1/volume=0；注册表 `ConsentStore\microphone\NonPackaged` 中 `MiScreenShare.exe`、`MiPCAudio.exe` 均为 Deny；新增登录计划任务 `AudioGo_MuteMiaoXiang`（`_tools\miao_audio_guard.vbs` → pythonw 跑 `miao_audio_guard.py`，每 5 秒只静音 MiScreenShare 会话），不改 Mi TV 音量/静音（用户用 Mi TV 静音切换眼镜独播/音响独播）。
+- 无声排查：Windows 默认端点 `1 - Mi TV` 的端点静音被设为 muted=1，导致电脑外放与 AudioGo 采集同时静音；已解除端点静音，保留音量 19%，AudioSend 从 1800 字节/窗口恢复到约 33700–34200。教训：绝不能动 Mi TV 默认播放端点（用户用 Mi TV 静音切换眼镜独播/音响独播）。
+- 妙想桌面：注册表 `ConsentStore\microphone\NonPackaged` 中 `MiScreenShare.exe`、`MiPCAudio.exe` 均为 Deny（系统级持久化）；当前 `MiScreenShare.exe` 音频会话 mute=1/volume=0，Mi TV 端点 muted=0/vol=0.1919，验证 15 秒以上端点保持有声。曾新增每 5 秒循环静音 `MiScreenShare.exe` 的计划任务 `AudioGo_MuteMiaoXiang`，实测即使会话读数为 muted=1 仍会在下个循环把 Mi TV 端点一起静音，已停止进程、删除脚本并注销计划任务；后续不要用这种 pycaw 会话轮询守护，若妙想桌面重启后恢复出声，只在系统音量合成器单独静音妙想桌面会话。
 - 1.4.4 构建：Windows Setup/便携版 + Android APK 三资产已归档 `Downloads\doubao\AudioGo\1.4.4`；APK versionName=1.4.4/versionCode=1004004，发布签名与 16 KB 对齐校验通过。
 
 ## 2026-12-22（第二十八轮）— 默认播放设备切换修复，正式版 1.4.3
