@@ -73,7 +73,7 @@ Section "AudioGo" SEC_MAIN
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\AudioGo"
   CreateShortcut "$SMPROGRAMS\AudioGo\AudioGo.lnk" "$INSTDIR\Audio-Go.exe"
-  CreateShortcut "$DESKTOP\AudioGo.lnk" "$INSTDIR\Audio-Go.exe"
+  ; Desktop is intentionally left clean (shortcut is available from Start Menu).
   ; Windows keeps a per-user icon cache: without this the desktop shortcut can keep
   ; showing the old low-res icon even after the exe was replaced.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
@@ -89,7 +89,7 @@ Section "AudioGo" SEC_MAIN
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Audio-Go" '"$INSTDIR\Audio-Go.exe"'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayName" "AudioGo"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.4.0"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "1.4.1"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "Publisher" "AudioGo Project"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayIcon" "$INSTDIR\Audio-Go.exe"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "UninstallString" '"$INSTDIR\Uninstall.exe"'

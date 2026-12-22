@@ -506,6 +506,7 @@ pub fn start_microphone_capture(
     input_source: Option<String>,
     auto_yield: Option<bool>,
     auto_resume: Option<bool>,
+    prefer_bluetooth_mic: Option<bool>,
 ) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
@@ -520,6 +521,7 @@ pub fn start_microphone_capture(
             "inputSource": input_source.unwrap_or_else(|| "MIC".to_string()),
             "autoYield": auto_yield.unwrap_or(true),
             "autoResume": auto_resume.unwrap_or(true),
+            "preferBluetoothMic": prefer_bluetooth_mic.unwrap_or(true),
         })
         .to_string();
         crate::services::discovery::native::call_native_string_method(
@@ -543,6 +545,7 @@ pub fn start_microphone_capture(
             input_source,
             auto_yield,
             auto_resume,
+            prefer_bluetooth_mic,
         );
         Err("Phone microphone capture is available in the Android app".to_string())
     }

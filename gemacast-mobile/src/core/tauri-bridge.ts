@@ -185,6 +185,7 @@ export const tauriBridge = {
     inputSource?: string;
     autoYield?: boolean;
     autoResume?: boolean;
+    preferBluetoothMic?: boolean;
   }) => invoke('start_microphone_capture', args),
 
   stopMicrophoneCapture: () => invoke('stop_microphone_capture'),
@@ -202,4 +203,7 @@ export type MicrophoneCaptureState = {
   noiseSuppression: boolean;
   agc: boolean;
   aec: boolean;
+  inputDeviceName: string;
+  inputBluetooth: boolean;
+  preferBluetoothMic: boolean;
 };

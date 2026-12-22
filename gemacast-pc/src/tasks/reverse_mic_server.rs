@@ -1,6 +1,13 @@
 //! Receives Android microphone PCM and renders it into the Windows virtual cable.
+//!
+//! The CABLE Input render stream is opened once and kept alive for the whole
+//! server lifetime. When the phone yields the microphone to a local app and
+//! closes its TCP connection, the render stream stays open and outputs silence;
+//! when the phone reconnects, audio resumes into the same Windows endpoint
+//! without any device change in the app that is using the virtual microphone.
 
 use gemacast_core::adapters::reverse_mic_output::ReverseMicOutput;
+use std::sync::{Arc, Mutex};
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
@@ -9,6 +16,8 @@ use tokio::task::{JoinHandle, JoinSet};
 const LISTEN_ADDR: &str = "0.0.0.0:17878";
 const SAMPLES_PER_FRAME: usize = 960; // 20 ms at 48 kHz
 const FRAME_BYTES: usize = SAMPLES_PER_FRAME * 2;
+
+type SharedOutput = Arc<Mutex<Option<ReverseMicOutput>>>;
 
 pub fn spawn(set: &mut JoinSet<()>) {
     set.spawn(async {
@@ -24,9 +33,13 @@ async fn run() -> Result<(), String> {
     })?;
     tracing::info!("[ReverseMic] Listening on {LISTEN_ADDR}");
 
-    // Keep one virtual-cable output stream active. A newly accepted phone
-    // connection supersedes the previous one, even when its old TCP socket is
-    // half-open after Wi-Fi loss and read_exact() would otherwise never return.
+    // Keep the virtual-cable output stream alive across phone disconnects and
+    // reconnects (for example while the phone yields to a call or voice input).
+    let output: SharedOutput = Arc::new(Mutex::new(None));
+
+    // A newly accepted phone connection supersedes the previous one, even when
+    // its old TCP socket is half-open after Wi-Fi loss and read_exact() would
+    // otherwise never return.
     let mut active_client: Option<(oneshot::Sender<()>, JoinHandle<()>)> = None;
 
     loop {
@@ -43,14 +56,31 @@ async fn run() -> Result<(), String> {
             let _ = (&mut task).await;
         }
 
+        ensure_output(&output);
         tracing::info!("[ReverseMic] Android microphone connected: {peer}");
         let (cancel_tx, cancel_rx) = oneshot::channel();
+        let shared_output = Arc::clone(&output);
         active_client = Some((
             cancel_tx,
             tokio::spawn(async move {
-                handle_client(socket, peer, cancel_rx).await;
+                handle_client(socket, peer, cancel_rx, shared_output).await;
             }),
         ));
+    }
+}
+
+fn ensure_output(output: &SharedOutput) {
+    let mut guard = output
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.is_some() {
+        return;
+    }
+    match ReverseMicOutput::start() {
+        Ok(stream) => *guard = Some(stream),
+        Err(error) => {
+            tracing::warn!("[ReverseMic] Cannot open virtual microphone output: {error}");
+        }
     }
 }
 
@@ -58,16 +88,8 @@ async fn handle_client(
     mut socket: TcpStream,
     peer: std::net::SocketAddr,
     mut cancel: oneshot::Receiver<()>,
+    output: SharedOutput,
 ) {
-    let mut output = match ReverseMicOutput::start() {
-        Ok(output) => output,
-        Err(error) => {
-            tracing::warn!("[ReverseMic] Cannot open virtual microphone output: {error}");
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            return;
-        }
-    };
-
     let mut bytes = [0_u8; FRAME_BYTES];
     let mut pcm = [0_i16; SAMPLES_PER_FRAME];
     let mut dropped_frames = 0_u64;
@@ -82,7 +104,9 @@ async fn handle_client(
         };
 
         if let Err(error) = read_result {
-            tracing::info!("[ReverseMic] Android microphone disconnected ({peer}): {error}");
+            tracing::info!(
+                "[ReverseMic] Android microphone disconnected ({peer}): {error}; virtual microphone stays open with silence"
+            );
             break;
         }
 
@@ -91,12 +115,21 @@ async fn handle_client(
             continue;
         }
 
-        if !output.push_mono_pcm16(&pcm) {
+        let push_result = {
+            let mut guard = output
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match guard.as_mut() {
+                Some(stream) => stream.push_mono_pcm16(&pcm),
+                None => false,
+            }
+        };
+        if !push_result {
             dropped_frames += 1;
             if dropped_frames == 1 || dropped_frames % 100 == 0 {
                 tracing::warn!(
                     dropped_frames,
-                    "[ReverseMic] Virtual microphone queue full; dropping newest frame"
+                    "[ReverseMic] Virtual microphone queue full or unavailable; dropping newest frame"
                 );
             }
         }

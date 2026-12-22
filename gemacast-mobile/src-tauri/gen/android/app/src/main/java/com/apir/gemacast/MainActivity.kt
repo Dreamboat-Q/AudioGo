@@ -149,6 +149,7 @@ class MainActivity : TauriActivity() {
                 putExtra("MIC_INPUT_SOURCE", request.optString("inputSource", "MIC"))
                 putExtra("MIC_AUTO_YIELD", request.optBoolean("autoYield", true))
                 putExtra("MIC_AUTO_RESUME", request.optBoolean("autoResume", true))
+                putExtra("MIC_PREFER_BLUETOOTH", request.optBoolean("preferBluetoothMic", true))
             }
             startForegroundService(intent)
             "STARTED"
@@ -184,6 +185,9 @@ class MainActivity : TauriActivity() {
             put("noiseSuppression", GemaCastService.microphoneNoiseSuppression)
             put("agc", GemaCastService.microphoneAgc)
             put("aec", GemaCastService.microphoneAec)
+            put("inputDeviceName", GemaCastService.microphoneInputDevice)
+            put("inputBluetooth", GemaCastService.microphoneInputBluetooth)
+            put("preferBluetoothMic", GemaCastService.microphonePreferBluetoothMic)
         }.toString()
     }
 

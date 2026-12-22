@@ -16,6 +16,9 @@ const INITIAL_STATE: MicrophoneCaptureState = {
   noiseSuppression: false,
   agc: false,
   aec: false,
+  inputDeviceName: '手机内置麦克风',
+  inputBluetooth: false,
+  preferBluetoothMic: true,
 };
 
 function dbPercent(value: number): number {
@@ -49,6 +52,7 @@ export function PhoneMicrophone() {
   const [inputSource, setInputSource] = useState('MIC');
   const [autoYield, setAutoYield] = useState(true);
   const [autoResume, setAutoResume] = useState(true);
+  const [preferBluetoothMic, setPreferBluetoothMic] = useState(true);
 
   const host = useMemo(
     () => hostFromAddr(streamerAddr) ?? hostFromAddr(lastAddr) ?? hostFromAddr(discoveredAddr),
@@ -61,7 +65,10 @@ export function PhoneMicrophone() {
     tauriBridge
       .getMicrophoneCaptureState()
       .then((next) => {
-        if (mounted) setMic(next);
+        if (mounted) {
+          setMic(next);
+          setPreferBluetoothMic(next.preferBluetoothMic);
+        }
       })
       .catch(() => {
         // 非 Android 预览构建没有原生桥接。
@@ -146,6 +153,7 @@ export function PhoneMicrophone() {
         inputSource,
         autoYield,
         autoResume,
+        preferBluetoothMic,
       });
       setMic((current) => ({
         ...current,
@@ -180,6 +188,7 @@ export function PhoneMicrophone() {
         inputSource,
         autoYield,
         autoResume,
+        preferBluetoothMic,
       });
       setMic((current) => ({ ...current, yielded: false, yieldReason: null, error: null }));
       setMessage('正在重新尝试使用麦克风…');
@@ -204,12 +213,12 @@ export function PhoneMicrophone() {
   const subtitle = !active
     ? '把这部手机当作电脑麦克风（48 kHz 局域网）'
     : mic.yielded
-      ? '已暂停：手机上的应用正在使用麦克风'
+      ? `已暂停：${mic.yieldReason ?? '手机上的应用正在使用麦克风'}`
       : mic.error
         ? mic.error === '正在重连电脑…'
           ? '正在等待电脑虚拟麦克风…'
           : mic.error
-        : '正在把手机麦克风发送到电脑';
+        : `正在把${mic.inputDeviceName}的声音发送到电脑`;
   const statusLine = mic.error ?? message;
 
   return (
@@ -260,6 +269,9 @@ export function PhoneMicrophone() {
 
       {active && !mic.yielded && (
         <div className="flex flex-col gap-2" aria-label="麦克风输入电平">
+          <p className="text-xs text-muted-foreground">
+            当前输入设备：{mic.inputDeviceName}
+          </p>
           <div className="flex items-center gap-2 text-xs">
             <span className="w-14 text-muted-foreground">平均电平</span>
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
@@ -361,6 +373,21 @@ export function PhoneMicrophone() {
             </select>
           </label>
           <div className="border-t border-border/60 pt-3">
+            <p className="text-xs font-medium">输入设备</p>
+            <label className="mt-2 flex items-center justify-between gap-3 text-xs">
+              <span>优先使用蓝牙眼镜/耳机麦克风</span>
+              <input
+                type="checkbox"
+                checked={preferBluetoothMic}
+                disabled={active || busy}
+                onChange={(event) => setPreferBluetoothMic(event.currentTarget.checked)}
+              />
+            </label>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              连接蓝牙眼镜或耳机时自动改用其麦克风，断开后自动切回手机内置麦克风。蓝牙麦克风会自动使用“语音通话”路由，确保眼镜麦克风真正被选中。
+            </p>
+          </div>
+          <div className="border-t border-border/60 pt-3">
             <p className="text-xs font-medium">手机应用优先</p>
             <label className="mt-2 flex items-center justify-between gap-3 text-xs">
               <span>本地应用使用麦克风时自动让出</span>
@@ -381,7 +408,7 @@ export function PhoneMicrophone() {
               />
             </label>
             <p className="mt-2 text-[11px] text-muted-foreground">
-              Android 10 及以上会在通话、语音消息或录音应用占用麦克风时通知 AudioGo。让出会立刻停止采集并释放录音器；不同厂商的恢复速度不同（通常 0.5–2 秒）。
+              AudioGo 会检测来电和响铃、语音通话、录音以及任何正在使用麦克风的本机应用（包括输入法语音输入），并主动释放麦克风；本机应用用完后自动切回。恢复通常需要 0.5–2 秒。
             </p>
           </div>
           <p className="text-[11px] text-muted-foreground">

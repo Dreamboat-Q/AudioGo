@@ -1,5 +1,29 @@
 # AudioGo — Latest Handoff
 
+## 2026-12-22（第二十六轮）— 手机麦克风需求补全：蓝牙眼镜路由 + 本机应用真优先 + 电脑虚拟麦克风常开（正式版 1.4.1）
+
+**需求核对（ChatGPT 归档原文）**
+- 「我要的效果是：cast里这个功能常开，随时语音输入就能到电脑……输入法的转文字、语音通话、打电话，都可以丝滑地切到这边」；「我在手机使用麦克风时，就必须要能用到，而不是被电脑占用……手机用麦克风的时候，不需要电脑也能用，然后用完之后它也能丝滑切回来」；架构要求「检测到自己的录音输入被系统静音或发生竞争后主动停止转发」「Windows 虚拟麦克风始终保持设备存在，不随手机临时让出而消失」。
+- 审计 1.4.0 发现三处不符：无蓝牙/眼镜麦克风路由；只查自身 `isClientSilenced` 与通话模式（漏来电响铃、漏其他录音应用）；电脑端每个 TCP 连接各自打开 `ReverseMicOutput`，手机让出断线即关闭 `CABLE Input` 流。
+
+**1.4.1 实现**
+- `MicrophoneCapture.kt` 重写：API 31+ `availableCommunicationDevices` + `setCommunicationDevice()`，旧系统 SCO；蓝牙输入使用 `VOICE_COMMUNICATION` + `setPreferredDevice`，核对 `AudioRecord.routedDevice` 实际输入设备；`AudioDeviceCallback` 热切换；停止时恢复原 audio mode / communicationDevice / speakerphone / SCO 快照（通话接管时不覆盖）。新增 `preferBluetoothMic`（默认开）。`AndroidManifest.xml` 增 `MODIFY_AUDIO_SETTINGS`、`BLUETOOTH(maxSdk=30)`。
+- 手机优先：`conflictReason` 查 `MODE_IN_CALL`/`MODE_RINGTONE`、外部 `MODE_IN_COMMUNICATION`、自身 `isClientSilenced`、以及任意 `clientAudioSessionId` 非 0 且不等于自己的活跃录音会话（不依赖 uid/包名权限）；`Builder.setPrivacySensitive(false)`；创建 `AudioRecord` 前先判断冲突，冲突期间不建录音器，350 ms 轮询恢复；`autoResume=false` 时显示原因并可「立即恢复」。
+- `GemaCastService.kt` / `MainActivity.kt` / `commands.rs` / `tauri-bridge.ts` / `PhoneMicrophone.tsx` 接通 `preferBluetoothMic`、`inputDeviceName`、`inputBluetooth`；通知栏写当前输入设备，界面显示「当前输入设备」与开关。
+- `gemacast-pc/src/tasks/reverse_mic_server.rs`：`SharedOutput = Arc<Mutex<Option<ReverseMicOutput>>>`，首个连接 accept 时 `ensure_output()` 打开一次并在服务生命周期内常驻；手机断开时 `handle_client` 结束但不清空共享输出，`CABLE Input` 持续写静音，新连接直接续写同一个流。
+- 版本号全量升 1.4.1（Cargo/tauri/package/version.txt/nsis/README/manifest），新增 `RELEASE_NOTES_1.4.1.md`，更新 `CHANGELOG.md`、`docs/PHONE_MICROPHONE.md`。NSIS 安装包移除桌面快捷方式创建（遵守桌面不放任何东西）。
+
+**验证**
+- `cargo test -p gemacast-pc`：87 passed / 0 failed；`bun run build`（tsc+vite）通过；`gradle assembleArm64Release` 成功；`aapt2 dump badging` 确认 APK versionName=1.4.1 / versionCode=1004001 / native-code arm64-v8a / MODIFY_AUDIO_SETTINGS + BLUETOOTH(maxSdk=30)。
+- 电脑端运行时实测（本机模拟 TCP 音频客户端，两次连接中间断开 2 秒）：日志只有一次 `Android microphone output connected to VB-Audio Virtual Cable`；第一次断开打印 `virtual microphone stays open with silence`；重连后无第二次打开输出日志，只有 `Android microphone connected`，随后再断开仍保持；证明 `CABLE Input` 流跨手机让出/重连未关闭。
+- 安装：静默安装 1.4.1 到 `C:\Program Files\Audio-Go\`，版本 1.4.1；已后台启动并监听 0.0.0.0:17878；旧 1.4.0 留下的桌面快捷方式已删除。
+- 产物：`Downloads\doubao\AudioGo\1.4.1\` 下 `AudioGo-1.4.1-Setup.exe`（4,778,157 B，SHA256 `BD5C203921ABD766950495BA8ADDB1F7939FD5FB41A69F9BB1BEB5476C78AD63`）、`Audio-Go-1.4.1-portable.exe`（11,850,240 B，`E8F2181410165AC36172C083C898BDFB37472EC7DC7F901386E59DE1587AD882`）、`AudioGo-1.4.1-android-arm64.apk`（19,786,844 B，`9A778169671A305D5E30806FDBD1F12888B78E3102E22A56954B3499506EA09D`）。
+
+**未完成 / 风险**
+- 手机 ADB 断线（`adb devices` 空），1.4.1 APK 尚未安装真机，眼镜麦克风实际枚举/路由、输入法/微信/来电响铃让出与恢复未真机实测；需手机安装后看界面「当前输入设备」并实际收音。
+- 眼镜若只允许厂商 SDK 取麦、不暴露标准 HFP/SCO 或 LE Audio 输入设备，Android 系统不会提供该输入，AudioGo 只能回退内置麦并在界面如实显示；这是系统边界。
+- 电脑端监听 TCP 17878 仍无认证/加密（沿用 1.4.0 设计），仅可信局域网使用。
+
 ## 2026-12-21（第二十五轮）— 静音 60s 被 HyperOS 静音 AudioTrack 导致“又没声” → 静音抖动保活（测试包 1.3.0-fix6）
 
 **现场根因（真实日志）**

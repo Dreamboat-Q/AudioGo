@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 1.4.1 (2026-12-22)
+
+> 核对并补齐手机麦克风需求：支持蓝牙眼镜/耳机麦克风自动切换；手机本地应用（输入法语音输入、微信/网络语音、来电与响铃、录音应用）真正优先并自动恢复；电脑端虚拟麦克风在手机让出期间保持打开。完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.1.md`。
+
+### 手机麦克风：眼镜与手机优先
+
+- **蓝牙眼镜/耳机麦克风**：新增「优先使用蓝牙眼镜/耳机麦克风」开关（默认开启）。Android 12+ 用 `availableCommunicationDevices` + `setCommunicationDevice()` 选择蓝牙通信输入，旧系统走 Bluetooth SCO；使用 `VOICE_COMMUNICATION` 采集源并设置首选设备；通过 `AudioRecord.routedDevice` 核对实际输入；蓝牙连接/断开通过 `AudioDeviceCallback` 自动热切换，停止时恢复原音频路由快照。
+- **手机本地应用优先**：除了自身 `isClientSilenced()`，新增检测其他活动录音会话（按 session id 排除自己）与 `MODE_IN_CALL` / `MODE_RINGTONE` / 外部 `MODE_IN_COMMUNICATION`。即使系统没有静音 AudioGo，只要其他应用在录音（例如输入法语音输入、微信语音消息、录音机），AudioGo 也主动释放麦克风。设置 `setPrivacySensitive(false)` 避免占用时挡住本机应用。
+- **自动恢复**：约每 350 ms 检查一次，本地应用结束后重新打开 `AudioRecord` 并续传；恢复前不会在本地应用仍占用时抢开录音器。
+- **电脑端虚拟麦克风常开**：反向麦克风服务器把 `CABLE Input` 输出流改为整个服务生命周期保持打开；手机让出断开 TCP 时继续输出静音，重新连上后直接续传，Windows 通话软件里的虚拟麦克风不中断、不需要重选设备。
+- 界面显示当前实际输入设备；输入源说明与手机应用优先说明同步更新。
+
 ## 1.4.0 (2026-12-22)
 
 > 新增手机麦克风→电脑虚拟麦克风：48 kHz 单声道 LAN 反向串流，写入 VB-CABLE 的 `CABLE Input`；支持增益/限幅/NS/AGC/AEC/输入源、电平监测、本地应用优先自动让出与恢复。完整说明见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.0.md`。

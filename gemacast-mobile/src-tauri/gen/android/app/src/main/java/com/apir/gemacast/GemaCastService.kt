@@ -54,6 +54,9 @@ class GemaCastService : Service() {
         @Volatile var microphoneNoiseSuppression = false
         @Volatile var microphoneAgc = false
         @Volatile var microphoneAec = false
+        @Volatile var microphoneInputDevice = "手机内置麦克风"
+        @Volatile var microphoneInputBluetooth = false
+        @Volatile var microphonePreferBluetoothMic = true
 
         /**
          * How long a paused stream keeps its MediaSession and notification.
@@ -503,7 +506,7 @@ class GemaCastService : Service() {
                 "已让给手机本地应用，点开 AudioGo 手动恢复"
             }
             microphoneError != null -> microphoneError
-            else -> "正在把手机麦克风发送到电脑…"
+            else -> "正在把${microphoneInputDevice}的声音发送到电脑…"
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("AudioGo 麦克风")
@@ -560,6 +563,8 @@ class GemaCastService : Service() {
         microphoneNoiseSuppression = false
         microphoneAgc = false
         microphoneAec = false
+        microphoneInputDevice = "手机内置麦克风"
+        microphoneInputBluetooth = false
     }
 
     private fun releaseMicrophoneCapture() {
@@ -582,6 +587,7 @@ class GemaCastService : Service() {
         }
 
         microphoneAutoResume = config.autoResume
+        microphonePreferBluetoothMic = config.preferBluetoothMic
         resetMicrophoneState()
         microphoneActive = true
         // Enter the microphone foreground type synchronously in onStartCommand,
@@ -634,6 +640,13 @@ class GemaCastService : Service() {
                     microphoneAgc = false
                     microphoneAec = false
                 }
+                outputRouteHandler.post {
+                    if (microphoneActive || microphoneCapture?.isRunning == true) refreshForegroundNotification()
+                }
+            },
+            onInputDevice = { name, bluetooth ->
+                microphoneInputDevice = name
+                microphoneInputBluetooth = bluetooth
                 outputRouteHandler.post {
                     if (microphoneActive || microphoneCapture?.isRunning == true) refreshForegroundNotification()
                 }
@@ -729,6 +742,7 @@ class GemaCastService : Service() {
                 inputSource = intent.getStringExtra("MIC_INPUT_SOURCE") ?: "MIC",
                 autoYield = intent.getBooleanExtra("MIC_AUTO_YIELD", true),
                 autoResume = intent.getBooleanExtra("MIC_AUTO_RESUME", true),
+                preferBluetoothMic = intent.getBooleanExtra("MIC_PREFER_BLUETOOTH", true),
             )
             startMicrophoneCapture(host, port, config)
             return START_NOT_STICKY
