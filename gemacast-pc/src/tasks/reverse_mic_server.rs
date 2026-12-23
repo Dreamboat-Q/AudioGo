@@ -7,7 +7,11 @@
 //! without any device change in the app that is using the virtual microphone.
 
 use gemacast_core::adapters::reverse_mic_output::ReverseMicOutput;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
@@ -16,8 +20,10 @@ use tokio::task::{JoinHandle, JoinSet};
 const LISTEN_ADDR: &str = "0.0.0.0:17878";
 const SAMPLES_PER_FRAME: usize = 960; // 20 ms at 48 kHz
 const FRAME_BYTES: usize = SAMPLES_PER_FRAME * 2;
+const REOPEN_COOLDOWN_MS: u64 = 500;
 
 type SharedOutput = Arc<Mutex<Option<ReverseMicOutput>>>;
+static LAST_OPEN_ATTEMPT_MS: AtomicU64 = AtomicU64::new(0);
 
 pub fn spawn(set: &mut JoinSet<()>) {
     set.spawn(async {
@@ -73,9 +79,22 @@ fn ensure_output(output: &SharedOutput) {
     let mut guard = output
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if guard.is_some() {
+    if let Some(stream) = guard.as_ref() {
+        if stream.is_healthy() {
+            return;
+        }
+        tracing::warn!("[ReverseMic] CABLE Input stream became unavailable; reopening");
+        *guard = None;
+    }
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let last_ms = LAST_OPEN_ATTEMPT_MS.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(last_ms) < REOPEN_COOLDOWN_MS {
         return;
     }
+    LAST_OPEN_ATTEMPT_MS.store(now_ms, Ordering::Relaxed);
     match ReverseMicOutput::start() {
         Ok(stream) => *guard = Some(stream),
         Err(error) => {
@@ -115,6 +134,10 @@ async fn handle_client(
             continue;
         }
 
+        // Windows tears down the CABLE Input render stream if the audio
+        // endpoint service restarts or the device refreshes. Check before each
+        // frame so the next frame reopens it instead of dropping audio forever.
+        ensure_output(&output);
         let push_result = {
             let mut guard = output
                 .lock()

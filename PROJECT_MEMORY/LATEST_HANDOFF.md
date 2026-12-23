@@ -1,5 +1,15 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-23（第三十三轮）— 2.1：自启动补齐自动麦、提示音/延迟、停麦无声、方向锁与后台跨屏
+
+- 用户要求把自启动等历史问题全部收口，且只以降低开始延迟/提高响应速度为目标。2.0 已有 BootReceiver；1.9 及以前没有接收器，所以系统“自启动”开着也不会恢复。
+- 2.1 `GemaCastService` 在 PLAYING 时用 `MicrophoneAutoStore` 自行 arm 自动麦；`PhoneMicrophone.tsx` 轮询 500→200 ms。
+- 2.1 开始提示音在 `startRecording()` 期间延迟 140 ms 起播；03 水滴音改平台包络（18 ms 起音+保持+100/110 ms 收尾），峰值 0.036/0.030（masterScale 0.5）；结束提示音在录音器与 SCO 仍存活时播放，播完才释放。
+- 2.1 蓝牙路由释放后延迟 900 ms 强制通知重建（普通设备变化 550 ms），新蓝牙采集进行中跳过重建，避免绑定失效 SCO/拖慢下一轮；真机日志停麦释放后约 1.2 s 重建。
+- 方向锁根因：后台最小化的小米跨屏协作 `MiScreenShare.exe` 持续镜像，系统会把自动旋转锁回竖屏并带来 Wi-Fi 抖动（Starvation）。已关闭进程；`accelerometer_rotation=1` / `user-rotation free` 稳定，日志恢复 target=3。以后禁止执行 `user-rotation lock`。
+- Windows 播放端点：可用仅 `CABLE Input`（虚拟麦克风写入必需）与 `1 - Mi TV`（电视音响/回环采集必需）；`CABLE In 16 Ch` 为 `CM_PROB_PHANTOM`，当前不存在。
+- 验证：ADB 模拟 `CABLE Output` 占用两轮，自动麦均触发；需求→提示音轨约 1.23 s（蓝牙握手 741 ms）；结束音在释放前起播；2.1 APK `versionCode=2001000`，归档 `Downloads\doubao\AudioGo\2.1\`。
+
 ## 2026-12-22（第三十二轮）— 眼镜麦默认/全自动麦克风/停麦恢复，发布 1.4.7
 
 - 用户反馈：1.4.6 的“优先蓝牙眼镜麦”没勾选仍会静音；手机不在身边，内置麦识别差；要求默认静音、去掉一堆麦克风选项、恢复眼镜麦优先（摘眼镜自动内置）；并要求主动排查冲突/延迟/自动档位。Mi TV 静音状态与方向锁未动。

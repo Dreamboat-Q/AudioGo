@@ -44,6 +44,7 @@ class MainActivity : TauriActivity() {
         private const val DEBUG_PLAYBACK_ACTION_EXTRA = "audioGoPlaybackAction"
         const val ACTION_TILE_START = "com.apir.gemacast.action.TILE_START"
         const val EXTRA_START_IN_BACKGROUND = "com.apir.gemacast.extra.START_IN_BACKGROUND"
+        const val EXTRA_BOOT_RESTORE = "com.apir.gemacast.extra.BOOT_RESTORE"
 
         /** True while this process still owns a MainActivity instance. */
         @Volatile
@@ -62,6 +63,7 @@ class MainActivity : TauriActivity() {
 
     /** Guards the battery-optimization prompt so it shows at most once per launch. */
     private var batteryOptimizationPrompted = false
+    private var pendingBootRestoreToBack = false
 
     private val serviceConnection =
             object : ServiceConnection {
@@ -141,7 +143,7 @@ class MainActivity : TauriActivity() {
                 action = "START_MICROPHONE"
                 putExtra("MIC_HOST", host)
                 putExtra("MIC_PORT", port)
-                // 1.4.7: microphone processing/routing is a fixed tuned profile.
+                // 1.4.8: microphone processing/routing is fully automatic (adaptive per route).
             }
             startForegroundService(intent)
             "STARTED"
@@ -165,13 +167,20 @@ class MainActivity : TauriActivity() {
 
     /**
      * Save the current PC endpoint and keep the automatic microphone listener
-     * armed. 1.4.7 removed the on/off checkbox and every processing knob, so
-     * this always arms with the fixed tuned profile whenever a host is known.
+     * armed. 1.4.8 has no on/off checkbox or processing knobs, so this always arms
+     * with the automatic adaptive profile whenever a host is known.
      */
     @Keep
     fun configureAutoMicrophone(payload: String): String {
         return try {
             val settings = MicrophoneAutoStore.saveFromJson(this, JSONObject(payload))
+            if (!settings.enabled) {
+                val intent = Intent(this, GemaCastService::class.java).apply {
+                    action = "DISARM_AUTO_MIC"
+                }
+                startService(intent)
+                return "DISARMED"
+            }
             if (getMicrophonePermissionState() != "GRANTED") return "NO_PERMISSION"
             if (settings.host.isBlank()) return "NO_HOST"
             val intent = Intent(this, GemaCastService::class.java).apply {
@@ -756,16 +765,71 @@ class MainActivity : TauriActivity() {
         super.onCreate(savedInstanceState)
         webViewSystemBars = WebViewSystemBars(findViewById(android.R.id.content)).also { it.install() }
 
+        val startInBackground =
+            intent?.getBooleanExtra(EXTRA_START_IN_BACKGROUND, false) == true
+        pendingBootRestoreToBack =
+            intent?.getBooleanExtra(EXTRA_BOOT_RESTORE, false) == true
         handleDebugPlaybackServiceIntent(intent)
         android.util.Log.i(
             "AudioGoTile",
             "MainActivity onCreate tileStart=${intent?.action == ACTION_TILE_START} " +
-                "background=${intent?.getBooleanExtra(EXTRA_START_IN_BACKGROUND, false) == true} " +
-                "flags=${intent?.flags}"
+                "background=$startInBackground flags=${intent?.flags}"
         )
-        if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) {
+        if (intent?.action == ACTION_TILE_START) {
+            replayTileStartViaIpc()
+        }
+        if (!startInBackground &&
+            (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION)
+        ) {
             promptBatteryOptimization()
             requestNotificationPermission()
+        }
+    }
+
+    /**
+     * Cold tile start: the Activity itself is launched behind the shade so the
+     * WebView/Rust can boot, but the ACTION_TILE_START intent is not a service
+     * command. Replay it through the same local UDP IPC port once Rust is up;
+     * retry briefly because the JS listener registers after the port file exists.
+     */
+    private fun replayTileStartViaIpc() {
+        Thread({
+            var sent = 0
+            for (attempt in 0 until 20) {
+                if (!hasInstance || GemaCastService.isRunning) break
+                val portFile = File(cacheDir, ".ipc_port")
+                val port = if (portFile.exists()) portFile.readText().trim().toIntOrNull() else null
+                if (port != null && port in 1..65535) {
+                    try {
+                        java.net.DatagramSocket().use { socket ->
+                            val data = "TILE_START".toByteArray()
+                            socket.send(
+                                java.net.DatagramPacket(
+                                    data,
+                                    data.size,
+                                    java.net.InetAddress.getByName("127.0.0.1"),
+                                    port
+                                )
+                            )
+                            sent++
+                            android.util.Log.i(
+                                "AudioGoTile",
+                                "cold tile start: replayed TILE_START over IPC port=$port attempt=$attempt"
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                try {
+                    Thread.sleep(500)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            android.util.Log.i("AudioGoTile", "cold tile IPC replay finished sent=$sent")
+        }, "AudioGoTileReplay").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -803,6 +867,7 @@ class MainActivity : TauriActivity() {
 
     override fun onResume() {
         super.onResume()
+        scheduleMoveToBackForBootRestore()
         webViewSystemBars?.refresh()
         acquireMulticastLock()
         if (BuildConfig.DEBUG) {
@@ -813,15 +878,31 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    private fun scheduleMoveToBackForBootRestore() {
+        if (!pendingBootRestoreToBack) return
+        pendingBootRestoreToBack = false
+        window.decorView.post {
+            android.util.Log.i("AudioGoBoot", "moving task to back after boot restore")
+            moveTaskToBack(true)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         AudioGoTileService.cancelPendingProcessKill()
         setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_BOOT_RESTORE, false)) {
+            pendingBootRestoreToBack = true
+            scheduleMoveToBackForBootRestore()
+        }
         android.util.Log.i(
             "AudioGoTile",
             "MainActivity onNewIntent tileStart=${intent.action == ACTION_TILE_START} " +
                 "background=${intent.getBooleanExtra(EXTRA_START_IN_BACKGROUND, false)}"
         )
+        if (intent.action == ACTION_TILE_START) {
+            replayTileStartViaIpc()
+        }
         handleDebugPlaybackServiceIntent(intent)
     }
 

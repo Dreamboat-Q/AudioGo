@@ -1,5 +1,35 @@
 # Project memory changelog
 
+## 2026-12-22（第三十六轮）— 1.5：开始提示音补偿 18dB、纯两位版本号、设置里的麦克风自动开关
+
+- **开始提示音听不到根因（实锤）**：`ToneGenerator(STREAM_VOICE_CALL, 50)` 构造音量 0.056，但 MIUI 把 `TONE_PROP_BEEP` 按 `USAGE_VOICE_COMMUNICATION_SIGNALLING` 路由成 `AUDIO_STREAM_DTMF`，SCO 下 DTMF 音量源 `volumeSource 8 index 7 volumeDb = -18.0`，有效幅度只有 0.056×0.126≈0.007（比旧自绘 0.05 小约 17 dB），所以三次全听不到。代码改用 `ToneGenerator(STREAM_VOICE_CALL, 84)` → 构造音量 0.398107，乘系统 -18 dB 后约 **0.050**，与旧提示音等响。自动测试本轮因眼镜已断开只走到内置麦路径；等待眼镜重连后复测原生 beep。
+- **版本号规则**：用户明确只用两位 `x.x`（1.5、1.6…）。`tauri.conf.json`/`package.json` 改为 `1.5`，`build-android.ps1` 支持两段版本（第三段缺省 0），versionCode=1005000；后续只在次版本递增，不再加第三段或字母。
+- **去掉通知「退出」**：按用户澄清撤销 1.4.10 加的麦克风通知「退出」动作，通知栏不额外加功能。
+- **设置页「手机麦克风自动开启」开关**：`AppSettings.microphoneAutoStart`（默认 true，持久化到 `gemacast_settings`）；`SettingsDrawer` 新增 `MicrophoneAutoToggle` 与说明；`PhoneMicrophone` 下发 `enabled: microphoneAutoStart`；`MicrophoneAutoStore` 持久化 `enabled`；`MainActivity.configureAutoMicrophone` 在关闭时发 `DISARM_AUTO_MIC` → 不再后台待命；首页保留「立即开启」按钮，手动开麦不受开关影响。
+- **构建/验证**：1.5 APK 构建成功（18.89 MB，CN=AudioGo，versionName=1.5/versionCode=1005000），已覆盖安装；UI bundle 确认包含「手机麦克风自动开启」；冷启动磁贴重放连接正常，停止提示音/媒体音量正常；方向锁前后 0/0。
+
+## 2026-12-22（第三十五轮）— 1.4.10：磁贴冷启动重放 TILE_START、麦克风通知加「退出」
+
+- **电脑搜不到的直接原因**：测试后 23:17 把 PC 端 `Audio-Go.exe` 杀了没拉起来；23:26 已重新启动（PID 10624），手机自动连回 192.168.0.31，媒体播放通知恢复。以后测完不再把 PC 端留着关闭。
+- **磁贴冷启动 bug**：`MainActivity` 收到 `ACTION_TILE_START` 只打日志，从未把命令交给前端；冷启动后若前端没自动连，就会“闪一下无播放器”。`MainActivity` 新增 `replayTileStartViaIpc()`：冷启动后每 500 ms 向 `.ipc_port` 重放 `TILE_START`（最多 20 次/10 s，已连接或 Activity 销毁即停）；`AudioGoTileService.sendIpcCommand()` 热路径也改为最多重试 6 次×350 ms，覆盖 JS 监听器未就绪窗口。
+- **麦克风通知退出**：`buildMicrophoneOnlyNotification()` 增加「退出」动作（action `EXIT_APP`）；`GemaCastService` 收到后 `disarmAutoMicrophone()`、必要时 `stopStreaming()`、移除通知、`stopSelf()` 并在 300 ms 后结束进程，真正关闭 APP 而不是继续自动待命。
+- **版本**：`1.4.10` / `versionCode 1004010`，构建通过（18.89 MB，CN=AudioGo）。
+- **测试**：`am force-stop` 冷启动后 `am start ... ACTION_TILE_START`：03.271 `onCreate tileStart=true` → 03.272 `replayed TILE_START over IPC port=... attempt=0`（重放至 attempt=7）→ 06.939 Rust `connect_to_streamer` → 07.193 `SYNC_PLAYING` → 通知标题 `AudioGo`、文案 `正在接收电脑音频…`；方向锁前后 0/0。`cmd statusbar click-tile` 在锁屏状态不会拉起 Activity（系统限制），亮屏单次点击按同一 `startActivityAndCollapse` 路径执行；热态点击 running=true 会正确 `USER_DISCONNECT` 并退出进程。`EXIT_APP` 因服务未导出无法用 adb 直接触发，代码路径编译通过，需用户点通知按钮实测。
+
+## 2026-12-22（第三十四轮）— 1.4.9：原生系统「嘟」开始音、快速切换竞态保护、纯数字版本号
+
+- **开始提示音系统原生**：`MicrophoneCapture.kt` 新增 `startNativeReadyBeep()`，用 `ToneGenerator(STREAM_VOICE_CALL, 50)` 播 `TONE_PROP_BEEP`（复用实例，`startTone` 放独立线程不阻塞采集）；实测 `volume=0.056234`（参数 50，符合系统对数音量曲线），约 85 ms，走已有 primary SCO 输出，不新建 AudioTrack/SCO 线程。创建失败才回退旧 1568 Hz 水滴。
+- **快速开关保护**：companion 增加 `currentActiveCapture`，旧 capture 清理检测到已被新 capture 取代时跳过结束音/路由释放/媒体恢复；结束音等待每 20 ms 可中断；媒体静音状态跨实例共享 owner+generation，旧恢复 Handler 不覆盖新 capture。停止提示音仍为 SCO 880 Hz 720 ms 音轨，仅加中断保护。
+- **纯数字版本号**：`1.4.8a–o` 确认为内部标签（APK versionName 一直 1.4.8），本版正式为 `1.4.9` / `versionCode 1004009`，后续只用纯数字递增。
+- **实测**：23:17 自动麦 PC demand 38.446 → route ready 38.952（503 ms）→ native beep queued 38.997 → ToneGenerator volume=0.056234 38.999 → setVolume 0.056234 39.006 → started 39.050（按下到响 0.60 s）；冷轮次 route ready 1171 ms、beep 约 1.25 s（旧自定义轨约 1.6 s）。方向锁前后 0/0，APK 18.89 MB / CN=AudioGo，已覆盖安装。
+- **未解决**：结束提示音音量随 SCO/JA 路径仍有轻微波动，沿用旧 880 Hz 轻声；方向锁外部触发源仍未抓到，实测前后保持 0/0。
+
+## 2026-12-22（第三十三轮）— 提示音真就绪/全损半音/尾静音防截断，1.4.8o 真机
+
+- **戳破假预热**：1.4.8m 逐帧日志显示内置 `AudioRecord` 在 `startBluetoothSco/setCommunicationDevice` 期间 `read()` 阻塞约 1.3 s；1.4.8k/l 所谓“预热 0.6 s 可说话”只是 PC socket 连上，实际听到开始音后仍有约 1 秒空窗。删除预热线与 A2DP 提前开始音。
+- **1.4.8o 最终流程**：按下立即静音并立刻握手 → 眼镜路由就绪/录音已启动后，后台在 SCO 播 03 后半截 ping（start 1568 Hz 150 ms / stop 880 Hz 150 ms），PCM 带 560 ms 尾静音、整轨保活 720 ms 且等待循环忽略中断，解决半截/时有时无；握手途中停止则回 A2DP 等 750 ms 补播。
+- **音量防归零**：静态 `lastKnownMediaVolume` + `ensureMediaAudibleForCue()`，上一次恢复未完成导致媒体音量为 0 时先恢复再保存/静音，避免提示音被静音/恢复成 0。
+- **实测 1.4.8o 两次（眼镜已连）**：press 22:50:07.576 → mute 07.625 → SCO active 09.026 → route ready 09.077 (1.50 s) → recorder 09.147 → start ping started 09.175 (1.60 s, device 2959) → stopped 09.979；stop demand 16.723 → ping started 16.782 → stopped 17.584 → release 17.786 → volume 0→30。第二次 press 58.291 → route ready 59.748 (1.457 s) → ping started 59.896 (1.605 s)；stop ping started 07.530 720 ms。方向锁 0/0；APK 18.87 MB，PID 13182 冷启动。
 ## 2026-12-22（第三十二轮）— 眼镜麦默认/全自动麦克风/停麦自动恢复，发布 1.4.7
 
 - **默认眼镜麦 + 固定方案**：`MicrophoneConfig.preferBluetoothMic` 默认回 `true`；`MicrophoneAutoStore` 只持久化 pcId/host/port，`FIXED_CONFIG` 固定 0 dB/limiter/NS/AGC/无 AEC/`MIC`/autoYield/autoResume/`preferBluetoothMic=true`，忽略旧版偏好；`PhoneMicrophone.tsx` 删除全部设置项，只留自动状态/电平/立即开启按钮。
@@ -332,3 +362,5 @@ Historical note: earlier entries describing alternate wired/TCP encoder paths re
 - `ad5b2e6` corrected Windows test-package README to say PC-to-Android playback only.
 - `cd8da28` adds HIGH_PERF alongside LOW_LATENCY on API 29–33; API 34+ avoids the deprecated alias and keeps LOW_LATENCY only.
 - Exact-SHA CI/build for `cd8da28` were still pending/in progress at this handoff; no new package or validation pass claimed.
+
+

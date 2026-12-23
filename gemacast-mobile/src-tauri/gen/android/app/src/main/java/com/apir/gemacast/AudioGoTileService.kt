@@ -129,19 +129,31 @@ class AudioGoTileService : TileService() {
     private fun sendIpcCommand(portText: String) {
         val port = portText.toIntOrNull() ?: return
         Thread {
-            try {
-                java.net.DatagramSocket().use { socket ->
-                    val data = "TILE_START".toByteArray()
-                    socket.send(
-                        java.net.DatagramPacket(
-                            data,
-                            data.size,
-                            java.net.InetAddress.getByName("127.0.0.1"),
-                            port
+            for (attempt in 0 until 6) {
+                if (GemaCastService.isRunning) break
+                try {
+                    java.net.DatagramSocket().use { socket ->
+                        val data = "TILE_START".toByteArray()
+                        socket.send(
+                            java.net.DatagramPacket(
+                                data,
+                                data.size,
+                                java.net.InetAddress.getByName("127.0.0.1"),
+                                port
+                            )
                         )
-                    )
+                        android.util.Log.i(
+                            "AudioGoTile",
+                            "warm start: TILE_START sent to IPC port=$port attempt=$attempt"
+                        )
+                    }
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
+                try {
+                    Thread.sleep(350)
+                } catch (_: InterruptedException) {
+                    break
+                }
             }
         }.start()
     }

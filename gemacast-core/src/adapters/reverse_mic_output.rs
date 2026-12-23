@@ -7,6 +7,10 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ringbuf::traits::*;
 use ringbuf::{HeapProd, HeapRb};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 const SAMPLE_RATE: u32 = 48_000;
 const CHANNELS: u16 = 2;
@@ -15,6 +19,7 @@ const RING_CAPACITY: usize = SAMPLE_RATE as usize * CHANNELS as usize * 60 / 1_0
 pub struct ReverseMicOutput {
     _stream: cpal::Stream,
     producer: HeapProd<f32>,
+    failed: Arc<AtomicBool>,
 }
 
 impl ReverseMicOutput {
@@ -53,6 +58,12 @@ impl ReverseMicOutput {
         let config: cpal::StreamConfig = supported.clone().into();
         let ring = HeapRb::<f32>::new(RING_CAPACITY);
         let (producer, mut consumer) = ring.split();
+        let failed = Arc::new(AtomicBool::new(false));
+        let failed_cb = Arc::clone(&failed);
+        let on_error = move |error| {
+            failed_cb.store(true, Ordering::Release);
+            tracing::warn!("[ReverseMic] CABLE Input stream error: {error}");
+        };
 
         let stream = match supported.sample_format() {
             cpal::SampleFormat::F32 => device.build_output_stream(
@@ -61,7 +72,7 @@ impl ReverseMicOutput {
                     let read = consumer.pop_slice(output);
                     output[read..].fill(0.0);
                 },
-                |error| tracing::warn!("[ReverseMic] CABLE Input stream error: {error}"),
+                on_error,
                 None,
             ),
             cpal::SampleFormat::I16 => device.build_output_stream(
@@ -74,7 +85,7 @@ impl ReverseMicOutput {
                             .unwrap_or(0);
                     }
                 },
-                |error| tracing::warn!("[ReverseMic] CABLE Input stream error: {error}"),
+                on_error,
                 None,
             ),
             cpal::SampleFormat::U16 => device.build_output_stream(
@@ -89,7 +100,7 @@ impl ReverseMicOutput {
                             .unwrap_or(u16::MAX / 2);
                     }
                 },
-                |error| tracing::warn!("[ReverseMic] CABLE Input stream error: {error}"),
+                on_error,
                 None,
             ),
             format => {
@@ -111,7 +122,14 @@ impl ReverseMicOutput {
         Ok(Self {
             _stream: stream,
             producer,
+            failed,
         })
+    }
+
+    /// False once Windows has torn down the CABLE Input stream (for example
+    /// after the audio endpoint service restarts or the device is refreshed).
+    pub fn is_healthy(&self) -> bool {
+        !self.failed.load(Ordering::Acquire)
     }
 
     /// Push one mono PCM16 frame, duplicating it to the virtual cable's stereo input.

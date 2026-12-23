@@ -119,6 +119,8 @@ export type AppSettings = {
   exclusiveMode: boolean;
   keepScreenOn: boolean;
   autoReconnect: boolean;
+  /** 设置里的手机麦克风「自动开启」开关；关闭后首页仍可点「立即开启」手动用。 */
+  microphoneAutoStart: boolean;
   bufferPreset: PresetId | string;
   customJitterConfig: JitterConfig;
   savedPresets: SavedPreset[];

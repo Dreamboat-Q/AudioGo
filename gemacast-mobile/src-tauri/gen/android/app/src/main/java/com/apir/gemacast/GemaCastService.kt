@@ -203,19 +203,25 @@ class GemaCastService : Service() {
         audioManager.registerAudioDeviceCallback(callback, outputRouteHandler)
     }
 
-    private fun scheduleOutputDeviceCheck() {
+    private fun scheduleOutputDeviceCheck(delayMs: Long = 550L, force: Boolean = false) {
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
         val check = Runnable {
             outputDeviceCheck = null
+            if (!isRunning) return@Runnable
+            // Never rebuild the playback session while a new Bluetooth SCO
+            // capture is active; that rebuild would bind audio to the SCO
+            // endpoint and also add latency to the new microphone start.
+            // The next route release will schedule a fresh rebuild.
+            if (microphoneCapture?.isRunning == true && microphoneInputBluetooth) return@Runnable
             val changed = outputDeviceChangeTracker.update(outputDeviceDescriptors())
-            if (!changed || !isRunning) return@Runnable
+            if (!changed && !force) return@Runnable
 
             // Rust owns the pending/playing-state decision. Notify it even while paused.
             // The background AudioService rebuilds now or defers until explicit user resume.
             sendUdpCommand("OUTPUT_ROUTE_CHANGED")
         }
         outputDeviceCheck = check
-        outputRouteHandler.postDelayed(check, 350L)
+        outputRouteHandler.postDelayed(check, delayMs)
     }
 
     // Creates the media session if this service is not currently holding one.
@@ -719,11 +725,12 @@ class GemaCastService : Service() {
             },
             onBluetoothRouteReleased = {
                 // MIUI leaves the existing AAudio track attached to the dead SCO
-                // endpoint after the Bluetooth microphone stops. Tell Rust to
-                // rebuild the output session on A2DP so sound resumes without
-                // the user toggling the microphone on and off.
-                android.util.Log.i("GemaCastMic", "Bluetooth route released -> rebuilding playback stream")
-                sendUdpCommand("OUTPUT_ROUTE_CHANGED")
+                // endpoint after the Bluetooth microphone stops. Waiting ~800 ms
+                // lets A2DP reconnect first; rebuilding after 150 ms (old 1.9)
+                // attached the new track to a route that did not exist yet and
+                // left the phone silent until the next reconnection.
+                android.util.Log.i("GemaCastMic", "Bluetooth route released -> output route rebuild scheduled in 900 ms")
+                scheduleOutputDeviceCheck(900L, force = true)
             },
         )
         captureHolder[0] = capture
@@ -1073,6 +1080,23 @@ class GemaCastService : Service() {
             PlaybackState.PLAYING -> {
                 sourceIdle = false
                 isRunning = true
+                // Auto microphone must be armed by the native service itself,
+                // not only by the WebView. After boot restore the Activity is
+                // moved to the background immediately; if WebView JS has not
+                // called configureAutoMicrophone yet, PC voice input would get
+                // no response until the user manually opens AudioGo.
+                if (!microphoneAutoArmed) {
+                    val micSettings = MicrophoneAutoStore.load(this)
+                    if (micSettings.enabled && micSettings.host.isNotBlank() && hasMicrophonePermission()) {
+                        microphoneAutoEnabled = true
+                        microphoneAutoArmed = true
+                        ensureAutoMicrophoneListener()
+                        android.util.Log.i(
+                            "GemaCastMic",
+                            "Auto microphone armed by service for ${micSettings.host}:${micSettings.port}",
+                        )
+                    }
+                }
                 // Must precede `updatePlaybackState(true)` below — see the token
                 // note in `buildAndShowNotification()`.
                 ensureMediaSession().isActive = true

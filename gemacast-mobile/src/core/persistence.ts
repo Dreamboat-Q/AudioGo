@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   exclusiveMode: false,
   keepScreenOn: false,
   autoReconnect: true,
+  microphoneAutoStart: true,
   bufferPreset: 'auto',
   customJitterConfig: DEFAULT_AUTO_CONFIG,
   savedPresets: [],
@@ -100,6 +101,10 @@ function sanitizeSettings(value: unknown): AppSettings {
     // from an older install must not keep exclusive mode / screen wake active.
     exclusiveMode: false,
     keepScreenOn: false,
+    microphoneAutoStart:
+      typeof incoming.microphoneAutoStart === 'boolean'
+        ? incoming.microphoneAutoStart
+        : DEFAULT_SETTINGS.microphoneAutoStart,
     customBitrateKbps,
     minBitrateKbps,
     gainDb,
