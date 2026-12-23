@@ -598,13 +598,26 @@ class GemaCastService : Service() {
 
     private fun showMicrophoneOnlyNotification() {
         val capturing = microphoneActive || microphoneCapture?.isRunning == true
-        // An armed-but-idle service must not claim the microphone FGS type;
-        // Android forbids that from the background and it is not recording yet.
-        if (!capturing) return
-        startForegroundWithTypes(
-            buildMicrophoneOnlyNotification(),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        )
+        if (!capturing && !(microphoneAutoArmed && microphoneAutoEnabled)) {
+            stopMicrophoneForegroundIfIdle()
+            return
+        }
+        // Armed-but-idle is not recording, so it must NOT claim the MICROPHONE
+        // FGS type (Android 14+ rejects that from the background). But
+        // ARM_AUTO_MIC / START_MICROPHONE are started with startForegroundService,
+        // so every path that enters the service still has to call startForeground
+        // promptly. Use the no-extra-permission mediaPlayback type while idle;
+        // switch to MICROPHONE only when capture is actually active.
+        val types = if (capturing) {
+            // Keep mediaPlayback alongside MICROPHONE so a background demand
+            // can promote an already-armed mediaPlayback FGS to capture without
+            // dropping the type that keeps the service foreground.
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        }
+        startForegroundWithTypes(buildMicrophoneOnlyNotification(), types)
     }
 
     private fun refreshForegroundNotification() {
@@ -1033,6 +1046,7 @@ class GemaCastService : Service() {
             val port = intent.getIntExtra("MIC_PORT", 17878)
             if (host.isEmpty() || port !in 1..65535) {
                 microphoneError = "电脑地址或麦克风端口无效"
+                stopSelf()
                 return START_NOT_STICKY
             }
             val config = MicrophoneAutoStore.FIXED_CONFIG

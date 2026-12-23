@@ -1,5 +1,13 @@
 # Project memory changelog
 
+## 2026-12-23（第三十七轮）— 2.3：全量测试查漏补缺，修复自动待命 FGS 超时与 semver
+
+- **2.2 隐藏回归**：`ARM_AUTO_MIC` 用 `startForegroundService`，但 `showMicrophoneOnlyNotification()` 未采集时直接返回；无播放会话时 5 秒内不 `startForeground` 会触发 FGS 超时崩溃。2.3 自动待命先用 `MEDIA_PLAYBACK` 类型进入前台（显示“自动待命：电脑开始语音时会自动开启”），采集时用 `MEDIA_PLAYBACK | MICROPHONE`；其他空闲路径 `stopMicrophoneForegroundIfIdle()`；`START_MICROPHONE` 非法 host/port 补 `stopSelf()`。
+- **版本号**：`tauri.conf.json` 改 `2.3.0`（修复 `tauri-build` 的 semver 校验失败，`cargo test --workspace` 恢复通过），`package.json` 保持两位 `2.3`；`build-android.ps1` 生成 `versionName=2.3`、`versionCode=2003000`。
+- **测试**：前端 354 pass/0 fail；typecheck 通过；lint 0 error/1 warning；Rust workspace 700 passed/3 ignored；clippy 无 error 仅历史 warning；Android JVM 单测最终源码 18 tests/0 failures；历史 Prettier/rustfmt 格式差异未扩大改动。
+- **真机**：前台与微信在前台的后台自动麦均为单次启动/提示音/结束/恢复音量 80，无循环嘟嘟；FGS 2→130→2；停麦后播放持续 34 KB/窗、无丢帧；冷启动 ARM_AUTO_MIC 无 FGS 超时/FATAL。眼镜断连，未重测眼镜麦；保留妙想桌面未关闭，方向锁保持 lock 0。
+- **产物**：`Downloads\doubao\AudioGo\2.3\AudioGo-2.3-android-arm64.apk`，19,804,600 bytes，SHA256 `F40C1F37FA6A5B70FB6B70924C16076974092E30DC4B6BCB0890D17B4C94425D`。
+
 ## 2026-12-22（第三十六轮）— 1.5：开始提示音补偿 18dB、纯两位版本号、设置里的麦克风自动开关
 
 - **开始提示音听不到根因（实锤）**：`ToneGenerator(STREAM_VOICE_CALL, 50)` 构造音量 0.056，但 MIUI 把 `TONE_PROP_BEEP` 按 `USAGE_VOICE_COMMUNICATION_SIGNALLING` 路由成 `AUDIO_STREAM_DTMF`，SCO 下 DTMF 音量源 `volumeSource 8 index 7 volumeDb = -18.0`，有效幅度只有 0.056×0.126≈0.007（比旧自绘 0.05 小约 17 dB），所以三次全听不到。代码改用 `ToneGenerator(STREAM_VOICE_CALL, 84)` → 构造音量 0.398107，乘系统 -18 dB 后约 **0.050**，与旧提示音等响。自动测试本轮因眼镜已断开只走到内置麦路径；等待眼镜重连后复测原生 beep。

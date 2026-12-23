@@ -1,5 +1,15 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-23（第三十五轮）— 2.3：全量回归与查漏补缺，修复自动待命 FGS 超时隐患
+
+- 用户要求把代码、应用层、自动测试和真机回归全部重跑，避免修一个冒一个；并明确要求保留妙想桌面继续使用，本轮没有关闭/停止 `com.xiaomi.mirror` 或 `MiScreenShare.exe`，也没有改旋转设置（方向锁仍由妙想桌面触发为 lock 0）。
+- 审计发现 2.2 回归：`ARM_AUTO_MIC` 使用 `startForegroundService`，但 `showMicrophoneOnlyNotification()` 在未采集时直接返回；没有播放会话时服务未及时 `startForeground`，5 秒后会触发 FGS 超时崩溃。2.3 改为：自动待命且启用时先用 `MEDIA_PLAYBACK` 类型进入前台，显示“自动待命：电脑开始语音时会自动开启”；采集时用 `MEDIA_PLAYBACK | MICROPHONE` 保留保活类型并申请麦克风；两者都不满足时 `stopMicrophoneForegroundIfIdle()`；`START_MICROPHONE` 非法 host/port 补 `stopSelf()`。
+- 修复版本号 semver：`tauri.conf.json` `2.2`→`2.3.0`，解决 `cargo test --workspace` 被 `tauri-build` 报 `version must be a semver string` 打断；`package.json` 保持两位 `2.3`；`_tools/build-android.ps1` 用 major/minor 生成 `versionName=2.3`、`versionCode=2003000`。
+- 自动测试：前端 354 pass/0 fail/773 expect、typecheck 通过、lint 0 error 1 历史 warning、build 通过；Rust workspace 700 passed/0 failed/3 ignored；`cargo clippy --workspace --all-targets` 无 error 仅历史 warning；Android JVM 单测在 2.3 最终源码上重跑 18 tests/0 failures。历史格式红项（Prettier 19 文件、rustfmt 31 文件）未做全仓格式化。
+- 2.3 构建安装：`BUILD SUCCESSFUL in 1m 23s`，APK 19,804,600 bytes，SHA256 `F40C1F37FA6A5B70FB6B70924C16076974092E30DC4B6BCB0890D17B4C94425D`，归档 `Downloads\doubao\AudioGo\2.3\AudioGo-2.3-android-arm64.apk`；真机 `versionName=2.3`/`versionCode=2003000`。
+- 真机回归（前台 + 微信在前台的后台场景）：每次仅一次采集启动、一次开始提示音、一次停止、一次结束提示音，无循环“嘟嘟嘟”；FGS 2→130→2 正常；媒体音量 80→0→80 正确恢复；停麦后手机/PC 持续传输约 34 KB/窗，`expired_frames=0`、`observed_sequence_loss_percent=0.0`，媒体会话 PLAYING，通知存在；启动 ARM_AUTO_MIC 无 FGS 超时/FATAL。
+- 未复测：眼镜当前蓝牙断连，2.3 走手机内置麦，未重测眼镜麦（2.2 已验证蓝牙循环修复）；启动后 0.3 s 即 `SYNC_PLAYING`，armed-idle 无播放单独撑过 5 秒未隔离实测，但待命路径已确保调用 `startForeground`。旧 `2.2\` 目录待验收后清理。
+
 ## 2026-12-23（第三十四轮）— 2.2：修复麦克风循环重启/“嘟嘟嘟”、后台 FGS 与方向锁
 
 - 2.1 真机复现：自动开麦后每 200~500 ms 重复 `Bluetooth SCO settled`、`Mic cue ready`，PC 反复反连后 `early eof`，表现为一直“嘟嘟嘟”、说话不捕捉。根因是 `MicrophoneCapture.handleAudioDevicesChanged()` 比较“蓝牙通信设备 ID”和 `AudioRecord` 实际路由输入 ID，HyperOS 上同一眼镜这两个 ID 不同；创建 SCO/AudioTrack 又触发设备回调，形成采集重启自激。2.2 新增 `sameBluetoothDevice()`（id→address→name）并重写路由比较，蓝牙输入按同一设备处理；保留“只有蓝牙输出但无对应输入时重探”和普通设备按 id 比较。
