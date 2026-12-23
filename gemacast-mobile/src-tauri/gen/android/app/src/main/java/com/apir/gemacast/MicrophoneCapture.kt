@@ -1634,18 +1634,44 @@ internal class MicrophoneCapture(
         onInputDevice(actualRoute.name, actualRoute.bluetooth)
     }
 
+    private fun sameBluetoothDevice(a: AudioDeviceInfo?, b: AudioDeviceInfo?): Boolean {
+        if (a == null || b == null) return false
+        if (a.id == b.id) return true
+        if (!isBluetoothInput(a) || !isBluetoothInput(b)) return false
+        val addressA = try { a.address?.trim().orEmpty() } catch (_: SecurityException) { "" }
+        val addressB = try { b.address?.trim().orEmpty() } catch (_: SecurityException) { "" }
+        if (addressA.isNotEmpty() && addressB.isNotEmpty()) {
+            return addressA.equals(addressB, ignoreCase = true)
+        }
+        val nameA = try { a.productName?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+        val nameB = try { b.productName?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+        return nameA.isNotEmpty() && nameA.equals(nameB, ignoreCase = true)
+    }
+
     private fun handleAudioDevicesChanged(devices: Array<out AudioDeviceInfo>?, added: Boolean) {
         if (!running.get() || devices == null) return
         if (devices.none { isBluetoothInput(it) || isBluetoothOutput(it) }) return
         lastBluetoothProbeFailedAt = 0L
         val current = activeRoute ?: return
         val desired = if (config.preferBluetoothMic) findBluetoothInput() else null
-        val desiredId = desired?.id
-        val currentId = current.device?.id
-        if (desiredId != currentId) {
+        val desiredDevice = desired
+        val currentDevice = current.device
+        // Communication-device IDs and routed-input port IDs for the same
+        // Bluetooth headset are not guaranteed to match on MIUI/HyperOS. Treat
+        // the same glasses/headset as unchanged, otherwise our own SCO setup
+        // triggers a device callback -> route-change -> full capture restart in
+        // a tight loop, replaying the ready cue and never reading speech.
+        val sameRoute = when {
+            desiredDevice == null && currentDevice == null -> true
+            desiredDevice == null || currentDevice == null -> false
+            current.bluetooth -> sameBluetoothDevice(desiredDevice, currentDevice)
+            else -> desiredDevice.id == currentDevice.id
+        }
+        if (!sameRoute) {
             routeChangeRequested.set(true)
             return
         }
+        if (current.bluetooth) return
         if (added && config.preferBluetoothMic && !current.bluetooth && desired == null &&
             devices.any { isBluetoothOutput(it) }
         ) {

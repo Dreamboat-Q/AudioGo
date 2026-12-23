@@ -510,7 +510,10 @@ class GemaCastService : Service() {
         if (isRunning || mediaSession != null) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         }
-        if (microphoneActive || microphoneCapture?.isRunning == true || microphoneAutoArmed) {
+        // Auto-armed standby is not recording. Including MICROPHONE here made
+        // every background SYNC_PLAYING fail startForeground() with a
+        // SecurityException on Android 14+, dropping the player notification.
+        if (microphoneActive || microphoneCapture?.isRunning == true) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         }
         return types
@@ -524,6 +527,29 @@ class GemaCastService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+        } catch (e: SecurityException) {
+            // Android 14+ rejects adding the microphone FGS type when the
+            // service is started from the background. Keep the media-playback
+            // foreground notification working instead of dropping it entirely;
+            // microphone capture itself still uses AudioRecord's permission.
+            val fallback = types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv()
+            if (fallback != 0 && fallback != types) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(NOTIFICATION_ID, notification, fallback)
+                    } else {
+                        startForeground(NOTIFICATION_ID, notification)
+                    }
+                    android.util.Log.w(
+                        "GemaCastMic",
+                        "Microphone FGS type rejected in background; kept foreground types=$fallback",
+                    )
+                    return
+                } catch (fallbackError: Exception) {
+                    fallbackError.printStackTrace()
+                }
+            }
+            e.printStackTrace()
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -571,6 +597,10 @@ class GemaCastService : Service() {
     }
 
     private fun showMicrophoneOnlyNotification() {
+        val capturing = microphoneActive || microphoneCapture?.isRunning == true
+        // An armed-but-idle service must not claim the microphone FGS type;
+        // Android forbids that from the background and it is not recording yet.
+        if (!capturing) return
         startForegroundWithTypes(
             buildMicrophoneOnlyNotification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE

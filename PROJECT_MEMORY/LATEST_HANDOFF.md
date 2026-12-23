@@ -1,5 +1,13 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-23（第三十四轮）— 2.2：修复麦克风循环重启/“嘟嘟嘟”、后台 FGS 与方向锁
+
+- 2.1 真机复现：自动开麦后每 200~500 ms 重复 `Bluetooth SCO settled`、`Mic cue ready`，PC 反复反连后 `early eof`，表现为一直“嘟嘟嘟”、说话不捕捉。根因是 `MicrophoneCapture.handleAudioDevicesChanged()` 比较“蓝牙通信设备 ID”和 `AudioRecord` 实际路由输入 ID，HyperOS 上同一眼镜这两个 ID 不同；创建 SCO/AudioTrack 又触发设备回调，形成采集重启自激。2.2 新增 `sameBluetoothDevice()`（id→address→name）并重写路由比较，蓝牙输入按同一设备处理；保留“只有蓝牙输出但无对应输入时重探”和普通设备按 id 比较。
+- FGS 修复：`GemaCastService.foregroundServiceTypes()` 仅在真实采集中添加 `MICROPHONE`，`microphoneAutoArmed` 不再申请；`showMicrophoneOnlyNotification()` 未采集直接返回；`startForegroundWithTypes()` 捕获 `SecurityException` 后去掉 MICROPHONE 类型回退重试并记警告。2.1 后台 `SYNC_PLAYING` 启动 FGS 的 SecurityException 不再出现。
+- 2.2 构建安装成功（`versionName=2.2`/`versionCode=2002000`，18.89 MB，SHA256 `D738C770...B021C1BB3`），归档 `Downloads\doubao\AudioGo\2.2\`；旧 `2.1\` 目录已删除。
+- 真机验证：自动开麦仅一次启动/一次开始音/一次 PC 反连；停麦仅一次结束音；17:35:23.667 需求 → 17:35:24.545 蓝牙就绪（886 ms）→ 17:35:25.091 开始音轨起播（总计约 1.42 s），无循环重启。后台（JD 登录页前台）采集 `inPeakDb=-47.6/inRmsDb=-58.0` 正常；PC `CABLE Output` 收到信号。此前两次后台测试出现 -96 dB 数字静音，第三次复测恢复正常，未再复现（当时可能眼镜未佩戴/未拾音，未定论）。前台 `inPeakDb=-58.9` 正常。PC 测试音 → 手机 `AudioReceive bytes=34020`、`JitterMgr max_rms=0.0931`；停麦后约 1 s AAudio 重建到 A2DP dev 584，媒体会话 PLAYING、通知存在。
+- 方向锁：确认 `com.xiaomi.mirror` 两个服务与虚拟屏 `screen-mirror-ScreenRecorder` 存活时，仅杀 `MiScreenShare.exe` 会被 `XiaomiPcManager.exe` 重启。已 `am force-stop com.xiaomi.mirror`、杀 `MiScreenShare.exe`、`cmd window user-rotation free`；连续复查 `accelerometer_rotation=1 / free`、虚拟屏 0、无 MiScreenShare。若再次打开小米跨屏协作仍可能复现，需要时先关电脑端跨屏/手机镜像服务再 free。
+
 ## 2026-12-23（第三十三轮）— 2.1：自启动补齐自动麦、提示音/延迟、停麦无声、方向锁与后台跨屏
 
 - 用户要求把自启动等历史问题全部收口，且只以降低开始延迟/提高响应速度为目标。2.0 已有 BootReceiver；1.9 及以前没有接收器，所以系统“自启动”开着也不会恢复。
