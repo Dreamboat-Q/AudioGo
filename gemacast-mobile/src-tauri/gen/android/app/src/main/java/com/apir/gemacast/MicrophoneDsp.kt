@@ -52,14 +52,16 @@ internal object MicrophoneDsp {
     private const val SAMPLE_RATE = 48_000.0
 
     // Software speech AGC: target roughly -18 dBFS RMS so peaks retain headroom
-    // for PC speech recognition instead of pinning at 0 dBFS.
+    // for PC speech recognition instead of pinning at 0 dBFS. 2.4 slows the
+    // envelope/gain loop and narrows the range to +/-6 dB so syllables are not
+    // pumped up and down between words (fast AGC hurt soft consonants).
     private const val AGC_TARGET_RMS = 0.1259 // -18 dBFS
-    private const val AGC_MIN_GAIN = 0.2512 // -12 dB
-    private const val AGC_MAX_GAIN = 3.9811 // +12 dB
-    private const val AGC_ENV_ATTACK = 0.35
-    private const val AGC_ENV_RELEASE = 0.05
-    private const val AGC_GAIN_ATTACK = 0.40
-    private const val AGC_GAIN_RELEASE = 0.06
+    private const val AGC_MIN_GAIN = 0.50 // -6 dB
+    private const val AGC_MAX_GAIN = 2.00 // +6 dB
+    private const val AGC_ENV_ATTACK = 0.20
+    private const val AGC_ENV_RELEASE = 0.02
+    private const val AGC_GAIN_ATTACK = 0.15
+    private const val AGC_GAIN_RELEASE = 0.025
 
     // Tuned from the user's 154 s glasses-mic recording (F0 ~123 Hz, 88% of energy
     // below 1 kHz, only 3.2% in 2-4 kHz and 0.7% above 4 kHz): remove handling

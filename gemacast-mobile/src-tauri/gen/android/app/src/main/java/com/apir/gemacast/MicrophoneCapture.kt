@@ -449,7 +449,11 @@ internal class MicrophoneCapture(
                         conflictReason(null)?.let { triggerYield(it) }
                     }
                     if (running.get() && !yieldRequested.get()) {
-                        if (config.noiseSuppression && NoiseSuppressor.isAvailable()) {
+                        // Bluetooth voice-communication capture already goes
+                        // through the platform call/headset noise processing;
+                        // stacking another NoiseSuppressor on top can gate
+                        // quiet consonants and hurt speech recognition.
+                        if (config.noiseSuppression && !route.bluetooth && NoiseSuppressor.isAvailable()) {
                             noiseSuppressor = runCatching {
                                 NoiseSuppressor.create(audioRecord.audioSessionId)?.also { it.enabled = true }
                             }.onFailure { Log.w(TAG, "Noise suppression unavailable", it) }.getOrNull()
@@ -459,13 +463,17 @@ internal class MicrophoneCapture(
                                 AcousticEchoCanceler.create(audioRecord.audioSessionId)?.also { it.enabled = true }
                             }.onFailure { Log.w(TAG, "Acoustic echo cancellation unavailable", it) }.getOrNull()
                         }
-                        onEffects(
-                            MicrophoneEffectsState(
-                                noiseSuppression = noiseSuppressor?.enabled == true,
-                                agc = config.agc,
-                                aec = echoCanceler?.enabled == true,
-                            )
+                        val effects = MicrophoneEffectsState(
+                            noiseSuppression = noiseSuppressor?.enabled == true,
+                            agc = config.agc,
+                            aec = echoCanceler?.enabled == true,
                         )
+                        Log.i(
+                            TAG,
+                            "Mic effects route=${if (route.bluetooth) "bluetooth" else "builtin"} " +
+                                "ns=${effects.noiseSuppression} aec=${effects.aec} softwareAgc=${effects.agc}",
+                        )
+                        onEffects(effects)
 
                         if (running.get() && !yieldRequested.get() && config.autoYield) {
                             conflictReason(null)?.let { triggerYield(it) }
@@ -1078,7 +1086,10 @@ internal class MicrophoneCapture(
         val sampleRate = 48_000
         val toneMs = when {
             ackOnly -> 100
-            shortTailOnly -> if (start) 320 else 260
+            // SCO on the glasses can drop the first 100-200 ms. 2.4 keeps a
+            // longer flat plateau so the audible part stays the same even when
+            // bring-up eats more or less of the opening (2.1 used 320/260 ms).
+            shortTailOnly -> if (start) 460 else 400
             start -> 330
             else -> 300
         }
@@ -1156,12 +1167,14 @@ internal class MicrophoneCapture(
             // First half of the start water-drop: the short rising "bloop".
             addGlide(leadingSilenceMs, 90, 430.0, 610.0, 0.90, 0.040)
         } else if (shortTailOnly) {
-            // 2.1: 03 water-drop identity, quiet and sustained so the tone
-            // remains audible even if SCO output loses its opening audio.
+            // 2.4: 03 water-drop identity, longer flat plateau so SCO bring-up
+            // losing the opening 100-200 ms no longer changes the perceived
+            // loudness; the release still leaves enough trailing silence for
+            // the whole tone to drain before the route is released.
             if (start) {
-                addSustainedTone(leadingSilenceMs, 320, 880.0, 0.35, 18.0, 110.0, 0.08)
+                addSustainedTone(leadingSilenceMs, 460, 880.0, 0.35, 18.0, 110.0, 0.08)
             } else {
-                addSustainedTone(leadingSilenceMs, 260, 587.33, 0.35, 18.0, 100.0, 0.06)
+                addSustainedTone(leadingSilenceMs, 400, 587.33, 0.35, 18.0, 100.0, 0.06)
             }
         } else if (start) {
             // Full cue for built-in mic: same former stop water-drop (880 Hz).
@@ -1180,10 +1193,9 @@ internal class MicrophoneCapture(
         }
         // Call volume on the glasses can be much louder than media volume, so
         // normalize the whole cue down to a subtle hint instead of scaling raw.
-        // Lowered again in 1.8; 2.1 uses a sustained envelope, whose average
-        // level is louder than the old decay at the same peak, so lower the
-        // peak a little more to keep it a subtle hint.
-        val master = (if (start) 0.036 else 0.030) * masterScale
+        // 2.4 uses the same peak for start and stop so the lower-pitched stop
+        // cue is not an extra ~1.6 dB quieter on top of its lower frequency.
+        val master = (if (start || shortTailOnly) 0.036 else 0.030) * masterScale
         val scale = if (peak > 0.0) master / peak else 0.0
         return ShortArray(total) { index ->
             (mix[index] * scale * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
@@ -1220,11 +1232,19 @@ internal class MicrophoneCapture(
         val shortTailOnly = viaBluetoothCall && !ackOnly
         val trailingSilenceMs = when {
             ackOnly -> 120
-            viaBluetoothCall -> 560
+            // Keep total track length (~880/820 ms) unchanged while moving
+            // duration into the audible plateau instead of silent tail.
+            viaBluetoothCall -> 420
             else -> 160
         }
         val pcm = buildCuePcm(start, 0, shortTailOnly, masterScale, trailingSilenceMs, ackOnly)
         val durationMs = pcm.size * 1000L / 48_000
+        val cuePeak = pcm.maxOfOrNull { abs(it.toInt()) } ?: 0
+        val cuePeakDb = if (cuePeak > 0) {
+            (20.0 * log10(cuePeak / 32768.0))
+        } else {
+            -96.0
+        }
         var track: AudioTrack? = null
         return try {
             val minBuffer = AudioTrack.getMinBufferSize(
@@ -1260,7 +1280,8 @@ internal class MicrophoneCapture(
                 TAG,
                 "Mic cue ${if (start) "ready" else "stopped"}${if (ackOnly) "-ack" else ""} " +
                     "usage=${if (usage == AudioAttributes.USAGE_VOICE_COMMUNICATION) "voice" else "notification"} " +
-                    "bluetoothCall=$viaBluetoothCall ok=$ok ms=$durationMs",
+                    "bluetoothCall=$viaBluetoothCall ok=$ok ms=$durationMs " +
+                    "peakDb=${Math.round(cuePeakDb * 10.0) / 10.0}",
             )
             if (ok) {
                 // stop() interrupts the worker thread while cleanup is still

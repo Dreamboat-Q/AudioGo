@@ -1,5 +1,13 @@
 # Project memory changelog
 
+## 2026-12-23（第三十八轮）— 2.4：提示音等幅加长、AGC 减缓、眼镜麦识别链路排查
+
+- 排查：连眼镜实测 3 轮自动麦全走眼镜，无重连；PC 虚拟麦探针在提示音期间最大 -68 dB，无提示音泄漏；原始说话段 -25~-32 dBFS RMS；`STREAM_VOICE_CALL` 索引恒 3、6 条 cue 均绑 1154，不是系统音量乱跳。
+- 提示音：SCO 启动吞前 100–200 ms，原 320/260 ms 平坦段导致实际听到长短不一致；2.4 改为 460/400 ms，尾静音 560→420 ms（总长 880/820 ms 不变），开始/结束统一 `peakDb=-34.9`。
+- 识别处理：AGC 范围 ±12→±6 dB，起音 .40→.15、释放 .06→.025；蓝牙跳过额外 NoiseSuppressor（日志 `ns=false`）；presence 3.8→4.5 dB、shelf 约 2.5 dB。离线 154 s 实录回放：限幅介入 0.45%→0.36%，无削波。
+- 验证：JVM 单测 18/18；构建成功 versionName 2.4 / versionCode 2004000；真机提示音时长/设备/峰值逐条核对通过；测试后播放、前台服务、妙想桌面均保持。探针未包含用户实际说话，识别最终效果待用户实测；已说明 HFP 窄带与眼镜门限为硬限制。
+- 产物：`Downloads\doubao\AudioGo\2.4\AudioGo-2.4-android-arm64.apk`，19,804,604 bytes，SHA256 `5953D3B3490A2DC6A38FE1CE6D2C096C6BB1C54DA3753BB245E1091DF118F4DA`；旧 2.3 删除。
+
 ## 2026-12-23（第三十七轮）— 2.3：全量测试查漏补缺，修复自动待命 FGS 超时与 semver
 
 - **2.2 隐藏回归**：`ARM_AUTO_MIC` 用 `startForegroundService`，但 `showMicrophoneOnlyNotification()` 未采集时直接返回；无播放会话时 5 秒内不 `startForeground` 会触发 FGS 超时崩溃。2.3 自动待命先用 `MEDIA_PLAYBACK` 类型进入前台（显示“自动待命：电脑开始语音时会自动开启”），采集时用 `MEDIA_PLAYBACK | MICROPHONE`；其他空闲路径 `stopMicrophoneForegroundIfIdle()`；`START_MICROPHONE` 非法 host/port 补 `stopSelf()`。

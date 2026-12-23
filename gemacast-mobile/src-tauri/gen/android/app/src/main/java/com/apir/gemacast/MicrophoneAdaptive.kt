@@ -158,7 +158,9 @@ internal class AdaptiveMicSession(
         val preGain = (-24f - speechDb).coerceIn(0f, 15f)
         val snr = (speechDb - noiseDb).coerceIn(0f, 30f)
         val clean = ((snr - 5f) / 20f).coerceIn(0f, 1f)
-        val presence = if (bluetooth) 2.5f + 1.3f * clean else 1.8f + 1.2f * clean
+        // 2.4: slightly stronger 2.4 kHz presence for the narrowband glasses
+        // mic (speech energy above 2 kHz is still much lower than 1 kHz).
+        val presence = if (bluetooth) 3.0f + 1.5f * clean else 1.8f + 1.2f * clean
         val shelf = presence * 0.55f
         val gate = (noiseDb + 6f).coerceIn(-46f, -36f)
         val next = AdaptiveMicTuning(
