@@ -23,6 +23,7 @@ const handleLinkLost = connectionController.linkLost.bind(connectionController);
 const handleLinkRecovered = connectionController.linkRecovered.bind(connectionController);
 const changeAudioSource = connectionController.changeAudioSource.bind(connectionController);
 const reconnectOnAppOpen = connectionController.reconnectOnAppOpen.bind(connectionController);
+const reconnectFromTile = connectionController.reconnectFromTile.bind(connectionController);
 
 beforeEach(() => {
   localStorage.clear();
@@ -438,6 +439,30 @@ describe('reconnectOnAppOpen', () => {
     expect(state.connectedStreamer?.addr.split(':')[0]).toBe('192.168.1.10');
     expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
     expect(invokeCalls.some((c) => c.cmd === 'kill_playback')).toBe(false);
+  });
+});
+
+describe('reconnectFromTile', () => {
+  it('resumes a paused dormant stream instead of ignoring the tap', async () => {
+    const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
+    setupInvokeMock({
+      start_audio_playback: '192.168.1.10',
+      kill_playback: undefined,
+      notify_streaming_stopped: undefined,
+      get_audio_sources: [[], { supportsProcessCapture: false }],
+      get_process_list: [],
+    });
+    useAppStore.getState().patch({
+      status: Status.Paused,
+      connectedStreamer: streamer,
+      lastConnectedStreamer: streamer,
+    });
+
+    await reconnectFromTile();
+
+    expect(invokeCalls.some((c) => c.cmd === 'start_audio_playback')).toBe(true);
+    expect(useAppStore.getState().status).not.toBe(Status.Paused);
+    expect(useAppStore.getState().connectedStreamer?.deviceId).toBe('pc-1');
   });
 });
 

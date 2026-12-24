@@ -24,6 +24,8 @@ class AudioGoTileService : TileService() {
     companion object {
         private val mainHandler = Handler(Looper.getMainLooper())
         private var pendingProcessKill: Runnable? = null
+        private var lastColdStartAt = 0L
+        private const val COLD_START_COALESCE_MS = 800L
 
         /** Cancel the post-stop teardown if the user starts AudioGo again right away. */
         fun cancelPendingProcessKill() {
@@ -88,6 +90,16 @@ class AudioGoTileService : TileService() {
             return
         }
 
+        // HyperOS delivers one tile click to every bound tile instance at
+        // once (~3 callbacks within 20 ms). Without coalescing, each call
+        // cancels the previous PendingIntent (cancelReason 32) and nothing
+        // launches. Let only the first callback in a short burst start.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastColdStartAt < COLD_START_COALESCE_MS) {
+            android.util.Log.i("AudioGoTile", "cold start coalesced (duplicate tile callback)")
+            return
+        }
+        lastColdStartAt = now
         val launch = Intent(this, MainActivity::class.java).apply {
             action = MainActivity.ACTION_TILE_START
             putExtra(MainActivity.EXTRA_START_IN_BACKGROUND, true)
@@ -115,7 +127,7 @@ class AudioGoTileService : TileService() {
                 this,
                 1001,
                 launch,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 activityOptions.toBundle()
             )
             android.util.Log.i("AudioGoTile", "cold start: startActivityAndCollapse behind")

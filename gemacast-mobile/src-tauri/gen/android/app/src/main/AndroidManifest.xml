@@ -11,6 +11,10 @@
     <!-- Route capture to connected Bluetooth glasses / headset microphones. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <!-- Android 12+ : reconnect the connected A2DP profile after the glasses
+         microphone releases SCO; setBluetoothA2dpOn() is a no-op there. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Android 13+ : without this the foreground-service media notification is
          silently dropped, which takes the lock-screen / notification play
          controls (and the glasses' double-tap wake) with it. -->

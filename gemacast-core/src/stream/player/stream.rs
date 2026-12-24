@@ -46,6 +46,24 @@ pub enum PlaybackStream {
 const SILENCE_DITHER_PEAK: f32 = 3.0e-4;
 const SILENCE_DITHER_THRESHOLD: f32 = 1.0e-6;
 
+/// Process-wide hard gate for AudioGo's own playback samples.
+///
+/// Closing this gate makes every live or newly rebuilt output callback emit
+/// pure zeros without touching system STREAM_MUSIC volume or other apps.
+/// Used by the Android service during the post-microphone Bluetooth A2DP
+/// disconnect/reconnect window: while the glasses profile is being reconnected,
+/// MIUI may temporarily reroute our AudioTrack to the phone speaker. Silencing
+/// the source guarantees the speaker stays quiet regardless of system routing.
+static OUTPUT_FORCED_SILENCED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_output_silenced(silenced: bool) {
+    OUTPUT_FORCED_SILENCED.store(silenced, Ordering::Release);
+}
+
+pub fn is_output_silenced() -> bool {
+    OUTPUT_FORCED_SILENCED.load(Ordering::Acquire)
+}
+
 fn add_silence_dither(out: &mut [f32], state: &mut u32) {
     let peak = out
         .iter()
@@ -76,6 +94,7 @@ struct OboeRenderer {
     render_enabled: Arc<AtomicBool>,
     reset_requested: Arc<AtomicBool>,
     dither_state: u32,
+    forced_silence_applied: bool,
 }
 
 #[cfg(target_os = "android")]
@@ -95,6 +114,23 @@ impl OboeRenderer {
             while self.packet_consumer.try_pop().is_some() {}
             out.fill(0.0);
             return;
+        }
+
+        if is_output_silenced() {
+            if !self.forced_silence_applied {
+                self.forced_silence_applied = true;
+                self.jitter_manager.reset();
+            }
+            while self.packet_consumer.try_pop().is_some() {}
+            out.fill(0.0);
+            return;
+        }
+        if self.forced_silence_applied {
+            // Discard audio buffered while the gate was closed so reopening it
+            // never replays stale speech in a burst.
+            self.forced_silence_applied = false;
+            self.jitter_manager.reset();
+            while self.packet_consumer.try_pop().is_some() {}
         }
 
         self.jitter_manager
@@ -363,6 +399,7 @@ impl PlaybackOutput {
         );
         let stream = {
             let mut dither_state = 0x9E37_79B9u32;
+            let mut forced_silence_applied = false;
             device
                 .build_output_stream(
                     &stream_config,
@@ -378,6 +415,20 @@ impl PlaybackOutput {
                             while packet_consumer.try_pop().is_some() {}
                             data.fill(0.0);
                             return;
+                        }
+                        if is_output_silenced() {
+                            if !forced_silence_applied {
+                                forced_silence_applied = true;
+                                jitter_manager.reset();
+                            }
+                            while packet_consumer.try_pop().is_some() {}
+                            data.fill(0.0);
+                            return;
+                        }
+                        if forced_silence_applied {
+                            forced_silence_applied = false;
+                            jitter_manager.reset();
+                            while packet_consumer.try_pop().is_some() {}
                         }
 
                         jitter_manager.ingest_packets(&mut packet_consumer);
@@ -435,6 +486,7 @@ impl PlaybackOutput {
             render_enabled: render_enabled.clone(),
             reset_requested: reset_requested.clone(),
             dither_state: 0x9E37_79B9,
+            forced_silence_applied: false,
         };
 
         let base = AudioStreamBuilder::default()

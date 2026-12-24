@@ -2,6 +2,26 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.7.1 (2026-12-25)
+
+> 停麦后手机扬声器漏声根治（Rust/Oboe 输出硬闸）+ 停麦恢复加速（A2DP 路由就绪后约 300 ms 提前开闸）；Windows 与 Android 版本统一到 3.7.1，补齐 1.4.8 → 3.7.1 的全部发布记录。
+
+### 停麦防漏声与恢复
+
+- 3.3–3.5 验证了系统层静音/切桶方案在 HyperOS 4 上不可靠：`STREAM_MUSIC` 按设备分桶，旧轨改路由到 `SPEAKER` 会按扬声器桶音量（约 70）出声；`ADJUST_MUTE` 会在设备切换后被系统自动解除并误静音其他 App。
+- 3.6 在 `gemacast-core/src/stream/player/stream.rs` 增加进程级 `OUTPUT_FORCED_SILENCED` 输出硬闸：关闭时 Oboe/cpal 渲染回调清空抖动缓冲并只输出 0；手机端通过 IPC `OUTPUT_SILENCE_FOR_MIC` / `OUTPUT_UNMUTE_AFTER_MIC` 控制，停麦清理开始即关闸、A2DP profile 校验通过后开闸，不再改系统媒体音量。
+- 3.7/3.7.1 在 A2DP 路由就绪并请求重建后约 300 ms 提前开闸，verify 仍保留作安全确认；A2DP 被系统移除时立即回关。路由轮询 80→40 ms，合并重复 `getDevices`；修复启动瞬间 `isRunning=false` 取消 A2DP 重连导致输出闸门干等 20 秒超时。
+- 实测：3.7 探针 2.86 s / 3.61 s（HyperOS A2DP 二次掉线约 1.2 s）/ 2.90 s；3.7.1 真实停麦 3.37 s，其中路由就绪到 Prebuffer 0.53 s（3.6 同段 1.63 s），无外放漏声。
+
+### 1.4.8 → 3.2 摘要
+
+- 1.4.8–2.4：开机自启、后台自动麦前台服务、双提示音、AGC/提示音稳定化与 2.1–2.4 修复。
+- 2.5–2.9：提示音改为上扬开始/下滑结束并压低音量、结束音减半、快速重开麦代际保护、停麦重连 A2DP 与眼镜无声修复。
+- 3.0：固定清晰度 EQ + 单级慢速电平控制；暂停过夜后媒体键/系统播放卡片夺回；磁贴暂停态恢复。
+- 3.1/3.2：停麦恢复压到约 2.4–2.8 秒、磁贴冷启动合并、开始提示音每会话只响一次与让麦指数退避。
+
+完整细节见 [PROJECT_MEMORY/RELEASE_NOTES_3.7.1.md](PROJECT_MEMORY/RELEASE_NOTES_3.7.1.md)。
+
 ## 1.4.8 (2026-12-22)
 
 > 麦克风就绪/结束双提示音；取消固定调音，改为按蓝牙眼镜/内置麦分别自动学习增益、EQ 和噪声门；SCO 确认后立即结束预热录音，停麦后播放流重建防抖 350→150 ms。

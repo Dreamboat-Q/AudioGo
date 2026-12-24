@@ -83,6 +83,7 @@ internal class MicrophoneCapture(
     private val onConnectionState: (Boolean) -> Unit,
     private val onYield: (Boolean, String?) -> Unit,
     private val onInputDevice: (String, Boolean) -> Unit,
+    private val onBluetoothCleanupStarting: () -> Unit = {},
     private val onBluetoothRouteReleased: () -> Unit = {},
 ) {
     companion object {
@@ -95,6 +96,9 @@ internal class MicrophoneCapture(
         private const val LABEL_BUILTIN = "手机内置麦克风"
         private const val LABEL_BLUETOOTH = "蓝牙眼镜/耳机"
         private const val RESUME_POLL_MS = 350L
+        private const val YIELD_RETRY_MIN_MS = 800L
+        private const val YIELD_RETRY_MAX_MS = 4_000L
+        private const val YIELD_STABLE_FREE_MS = 600L
         private const val BLUETOOTH_PROBE_RETRY_MS = 15_000L
         private const val BLUETOOTH_CONNECT_TIMEOUT_MS = 2_200L
         private const val VOLUME_PREFS = "audiogo_mic_volume"
@@ -104,6 +108,41 @@ internal class MicrophoneCapture(
         @Volatile private var savedMuteOwned = false
         @Volatile private var volumePrefsLoaded = false
         @Volatile private var mediaRestorePendingUntil = 0L
+        private const val A2DP_MEDIA_RESTORE_MAX_HOLD_MS = 6_000L
+        private val a2dpMediaRestoreGate = Object()
+        @Volatile private var a2dpMediaRestoreHeld = false
+        @Volatile private var a2dpMediaRestoreHoldGeneration = -1L
+
+        /**
+         * HyperOS reroutes the still-running Oboe AudioTrack to the phone
+         * speaker while A2DP is disconnected for the post-mic profile
+         * reconnect. Keep STREAM_MUSIC at 0 until GemaCastService confirms the
+         * new output stream is back on A2DP.
+         */
+        fun holdMediaRestoreForA2dp(reason: String) {
+            synchronized(a2dpMediaRestoreGate) {
+                val generation = mediaVolumeGeneration.get()
+                if (a2dpMediaRestoreHeld && a2dpMediaRestoreHoldGeneration == generation) {
+                    return
+                }
+                a2dpMediaRestoreHeld = true
+                a2dpMediaRestoreHoldGeneration = generation
+                Log.i(TAG, "A2DP media restore held (generation=$generation): $reason")
+            }
+        }
+
+        fun releaseMediaRestoreHold(reason: String) {
+            synchronized(a2dpMediaRestoreGate) {
+                if (!a2dpMediaRestoreHeld) return
+                val generation = a2dpMediaRestoreHoldGeneration
+                a2dpMediaRestoreHeld = false
+                a2dpMediaRestoreHoldGeneration = -1L
+                a2dpMediaRestoreGate.notifyAll()
+                Log.i(TAG, "A2DP media restore hold released (generation=$generation): $reason")
+            }
+        }
+
+        fun isMediaRestoreHeldForA2dp(): Boolean = a2dpMediaRestoreHeld
         // Only the newest capture may release the shared SCO route or restore
         // media volume. Without this, a quick off/on tap lets the previous
         // capture's 720 ms end-cue cleanup tear down the new capture's SCO
@@ -146,12 +185,19 @@ internal class MicrophoneCapture(
     @Volatile private var yieldReason: String? = null
     @Volatile private var suppressed = false
     @Volatile private var waitingForResume = false
+    @Volatile private var retryNotBefore = 0L
+    @Volatile private var suppressedFreeSince = 0L
+    @Volatile private var yieldBackoffMs = 0L
+    // One rising cue per capture session. Yield/retry loops while another app
+    // holds the mic must never replay the ready tone over and over.
+    private val readyCueConsumed = AtomicBoolean(false)
     @Volatile private var recordingCallbackRegistered = false
     @Volatile private var deviceCallbackRegistered = false
     @Volatile private var activeRoute: InputRoute? = null
     private var bluetoothRouteActive = false
     private var bluetoothRouteReady = false
     private var scoRequestedByUs = false
+    @Volatile private var postCaptureCleanupNotified = false
     private var routeSnapshot: AudioRouteSnapshot? = null
     private var lastBluetoothProbeFailedAt = 0L
     private val ownSessionIds: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -213,6 +259,9 @@ internal class MicrophoneCapture(
         suppressed = false
         yieldReason = null
         yieldRequested.set(false)
+        retryNotBefore = 0L
+        suppressedFreeSince = 0L
+        yieldBackoffMs = 0L
         synchronized(signalLock) { signalLock.notifyAll() }
     }
 
@@ -229,8 +278,10 @@ internal class MicrophoneCapture(
     private fun captureLoop() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         registerCallbacks()
+        postCaptureCleanupNotified = false
         var activeCueStarted = false
         var stopCuePlayed = false
+        var attemptStartedAt = 0L
         try {
             while (running.get()) {
                 if (waitingForResume) {
@@ -243,13 +294,18 @@ internal class MicrophoneCapture(
                 // Check before creating AudioRecord: during a phone call or while
                 // another local app records, do not even open a muted recorder.
                 if (config.autoYield) {
+                    val now = SystemClock.elapsedRealtime()
                     val reason = conflictReason(recorder?.audioSessionId)
                     if (reason != null) {
+                        suppressedFreeSince = 0L
                         if (!suppressed) {
+                            if (yieldBackoffMs <= 0L) yieldBackoffMs = YIELD_RETRY_MIN_MS
+                            retryNotBefore = now + yieldBackoffMs
                             suppressed = true
                             yieldReason = reason
                             onLevel(-96f, -96f)
                             onYield(true, reason)
+                            Log.i(TAG, "Mic busy before start ($reason); retry in ${yieldBackoffMs} ms")
                         }
                         if (!config.autoResume) {
                             waitingForResume = true
@@ -258,13 +314,33 @@ internal class MicrophoneCapture(
                         sleepInterruptibly(RESUME_POLL_MS)
                         continue
                     }
+                    if (suppressed) {
+                        // HyperOS/Android 17 can briefly return an empty recording
+                        // list after we release our recorder while keyboard voice
+                        // input still holds the mic. Require both backoff and a
+                        // stable free window before reopening AudioRecord/SCO;
+                        // otherwise AudioGo and the keyboard app fight in a
+                        // reconnect + ready-cue loop.
+                        if (now < retryNotBefore) {
+                            sleepInterruptibly(minOf(100L, retryNotBefore - now))
+                            continue
+                        }
+                        if (suppressedFreeSince == 0L) suppressedFreeSince = now
+                        if (now - suppressedFreeSince < YIELD_STABLE_FREE_MS) {
+                            sleepInterruptibly(100L)
+                            continue
+                        }
+                    }
                 }
 
                 if (suppressed) {
                     suppressed = false
                     yieldReason = null
+                    retryNotBefore = 0L
+                    suppressedFreeSince = 0L
                     onYield(false, null)
                 }
+                attemptStartedAt = SystemClock.elapsedRealtime()
 
                 var localRecorder: AudioRecord? = null
                 var prebuiltRecorder: AudioRecord? = null
@@ -279,6 +355,7 @@ internal class MicrophoneCapture(
                 var readyCueAtStart = false
                 activeCueStarted = false
                 stopCuePlayed = false
+                postCaptureCleanupNotified = false
                 var adaptiveSession: AdaptiveMicSession? = null
                 val bluetoothDevice = if (config.preferBluetoothMic && !bluetoothRouteActive) {
                     discoverBluetoothInput()
@@ -428,11 +505,9 @@ internal class MicrophoneCapture(
                     }
                     dspState = MicrophoneDspState()
                     adaptiveSession = AdaptiveMicSession(
-                        appContext,
+                        route.bluetooth,
                         (if (route.bluetooth) "bt:" else "builtin:") +
                             (route.device?.productName?.toString() ?: route.name),
-                        route.bluetooth,
-                        route.name,
                     )
                     val audioRecord = if (route.bluetooth) {
                         prebuiltRecorder?.also {
@@ -538,6 +613,11 @@ internal class MicrophoneCapture(
                         !yieldRequested.get() && !supersededByNewerCapture() &&
                         bluetoothRouteActive && bluetoothRouteReady
                     ) {
+                        postCaptureCleanupNotified = true
+                        // Overlap the slow A2DP profile handshake with the 220 ms
+                        // stop cue playing on SCO. Verified that A2DP disconnect/
+                        // connect does not disturb the HFP cue path.
+                        onBluetoothCleanupStarting()
                         stopCuePlayed = playCue(
                             start = false,
                             viaBluetoothCall = true,
@@ -562,12 +642,27 @@ internal class MicrophoneCapture(
                     break
                 }
                 if (yieldRequested.getAndSet(false)) {
+                    val now = SystemClock.elapsedRealtime()
+                    // A capture that ran for a while was healthy; only rapid
+                    // back-to-back yields should escalate the retry backoff.
+                    if (attemptStartedAt > 0L && now - attemptStartedAt >= 2_000L) {
+                        yieldBackoffMs = 0L
+                    }
+                    val nextBackoff = if (yieldBackoffMs <= 0L) {
+                        YIELD_RETRY_MIN_MS
+                    } else {
+                        (yieldBackoffMs * 2).coerceAtMost(YIELD_RETRY_MAX_MS)
+                    }
+                    yieldBackoffMs = nextBackoff
+                    retryNotBefore = now + nextBackoff
+                    suppressedFreeSince = 0L
                     closeLink()
                     suppressed = true
                     activeCueStarted = false
                     val reason = yieldReason ?: YIELD_REASON_LOCAL_APP
                     onLevel(-96f, -96f)
                     onYield(true, reason)
+                    Log.i(TAG, "Mic yielded to local app ($reason); next auto retry in $nextBackoff ms")
                     if (!config.autoResume) waitingForResume = true
                     continue
                 }
@@ -586,10 +681,15 @@ internal class MicrophoneCapture(
             val hadBluetoothRoute = !superseded && (bluetoothRouteActive || routeSnapshot != null || scoRequestedByUs)
             val shouldPlayStopCue = !stopCuePlayed && !superseded && activeCueStarted && !yieldRequested.get()
             var stopCueAfterRelease = shouldPlayStopCue && !hadBluetoothRoute
+            if (hadBluetoothRoute && !postCaptureCleanupNotified) {
+                // Fallback when no in-loop stop cue ran (e.g. stopped during the
+                // SCO handshake). onBluetoothCleanupStarting() is idempotent.
+                postCaptureCleanupNotified = true
+                onBluetoothCleanupStarting()
+            }
             if (shouldPlayStopCue && hadBluetoothRoute) {
                 if (bluetoothRouteReady) {
-                    // Short 880 Hz "ding" on SCO, held for trailing silence so
-                    // MIUI cannot stop the track before the tone reaches the glasses.
+                    // Short 12 falling cue on SCO, with enough trailing silence for it to drain.
                     if (!playCue(start = false, viaBluetoothCall = true, masterScale = 0.5f, abortIfSuperseded = true)) {
                         stopCueAfterRelease = true
                     }
@@ -604,10 +704,11 @@ internal class MicrophoneCapture(
                 Log.i(TAG, "Newer capture started; old cleanup skipped route release/volume restore")
             } else {
                 deactivateBluetoothRoute()
-                // Clear the communication route first, then put the user's normal
-                // volume back on whatever output (A2DP glasses or speaker) is active.
-                restoreMediaVolumeAfterCapture()
+                // Kick off A2DP recovery before restoring media volume: the
+                // volume restore can wait up to 900 ms for an in-flight SCO
+                // mute thread, and the Bluetooth reconnect should overlap it.
                 if (hadBluetoothRoute) onBluetoothRouteReleased()
+                restoreMediaVolumeAfterCapture()
             }
             activeRoute = null
             try { socket?.close() } catch (_: Exception) {}
@@ -755,9 +856,9 @@ internal class MicrophoneCapture(
                     TAG,
                     "Mic level route=${activeRoute?.name ?: "?"} inPeakDb=${dspState.rawInputPeakDb} " +
                         "inRmsDb=${(Math.round(rawRmsDb * 10f) / 10f)} prePeakDb=${dspState.preLimiterPeakDb} " +
-                        "rmsDb=$rmsDb limiter=${dspState.limiterGain} agc=${dspState.agcGain} " +
-                        "preGain=${tuning.preGainDb} presence=${tuning.presenceDb} " +
-                        "shelf=${tuning.shelfDb} gate=${tuning.noiseGateDb}",
+                        "rmsDb=$rmsDb limiter=${dspState.limiterGain} " +
+                        "levelDb=${(Math.round(dspState.levelGainDb * 10.0) / 10.0)} " +
+                        "presence=${tuning.presenceDb} shelf=${tuning.shelfDb}",
                 )
             }
 
@@ -1039,13 +1140,14 @@ internal class MicrophoneCapture(
      * STREAM_NOTIFICATION so media mute and AAudio restarts cannot swallow them.
      */
     /**
-     * Soft water-drop cue synthesized on the fly, so AudioGo has its own cue
-     * identity instead of sharing the system/WeChat beep.
-     * Start: rising bloop (430→610 Hz) followed by a light 1568 Hz ping.
-     * Stop: lower falling bloop (560→390 Hz) followed by a gentle 880 Hz tone.
-     * Kept quiet on purpose: a hint, not a loud notification.
+     * Soft glide cue synthesized on the fly (2.5): start uses 13 (rising
+     * 330→523.25 Hz), stop uses 12 (falling 523.25→330 Hz). Quiet by design.
      */
     private fun launchReadyCue(bluetooth: Boolean, delayMs: Long) {
+        if (!readyCueConsumed.compareAndSet(false, true)) {
+            Log.i(TAG, "Mic cue ready skipped: already cued in this capture session")
+            return
+        }
         Thread({
             if (delayMs > 0L) {
                 try {
@@ -1053,6 +1155,12 @@ internal class MicrophoneCapture(
                 } catch (_: InterruptedException) {
                     Thread.interrupted()
                 }
+            }
+            if (!running.get() || yieldRequested.get() || suppressed || waitingForResume ||
+                supersededByNewerCapture()
+            ) {
+                Log.i(TAG, "Mic cue ready skipped: capture no longer ready")
+                return@Thread
             }
             if (bluetooth) {
                 playCue(
@@ -1089,30 +1197,15 @@ internal class MicrophoneCapture(
             // SCO on the glasses can drop the first 100-200 ms. 2.4 keeps a
             // longer flat plateau so the audible part stays the same even when
             // bring-up eats more or less of the opening (2.1 used 320/260 ms).
-            shortTailOnly -> if (start) 460 else 400
+            // Stop cue is only a short confirmation hint (~150 ms tone,
+            // 220 ms total on Bluetooth) and must not delay media recovery.
+            shortTailOnly -> if (start) 400 else 150
             start -> 330
-            else -> 300
+            else -> 170
         }
         val totalMs = toneMs + leadingSilenceMs + trailingSilenceMs
         val total = sampleRate * totalMs / 1000
         val mix = DoubleArray(total)
-
-        fun addTone(startMs: Int, lengthMs: Int, freq: Double, amp: Double, tau: Double, secondHarmonic: Double) {
-            val startIndex = sampleRate * startMs / 1000
-            val length = sampleRate * lengthMs / 1000
-            val attackSamples = (sampleRate * 0.003).toInt().coerceAtLeast(1)
-            val tailSamples = (sampleRate * 0.012).toInt().coerceAtLeast(1)
-            for (i in 0 until length) {
-                val index = startIndex + i
-                if (index >= total) break
-                val t = i.toDouble() / sampleRate
-                val attack = (i.toDouble() / attackSamples).coerceAtMost(1.0)
-                val tail = ((length - i).toDouble() / tailSamples).coerceAtMost(1.0)
-                val phase = 2.0 * PI * freq * t
-                val tone = sin(phase) + secondHarmonic * sin(2.0 * phase)
-                mix[index] += amp * tone * attack * exp(-t / tau) * tail
-            }
-        }
 
         fun addGlide(startMs: Int, lengthMs: Int, fromHz: Double, toHz: Double, amp: Double, tau: Double) {
             val startIndex = sampleRate * startMs / 1000
@@ -1133,31 +1226,37 @@ internal class MicrophoneCapture(
             }
         }
 
-        // Plateau envelope instead of an immediate exponential decay. SCO
-        // output on the glasses often drops the first ~100-200 ms, so a tone
-        // that is loudest at the very start ends up inaudible or only a faint
-        // tail. Keeping the body flat makes the cue survive bring-up while the
-        // lower master peak keeps it at the same quiet average level.
-        fun addSustainedTone(
+        fun addGlideTone(
             startMs: Int,
-            lengthMs: Int,
-            freq: Double,
+            holdMs: Int,
+            glideMs: Int,
+            fromHz: Double,
+            toHz: Double,
             amp: Double,
             attackMs: Double,
             releaseMs: Double,
             secondHarmonic: Double,
         ) {
             val startIndex = sampleRate * startMs / 1000
-            val length = sampleRate * lengthMs / 1000
+            val holdSamples = sampleRate * holdMs / 1000
+            val glideSamples = sampleRate * glideMs / 1000
+            val length = holdSamples + glideSamples
             val attackSamples = (sampleRate * attackMs / 1000.0).toInt().coerceAtLeast(1)
             val releaseSamples = (sampleRate * releaseMs / 1000.0).toInt().coerceAtLeast(1)
+            val ratio = toHz / fromHz
+            var phase = 0.0
             for (i in 0 until length) {
                 val index = startIndex + i
                 if (index >= total) break
-                val t = i.toDouble() / sampleRate
                 val attack = (i.toDouble() / attackSamples).coerceAtMost(1.0)
                 val release = ((length - i).toDouble() / releaseSamples).coerceAtMost(1.0)
-                val phase = 2.0 * PI * freq * t
+                val freq = if (i < holdSamples) {
+                    fromHz
+                } else {
+                    val p = (i - holdSamples).toDouble() / glideSamples.coerceAtLeast(1)
+                    fromHz * Math.pow(ratio, p.coerceAtMost(1.0))
+                }
+                phase += 2.0 * PI * freq / sampleRate
                 val tone = sin(phase) + secondHarmonic * sin(2.0 * phase)
                 mix[index] += amp * tone * attack * release
             }
@@ -1167,23 +1266,24 @@ internal class MicrophoneCapture(
             // First half of the start water-drop: the short rising "bloop".
             addGlide(leadingSilenceMs, 90, 430.0, 610.0, 0.90, 0.040)
         } else if (shortTailOnly) {
-            // 2.4: 03 water-drop identity, longer flat plateau so SCO bring-up
-            // losing the opening 100-200 ms no longer changes the perceived
-            // loudness; the release still leaves enough trailing silence for
-            // the whole tone to drain before the route is released.
+            // 2.5: start uses 13 (rising 330→523.25 Hz), stop uses 12
+            // (falling 523.25→330 Hz). Hold the opening pitch first and put
+            // the 220 ms glide at the end, matching the tail the user
+            // auditioned; the flat lead-in also survives SCO bring-up eating
+            // 100-200 ms.
             if (start) {
-                addSustainedTone(leadingSilenceMs, 460, 880.0, 0.35, 18.0, 110.0, 0.08)
+                addGlideTone(leadingSilenceMs, 180, 220, 330.0, 523.25, 0.35, 18.0, 100.0, 0.04)
             } else {
-                addSustainedTone(leadingSilenceMs, 400, 587.33, 0.35, 18.0, 100.0, 0.06)
+                // 2.9: halve the stop cue tone (460 -> 230 ms); a brief falling
+                // blip is enough to know capture stopped and saves stop latency.
+                addGlideTone(leadingSilenceMs, 110, 120, 523.25, 330.0, 0.35, 18.0, 100.0, 0.04)
             }
         } else if (start) {
-            // Full cue for built-in mic: same former stop water-drop (880 Hz).
-            addGlide(leadingSilenceMs, 85, 560.0, 390.0, 0.85, 0.040)
-            addTone(leadingSilenceMs + 70, 210, 880.0, 0.35, 0.060, 0.08)
+            // Built-in route: same 13 rising glide, shorter lead-in.
+            addGlideTone(leadingSilenceMs, 110, 220, 330.0, 523.25, 0.35, 18.0, 100.0, 0.04)
         } else {
-            // Lower ending than start (587 Hz instead of 880 Hz).
-            addGlide(leadingSilenceMs, 85, 470.0, 330.0, 0.85, 0.040)
-            addTone(leadingSilenceMs + 70, 210, 587.33, 0.35, 0.060, 0.06)
+            // Built-in route: same 12 falling glide, shortened stop hint (2.9).
+            addGlideTone(leadingSilenceMs, 50, 120, 523.25, 330.0, 0.35, 18.0, 100.0, 0.04)
         }
 
         var peak = 0.0
@@ -1195,7 +1295,10 @@ internal class MicrophoneCapture(
         // normalize the whole cue down to a subtle hint instead of scaling raw.
         // 2.4 uses the same peak for start and stop so the lower-pitched stop
         // cue is not an extra ~1.6 dB quieter on top of its lower frequency.
-        val master = (if (start || shortTailOnly) 0.036 else 0.030) * masterScale
+        // 2.5: lower the cue vs 2.4 (start 0.036→0.0255; stop 0.030→0.0180).
+        // 2.6: keep the start cue at 0.0255 and drop only the stop cue another
+        // ~3 dB (0.0255→0.0180 on the Bluetooth path) so the ending is softer.
+        val master = (if (start) 0.0255 else 0.0180) * masterScale
         val scale = if (peak > 0.0) master / peak else 0.0
         return ShortArray(total) { index ->
             (mix[index] * scale * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
@@ -1232,10 +1335,10 @@ internal class MicrophoneCapture(
         val shortTailOnly = viaBluetoothCall && !ackOnly
         val trailingSilenceMs = when {
             ackOnly -> 120
-            // Keep total track length (~880/820 ms) unchanged while moving
-            // duration into the audible plateau instead of silent tail.
-            viaBluetoothCall -> 420
-            else -> 160
+            // Stop cue keeps its short hint but stays out of the way of the
+            // A2DP reconnect: 150 ms tone + 70 ms tail (220 ms total on SCO).
+            viaBluetoothCall -> if (start) 420 else 70
+            else -> 60
         }
         val pcm = buildCuePcm(start, 0, shortTailOnly, masterScale, trailingSilenceMs, ackOnly)
         val durationMs = pcm.size * 1000L / 48_000
@@ -1280,6 +1383,7 @@ internal class MicrophoneCapture(
                 TAG,
                 "Mic cue ${if (start) "ready" else "stopped"}${if (ackOnly) "-ack" else ""} " +
                     "usage=${if (usage == AudioAttributes.USAGE_VOICE_COMMUNICATION) "voice" else "notification"} " +
+                    "cue=${if (start) "13" else "12"} " +
                     "bluetoothCall=$viaBluetoothCall ok=$ok ms=$durationMs " +
                     "peakDb=${Math.round(cuePeakDb * 10.0) / 10.0}",
             )
@@ -1292,6 +1396,12 @@ internal class MicrophoneCapture(
                 while (true) {
                     if (abortIfSuperseded && supersededByNewerCapture()) {
                         Log.i(TAG, "Mic cue cut short: newer capture took over")
+                        break
+                    }
+                    if (start && abortIfSuperseded &&
+                        (!running.get() || yieldRequested.get() || suppressed || waitingForResume)
+                    ) {
+                        Log.i(TAG, "Mic cue ready cut short: capture no longer ready")
                         break
                     }
                     val remaining = deadline - SystemClock.uptimeMillis()
@@ -1520,6 +1630,34 @@ internal class MicrophoneCapture(
         }
         mediaRestorePendingUntil = SystemClock.elapsedRealtime() + 20_000L
         val restoreThread = Thread({
+            // Do not restore STREAM_MUSIC while the A2DP profile is torn down
+            // for the post-mic reconnect: the old Oboe track would briefly play
+            // on the phone speaker. Released by GemaCastService after the new
+            // output stream is bound to A2DP (bounded by a safety timeout).
+            synchronized(a2dpMediaRestoreGate) {
+                if (a2dpMediaRestoreHeld && a2dpMediaRestoreHoldGeneration == generation) {
+                    val holdDeadline = SystemClock.elapsedRealtime() + A2DP_MEDIA_RESTORE_MAX_HOLD_MS
+                    Log.i(TAG, "Media volume restore waiting for A2DP output rebuild")
+                    while (a2dpMediaRestoreHeld && a2dpMediaRestoreHoldGeneration == generation) {
+                        if (running.get() || mediaVolumeGeneration.get() != generation) return@Thread
+                        val remaining = holdDeadline - SystemClock.elapsedRealtime()
+                        if (remaining <= 0L) {
+                            Log.w(TAG, "A2DP media restore hold timed out; restoring on current route")
+                            if (a2dpMediaRestoreHoldGeneration == generation) {
+                                a2dpMediaRestoreHeld = false
+                                a2dpMediaRestoreHoldGeneration = -1L
+                            }
+                            break
+                        }
+                        try {
+                            a2dpMediaRestoreGate.wait(remaining)
+                        } catch (_: InterruptedException) {
+                            return@Thread
+                        }
+                    }
+                    Log.i(TAG, "Media volume restore resumed after A2DP hold")
+                }
+            }
             val stages = longArrayOf(0, 150, 400, 800, 1300, 2000, 3000, 4500, 6500, 9000, 12000, 15000, 18000, 20000)
             var lastDelay = 0L
             var confirmedAt = 0L

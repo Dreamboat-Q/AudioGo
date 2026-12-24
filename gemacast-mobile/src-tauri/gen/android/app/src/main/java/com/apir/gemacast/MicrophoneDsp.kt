@@ -18,16 +18,23 @@ internal data class Biquad(
 )
 
 /**
- * Allocation-free input gain, adaptive voice-clarity EQ, speech AGC and peak
- * limiter used before microphone PCM16 transport. Gain is limited to -20..+20
- * dB. The limiter applies attack immediately and releases by at most 0.08
- * linear gain per 20 ms frame.
+ * Allocation-free input tone shaping, single slow per-utterance leveler and
+ * peak limiter used before microphone PCM16 transport.
+ *
+ * The leveler is deliberately simple so WeChat Input's own recognizer receives
+ * a clean, predictable signal:
+ *  - silence is never boosted (the gain is frozen below -55 dBFS);
+ *  - each utterance starts from its measured level; louder speech turns the
+ *    gain down immediately, quieter speech ramps up over a few hundred ms;
+ *  - there is no separate pre-gain loop, so gain cannot wind up during pauses;
+ *  - a -3 dBFS sample ceiling leaves headroom for recognizer-side processing and
+ *    never clips the waveform.
  */
 internal class MicrophoneDspState {
     var limiterGain: Double = 1.0
-    var agcGain: Double = 1.0
-    var speechEnvelope: Double = 0.0
-    var agcInitialized: Boolean = false
+    var levelGainDb: Double = 0.0
+    var speechEnvelopeDb: Double = 0.0
+    var speechActive: Boolean = false
     var preLimiterPeakDb: Float = -96f
     var rawInputPeakDb: Float = -96f
     var presenceDb: Float = Float.NaN
@@ -35,7 +42,7 @@ internal class MicrophoneDspState {
     var presenceBiquad: Biquad? = null
     var shelfBiquad: Biquad? = null
 
-    // Transposed direct-form II filter memories for the voice-clarity chain.
+    // Transposed direct-form II filter memories for the tone-shaping chain.
     var hpZ1: Double = 0.0
     var hpZ2: Double = 0.0
     var peakZ1: Double = 0.0
@@ -46,28 +53,25 @@ internal class MicrophoneDspState {
 }
 
 internal object MicrophoneDsp {
-    const val MIN_GAIN_DB = -20f
-    const val MAX_GAIN_DB = 20f
-    private const val LIMITER_CEILING = 0.89
+    const val TARGET_SPEECH_DB = -22.0
+    const val MIN_LEVEL_GAIN_DB = -6.0
+    const val MAX_LEVEL_GAIN_DB = 18.0
+    const val SPEECH_GATE_DB = -55.0
+
+    private const val LIMITER_CEILING_DB = -3.0
+    private const val LIMITER_CEILING = 0.70794578 // -3.0 dBFS
+    private val LIMITER_CEILING_SAMPLE = (LIMITER_CEILING * 32767.0).roundToInt()
+
+    // Per-20 ms-frame smoothing factors (48 kHz / 960 samples).
+    private const val ENVELOPE_JUMP_DB = 6.0
+    private const val ENVELOPE_ATTACK = 0.20
+    private const val ENVELOPE_RELEASE = 0.04
+    private const val GAIN_DOWN_ALPHA = 0.35
+    private const val GAIN_UP_ALPHA = 0.06
+    private const val ONSET_GAIN_UP_ALPHA = 0.12
+    private const val LIMITER_RELEASE_STEP = 0.04
+
     private const val SAMPLE_RATE = 48_000.0
-
-    // Software speech AGC: target roughly -18 dBFS RMS so peaks retain headroom
-    // for PC speech recognition instead of pinning at 0 dBFS. 2.4 slows the
-    // envelope/gain loop and narrows the range to +/-6 dB so syllables are not
-    // pumped up and down between words (fast AGC hurt soft consonants).
-    private const val AGC_TARGET_RMS = 0.1259 // -18 dBFS
-    private const val AGC_MIN_GAIN = 0.50 // -6 dB
-    private const val AGC_MAX_GAIN = 2.00 // +6 dB
-    private const val AGC_ENV_ATTACK = 0.20
-    private const val AGC_ENV_RELEASE = 0.02
-    private const val AGC_GAIN_ATTACK = 0.15
-    private const val AGC_GAIN_RELEASE = 0.025
-
-    // Tuned from the user's 154 s glasses-mic recording (F0 ~123 Hz, 88% of energy
-    // below 1 kHz, only 3.2% in 2-4 kHz and 0.7% above 4 kHz): remove handling
-    // rumble, add a gentle presence peak and a 4 kHz air shelf. The peak/shelf
-    // amounts are supplied per capture by AdaptiveMicSession and slowly follow
-    // the actual microphone route and room noise instead of one fixed preset.
     private val HIGH_PASS = highPass(90.0, 0.70710678)
 
     private fun normalize(b0: Double, b1: Double, b2: Double, a0: Double, a1: Double, a2: Double): Biquad =
@@ -145,7 +149,7 @@ internal object MicrophoneDsp {
         }
     }
 
-    private fun updateClarityEq(state: MicrophoneDspState, tuning: AdaptiveMicTuning) {
+    private fun updateClarityEq(state: MicrophoneDspState, tuning: MicrophoneTuning) {
         if (state.presenceBiquad == null || abs(state.presenceDb - tuning.presenceDb) >= 0.15f) {
             state.presenceBiquad = peaking(2400.0, tuning.presenceDb.toDouble(), 0.9)
             state.presenceDb = tuning.presenceDb
@@ -158,78 +162,89 @@ internal object MicrophoneDsp {
 
     fun processFrame(
         frame: ShortArray,
-        tuning: AdaptiveMicTuning,
+        tuning: MicrophoneTuning,
         agcEnabled: Boolean,
         limiterEnabled: Boolean,
         state: MicrophoneDspState,
     ) {
         var rawInputPeak = 0
+        var rawSumSquares = 0.0
         for (sample in frame) {
-            val magnitude = abs(sample.toInt())
+            val value = sample.toInt()
+            val magnitude = abs(value)
             if (magnitude > rawInputPeak) rawInputPeak = magnitude
+            val normalized = value / 32768.0
+            rawSumSquares += normalized * normalized
         }
         state.rawInputPeakDb = if (rawInputPeak > 0) {
             (20.0 * log10(rawInputPeak / 32768.0)).toFloat().coerceAtLeast(-96f)
         } else {
             -96f
         }
+        val rawRmsDb = if (rawSumSquares > 0.0) {
+            (10.0 * log10(rawSumSquares / frame.size)).toFloat().coerceAtLeast(-96f)
+        } else {
+            -96f
+        }
+
         updateClarityEq(state, tuning)
         applyVoiceClarity(frame, state)
         val filtered = state.clarityScratch
-        val gainDb = tuning.preGainDb.coerceIn(MIN_GAIN_DB, MAX_GAIN_DB)
-        val inputGain = 10.0.pow(gainDb.toDouble() / 20.0)
-        // preGain is part of the same automatic loop as AGC: aim the final output
-        // at AGC_TARGET_RMS even when a very quiet glasses mic needs extra lift.
-        val agcTargetRms = (AGC_TARGET_RMS / inputGain).coerceIn(0.03, 0.30)
-        val gateRms = 10.0.pow(tuning.noiseGateDb.coerceIn(-48f, -30f).toDouble() / 20.0)
-        var sumSquares = 0.0
-        var rawPeak = 0.0
-        for (normalized in filtered) {
-            sumSquares += normalized * normalized
-            rawPeak = maxOf(rawPeak, abs(normalized))
-        }
-        val rawRms = sqrt(sumSquares / frame.size)
 
         if (agcEnabled) {
-            if (rawRms >= gateRms) {
-                if (!state.agcInitialized || state.speechEnvelope < gateRms) {
-                    // Start a new utterance at the right level immediately.
-                    state.speechEnvelope = rawRms
-                    state.agcGain = (agcTargetRms / rawRms).coerceIn(AGC_MIN_GAIN, AGC_MAX_GAIN)
-                    state.agcInitialized = true
+            val rawDb = rawRmsDb.toDouble()
+            if (rawDb > SPEECH_GATE_DB) {
+                val desired = (TARGET_SPEECH_DB - rawDb)
+                    .coerceIn(MIN_LEVEL_GAIN_DB, MAX_LEVEL_GAIN_DB)
+                if (!state.speechActive) {
+                    // New utterance: start from its actual level instead of the
+                    // gain left over from the previous one. Turn down at once if
+                    // this is louder; ramp up quickly if it is quiet.
+                    state.speechEnvelopeDb = rawDb
+                    state.speechActive = true
+                    if (desired < state.levelGainDb) {
+                        state.levelGainDb = desired
+                    } else {
+                        state.levelGainDb += ONSET_GAIN_UP_ALPHA * (desired - state.levelGainDb)
+                    }
+                } else if (rawDb > state.speechEnvelopeDb + ENVELOPE_JUMP_DB) {
+                    // Sudden loud syllable inside an utterance: drop gain before
+                    // it reaches the limiter, then let the envelope settle.
+                    state.speechEnvelopeDb = rawDb
+                    if (desired < state.levelGainDb) {
+                        state.levelGainDb = desired
+                    }
                 } else {
-                    val envAlpha = if (rawRms > state.speechEnvelope) AGC_ENV_ATTACK else AGC_ENV_RELEASE
-                    state.speechEnvelope += envAlpha * (rawRms - state.speechEnvelope)
-                    val desired = (agcTargetRms / state.speechEnvelope.coerceAtLeast(gateRms))
-                        .coerceIn(AGC_MIN_GAIN, AGC_MAX_GAIN)
-                    val gainAlpha = if (desired < state.agcGain) AGC_GAIN_ATTACK else AGC_GAIN_RELEASE
-                    state.agcGain += gainAlpha * (desired - state.agcGain)
+                    val envAlpha = if (rawDb > state.speechEnvelopeDb) ENVELOPE_ATTACK else ENVELOPE_RELEASE
+                    state.speechEnvelopeDb += envAlpha * (rawDb - state.speechEnvelopeDb)
+                    val nextDesired = (TARGET_SPEECH_DB - state.speechEnvelopeDb)
+                        .coerceIn(MIN_LEVEL_GAIN_DB, MAX_LEVEL_GAIN_DB)
+                    val gainAlpha = if (nextDesired < state.levelGainDb) GAIN_DOWN_ALPHA else GAIN_UP_ALPHA
+                    state.levelGainDb += gainAlpha * (nextDesired - state.levelGainDb)
                 }
             } else {
-                // Hold the current gain through short pauses and let the speech
-                // envelope decay; never boost the noise floor during silence.
-                state.speechEnvelope *= 0.98
-                if (state.speechEnvelope < gateRms) state.speechEnvelope = 0.0
+                // Freeze the gain through pauses; never amplify the noise floor.
+                state.speechActive = false
             }
         } else {
-            state.agcGain = 1.0
-            state.speechEnvelope = 0.0
-            state.agcInitialized = false
+            state.levelGainDb = 0.0
+            state.speechEnvelopeDb = 0.0
+            state.speechActive = false
         }
 
-        val totalGain = inputGain * state.agcGain
-        val scaledPeak = rawPeak * totalGain
+        val inputGain = 10.0.pow(state.levelGainDb / 20.0)
+        var rawPeak = 0.0
+        for (normalized in filtered) {
+            rawPeak = maxOf(rawPeak, abs(normalized))
+        }
+        val scaledPeak = rawPeak * inputGain
         state.preLimiterPeakDb = if (scaledPeak > 0.0) {
-            // Denormal IIR tails in digital silence can sit around 1e-300;
-            // clamp the display meter to its -96 dB floor instead of -6000 dB.
             (20.0 * log10(scaledPeak)).toFloat().coerceAtLeast(-96f)
         } else {
             -96f
         }
 
-        val targetLimiterGain = if (
-            limiterEnabled && scaledPeak > LIMITER_CEILING
-        ) {
+        val targetLimiterGain = if (limiterEnabled && scaledPeak > LIMITER_CEILING) {
             LIMITER_CEILING / scaledPeak
         } else {
             1.0
@@ -237,13 +252,14 @@ internal object MicrophoneDsp {
         val limiterGain = if (targetLimiterGain < state.limiterGain) {
             targetLimiterGain
         } else {
-            min(1.0, state.limiterGain + 0.08)
+            min(1.0, state.limiterGain + LIMITER_RELEASE_STEP)
         }
 
+        val sampleLimit = if (limiterEnabled) LIMITER_CEILING_SAMPLE else Short.MAX_VALUE.toInt()
         for (index in frame.indices) {
-            frame[index] = (filtered[index] * 32767.0 * totalGain * limiterGain)
+            frame[index] = (filtered[index] * 32767.0 * inputGain * limiterGain)
                 .roundToInt()
-                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .coerceIn(-sampleLimit, sampleLimit)
                 .toShort()
         }
         state.limiterGain = limiterGain

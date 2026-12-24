@@ -112,12 +112,30 @@ class MainActivity : TauriActivity() {
 
     @Keep
     fun requestMicrophonePermission(): String {
-        val permission = Manifest.permission.RECORD_AUDIO
-        if (ContextCompat.checkSelfPermission(this, permission) ==
+        val recordPermission = Manifest.permission.RECORD_AUDIO
+        val recordGranted = ContextCompat.checkSelfPermission(this, recordPermission) ==
             PackageManager.PERMISSION_GRANTED
-        ) return "GRANTED"
+        val bluetoothConnectMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        if (recordGranted) {
+            if (bluetoothConnectMissing) {
+                // Required to reconnect the A2DP profile after microphone use.
+                // Ask here, but never block microphone use if the user declines.
+                requestPermissions(
+                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+                    4103,
+                )
+            }
+            return "GRANTED"
+        }
         microphonePermissionResult = "PENDING"
-        requestPermissions(arrayOf(permission), 4102)
+        val permissions = if (bluetoothConnectMissing) {
+            arrayOf(recordPermission, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            arrayOf(recordPermission)
+        }
+        requestPermissions(permissions, 4102)
         return "PENDING"
     }
 
@@ -133,6 +151,17 @@ class MainActivity : TauriActivity() {
     fun startMicrophoneCapture(payload: String): String {
         if (getMicrophonePermissionState() != "GRANTED") {
             return "ERROR:尚未授予麦克风权限"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            // First A2DP-profile reconnect needs this permission; ask once when
+            // the microphone is first used, without blocking capture if denied.
+            requestPermissions(
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+                4103,
+            )
         }
         return try {
             val request = JSONObject(payload)
@@ -745,6 +774,12 @@ class MainActivity : TauriActivity() {
                 } else {
                     "DENIED"
                 }
+        } else if (requestCode == 4103) {
+            android.util.Log.i(
+                "GemaCastMic",
+                "BLUETOOTH_CONNECT permission request result=" +
+                    (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED),
+            )
         }
     }
 

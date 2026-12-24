@@ -1,21 +1,31 @@
 package com.apir.gemacast
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.os.Binder
 import android.os.Build
+import android.util.Log
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -123,6 +133,28 @@ class GemaCastService : Service() {
     private val outputDeviceChangeTracker = OutputDeviceChangeTracker()
     private var outputDeviceCallback: AudioDeviceCallback? = null
     private var outputDeviceCheck: Runnable? = null
+    private var outputDeviceCheckForcePending = false
+    private var mediaRestoreHoldReleaseRunnable: Runnable? = null
+    private var a2dpEarlyGateOpenRunnable: Runnable? = null
+    private var a2dpRebuildMuteRunnable: Runnable? = null
+    /** True while native AudioGo output samples are hard-gated to zero during post-mic A2DP recovery. */
+    @Volatile
+    private var outputGateClosedForMic = false
+    /**
+     * Single FIFO worker for output gate UDP commands. They must be sent off
+     * the main thread (Android throws NetworkOnMainThreadException for a
+     * synchronous DatagramSocket send there), yet close must always reach Rust
+     * before a later open. A single-thread executor gives both guarantees.
+     */
+    private val outputGateExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "AudioGoOutputGate").apply { isDaemon = true }
+    }
+    /** Elapsed-realtime when the current post-mic A2DP protection started. */
+    private var a2dpHoldStartedAt = 0L
+    private var mediaButtonReclaimRunnable: Runnable? = null
+    private var screenOffReceiver: BroadcastReceiver? = null
+    /** Last non-zero STREAM_MUSIC index seen in normal mode, for route-return recovery. */
+    private var lastPositiveMediaVolume = 0
     private var wakeLock: PowerManager.WakeLock? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var highPerfWifiLock: WifiManager.WifiLock? = null
@@ -167,8 +199,97 @@ class GemaCastService : Service() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        lastPositiveMediaVolume = getSharedPreferences("gemacast_volume", MODE_PRIVATE)
+            .getInt("last_media_volume", 0)
+        val initialVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (audioManager.mode == AudioManager.MODE_NORMAL && initialVolume > 0) {
+            lastPositiveMediaVolume = initialVolume
+            getSharedPreferences("gemacast_volume", MODE_PRIVATE)
+                .edit().putInt("last_media_volume", initialVolume).apply()
+        }
         createNotificationChannel()
         registerOutputDeviceCallback()
+        registerScreenOffReceiver()
+    }
+
+    // Android routes media keys to the last app that played audio. While AudioGo
+    // is dormant and another app (e.g. a video client) played later, the glasses
+    // key goes to that app and AudioGo never sees it. Re-publishing our own
+    // playback client history when the glasses reconnect or the screen locks
+    // (only when no other app is currently playing) reclaims the key route.
+    private fun registerScreenOffReceiver() {
+        if (screenOffReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                    scheduleMediaButtonReclaim("screen_off", 600L)
+                }
+            }
+        }
+        screenOffReceiver = receiver
+        ContextCompat.registerReceiver(
+            this,
+            receiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+    }
+
+    private fun scheduleMediaButtonReclaim(reason: String, delayMs: Long) {
+        if (isRunning || isPlayingState || mediaSession == null) return
+        mediaButtonReclaimRunnable?.let(outputRouteHandler::removeCallbacks)
+        val runnable = Runnable {
+            mediaButtonReclaimRunnable = null
+            if (isRunning || isPlayingState || mediaSession == null) return@Runnable
+            if (audioManager.isMusicActive) {
+                Log.i(MEDIA_KEY_TAG, "reclaim skipped reason=$reason other_audio=true")
+                return@Runnable
+            }
+            scope.launch(Dispatchers.IO) {
+                if (GemaCastService.isRunning) return@launch
+                var track: AudioTrack? = null
+                try {
+                    val sampleRate = 16000
+                    val minBuffer = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                    ).coerceAtLeast(320)
+                    track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(minBuffer)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build()
+                    val silence = ByteArray(maxOf(320, minBuffer / 2))
+                    track.play()
+                    track.write(silence, 0, silence.size)
+                    Thread.sleep(120L)
+                    track.stop()
+                    Log.i(MEDIA_KEY_TAG, "reclaim ok reason=$reason")
+                } catch (error: Exception) {
+                    Log.w(MEDIA_KEY_TAG, "reclaim failed reason=$reason error=${error.message}")
+                } finally {
+                    try {
+                        track?.release()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+        mediaButtonReclaimRunnable = runnable
+        outputRouteHandler.postDelayed(runnable, delayMs)
     }
 
     // Track output-device additions/removals without exposing any playback state in the UI.
@@ -193,9 +314,29 @@ class GemaCastService : Service() {
         val callback = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
                 scheduleOutputDeviceCheck()
+                val headsetAdded = addedDevices.any {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+                if (headsetAdded) {
+                    scheduleMediaButtonReclaim("headset_reconnected", 800L)
+                }
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                if (removedDevices.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP } &&
+                    MicrophoneCapture.isMediaRestoreHeldForA2dp()
+                ) {
+                    // If A2DP disappears after we opened the gate early, close it
+                    // before AudioPolicy reroutes the live track to the speaker.
+                    a2dpEarlyGateOpenRunnable?.let(outputRouteHandler::removeCallbacks)
+                    a2dpEarlyGateOpenRunnable = null
+                    muteMediaForA2dpRebuild(
+                        microphoneCaptureGeneration,
+                        "A2DP removed during mic restore",
+                    )
+                }
                 scheduleOutputDeviceCheck()
             }
         }
@@ -203,25 +344,1095 @@ class GemaCastService : Service() {
         audioManager.registerAudioDeviceCallback(callback, outputRouteHandler)
     }
 
+    private var a2dpRouteBouncePending = false
+    private var a2dpRouteRestoreRunnable: Runnable? = null
+    private var a2dpReadyRetryRunnable: Runnable? = null
+    private var a2dpBounceVerifyRunnable: Runnable? = null
+    private var a2dpRouteSuspendedByBounce = false
+    private var a2dpBounceAttempts = 0
+    @Volatile private var microphoneCaptureGeneration = 0L
+
+    // Android 12+ real A2DP profile reconnect. AudioManager.setBluetoothA2dpOn()
+    // is a no-op there, so the legacy route "bounce" never tore down the A2DP
+    // stream: the HAL reported signal while the glasses stayed silent. Hidden
+    // but greylisted BluetoothA2dp.connect()/disconnect() perform an actual
+    // profile reconnect so the headset rebuilds its playback path.
+    private var a2dpProfileProxy: BluetoothProfile? = null
+    private var a2dpProfileDevice: BluetoothDevice? = null
+    private var a2dpReconnectPending = false
+    private var a2dpReconnectAttempts = 0
+    private var a2dpReconnectStepRunnable: Runnable? = null
+    private var a2dpReconnectVerifyRunnable: Runnable? = null
+    private var a2dpRouteReadyRunnable: Runnable? = null
+    private var a2dpPostReconnectSettleUntil = 0L
+    private var a2dpReconnectToken = 0L
+    private var a2dpReconnectReleasedGeneration = 0L
+    private var a2dpReconnectAttempt = 0
+    private var a2dpReconnectPhase = "idle"
+    private var a2dpReconnectPhaseStarted = 0L
+    private var a2dpSawDisconnected = false
+
+    private val a2dpProfileListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+            if (profile != BluetoothProfile.A2DP) return
+            a2dpProfileProxy = proxy
+            Log.i("GemaCastMic", "A2DP profile proxy connected")
+            if (a2dpReconnectPending && a2dpReconnectPhase == "wait_proxy") {
+                scheduleA2dpReconnectTick(a2dpReconnectToken, 0L)
+            }
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            if (profile == BluetoothProfile.A2DP) {
+                a2dpProfileProxy = null
+                Log.w("GemaCastMic", "A2DP profile proxy disconnected")
+            }
+        }
+    }
+
     private fun scheduleOutputDeviceCheck(delayMs: Long = 550L, force: Boolean = false) {
+        if (!force && outputDeviceCheckForcePending) {
+            // A forced rebuild is already queued (e.g. right after the A2DP
+            // route became ready). Do not let an AudioDeviceCallback replace
+            // it with a delayed non-forced check; that check would then be
+            // swallowed by the post-reconnect settle window and the player
+            // would stay on the dead SCO route (observed in cycle 8).
+            Log.i("GemaCastMic", "Output route callback ignored: forced rebuild already queued")
+            return
+        }
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
         val check = Runnable {
             outputDeviceCheck = null
+            outputDeviceCheckForcePending = false
             if (!isRunning) return@Runnable
             // Never rebuild the playback session while a new Bluetooth SCO
-            // capture is active; that rebuild would bind audio to the SCO
-            // endpoint and also add latency to the new microphone start.
-            // The next route release will schedule a fresh rebuild.
-            if (microphoneCapture?.isRunning == true && microphoneInputBluetooth) return@Runnable
-            val changed = outputDeviceChangeTracker.update(outputDeviceDescriptors())
+            // capture is active or handshaking; that rebuild would bind audio
+            // to the SCO endpoint and also add latency to the new microphone
+            // start. The next route release will schedule a fresh rebuild.
+            val bluetoothMicBusy = microphoneCapture?.isRunning == true &&
+                (microphoneInputBluetooth || audioManager.mode != AudioManager.MODE_NORMAL)
+            if (bluetoothMicBusy) return@Runnable
+            if (!force && (a2dpReconnectPending || a2dpRouteReadyRunnable != null)) {
+                Log.i(
+                    "GemaCastMic",
+                    "Output route change ignored while A2DP reconnect wait active",
+                )
+                return@Runnable
+            }
+            val outputDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            } else {
+                emptyArray()
+            }
+            val descriptors = outputDevices.asSequence()
+                .filter { it.isSink }
+                .map { device ->
+                    OutputDeviceDescriptor(device.id, device.type, device.address.orEmpty())
+                }
+                .toList()
+            val a2dpActive = outputDevices.any {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+            }
+            val changed = outputDeviceChangeTracker.update(descriptors)
             if (!changed && !force) return@Runnable
+            if (!force && changed &&
+                SystemClock.uptimeMillis() < a2dpPostReconnectSettleUntil &&
+                a2dpActive && audioManager.mode == AudioManager.MODE_NORMAL &&
+                !isBluetoothMicBusy()
+            ) {
+                // A2DP re-enumeration right after our profile reconnect fires
+                // AudioDeviceCallback once more. The stream we just rebuilt is
+                // already on A2DP; rebuilding again would cut audio for another
+                // ~0.3-0.5 s. Ignore only benign churn while A2DP stays active.
+                Log.i(
+                    "GemaCastMic",
+                    "Output route change ignored during post-reconnect A2DP settle",
+                )
+                return@Runnable
+            }
+
+            // Safety net for SCO -> A2DP transitions (our mic and other apps'
+            // calls): MIUI restores the media bucket to 0 on the dead SCO route
+            // in some races. Restore the last normal positive index before
+            // rebuilding playback, and log the exact state for later diagnosis.
+            val mediaVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val mediaMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
+            } else false
+            val mediaRestoreHeld = MicrophoneCapture.isMediaRestoreHeldForA2dp()
+            // Hard-gate our own samples first; never touch system media volume here.
+            if (mediaRestoreHeld) {
+                muteMediaForA2dpRebuild(microphoneCaptureGeneration, "output route check hold")
+            }
+            if (audioManager.mode == AudioManager.MODE_NORMAL && a2dpActive) {
+                if (mediaRestoreHeld) {
+                    // STREAM_MUSIC stays muted until the rebuilt stream is bound
+                    // to A2DP and the route has passed verify; never restore it
+                    // here or the old/new speaker-routed track leaks.
+                    Log.i(
+                        "GemaCastMic",
+                        "Media volume $mediaVolume muted=$mediaMuted under A2DP restore hold; deferring",
+                    )
+                } else if (mediaVolume > 0) {
+                    lastPositiveMediaVolume = mediaVolume
+                    getSharedPreferences("gemacast_volume", MODE_PRIVATE)
+                        .edit().putInt("last_media_volume", mediaVolume).apply()
+                } else if (lastPositiveMediaVolume > 0) {
+                    Log.w(
+                        "GemaCastMic",
+                        "Media volume is 0 after route return (a2dp=$a2dpActive muted=$mediaMuted); " +
+                            "restoring index $lastPositiveMediaVolume",
+                    )
+                    audioManager.setStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        lastPositiveMediaVolume,
+                        0,
+                    )
+                }
+            }
+            Log.i(
+                "GemaCastMic",
+                "Output route check changed=$changed force=$force a2dp=$a2dpActive " +
+                    "mode=${audioManager.mode} mediaVol=$mediaVolume muted=$mediaMuted " +
+                    "lastPositive=$lastPositiveMediaVolume hold=$mediaRestoreHeld",
+            )
 
             // Rust owns the pending/playing-state decision. Notify it even while paused.
             // The background AudioService rebuilds now or defers until explicit user resume.
+            // The restore hold stays in place until the A2DP profile verify (or
+            // legacy bounce verify) confirms the rebuilt route is really stable.
             sendUdpCommand("OUTPUT_ROUTE_CHANGED")
         }
         outputDeviceCheck = check
-        outputRouteHandler.postDelayed(check, delayMs)
+        outputDeviceCheckForcePending = force
+        if (delayMs <= 0L && Looper.myLooper() === outputRouteHandler.looper) {
+            // We are already on the route handler; run immediately instead of
+            // queueing behind callback traffic (saves ~80 ms on recovery).
+            check.run()
+        } else {
+            outputRouteHandler.postDelayed(check, delayMs)
+        }
+    }
+
+    private fun scheduleMediaRestoreHoldRelease(
+        reason: String,
+        delayMs: Long,
+        force: Boolean = false,
+    ) {
+        mediaRestoreHoldReleaseRunnable?.let(outputRouteHandler::removeCallbacks)
+        val generation = microphoneCaptureGeneration
+        val release = Runnable {
+            mediaRestoreHoldReleaseRunnable = null
+            if (generation != microphoneCaptureGeneration) {
+                Log.i("GemaCastMic", "A2DP media restore hold release skipped: newer microphone capture active")
+                return@Runnable
+            }
+            val routeReady = hasA2dpOutput() &&
+                audioMode() == AudioManager.MODE_NORMAL &&
+                !isBluetoothMicBusy()
+            val waitedMs = SystemClock.elapsedRealtime() - a2dpHoldStartedAt
+            if (!force && !routeReady && waitedMs < 15_000L) {
+                // Route flapped again after the verify (observed on HyperOS 4):
+                // keep STREAM_MUSIC at 0 instead of restoring it onto a dead
+                // A2DP route / the phone speaker, and re-check shortly.
+                Log.i(
+                    "GemaCastMic",
+                    "A2DP media restore hold deferred: route not stable after ${waitedMs} ms",
+                )
+                scheduleMediaRestoreHoldRelease("deferred: $reason", 500L, force = false)
+                return@Runnable
+            }
+            Log.i(
+                "GemaCastMic",
+                "A2DP media restore hold releasing (force=$force routeReady=$routeReady waited=${waitedMs}ms): $reason",
+            )
+            MicrophoneCapture.releaseMediaRestoreHold(reason)
+            restoreMediaAfterA2dpRebuild(reason)
+        }
+        mediaRestoreHoldReleaseRunnable = release
+        outputRouteHandler.postDelayed(release, delayMs)
+        Log.i("GemaCastMic", "A2DP media restore hold release scheduled in ${delayMs} ms: $reason")
+    }
+
+    private fun cancelEarlyOutputGateOpen() {
+        a2dpEarlyGateOpenRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpEarlyGateOpenRunnable = null
+    }
+
+    /**
+     * Open the sample gate shortly after the rebuilt output stream is requested,
+     * instead of waiting for the 1.6 s A2DP profile verify. The hold itself stays
+     * active until verify, and A2DP removal closes the gate again, so a route flap
+     * still cannot leak through the phone speaker.
+     */
+    private fun scheduleEarlyOutputGateOpen(token: Long, attempt: Int, delayMs: Long = 300L) {
+        cancelEarlyOutputGateOpen()
+        val runnable = Runnable {
+            a2dpEarlyGateOpenRunnable = null
+            if (token != a2dpReconnectToken) return@Runnable
+            val gen = a2dpReconnectReleasedGeneration
+            if (gen != microphoneCaptureGeneration) return@Runnable
+            if (!isRunning) return@Runnable
+            if (!MicrophoneCapture.isMediaRestoreHeldForA2dp()) return@Runnable
+            if (isBluetoothMicBusy()) {
+                Log.i("GemaCastMic", "A2DP early gate open skipped: Bluetooth mic busy")
+                return@Runnable
+            }
+            val proxy = a2dpProfileProxy
+            val device = a2dpProfileDevice
+            val state = if (proxy != null && device != null) {
+                try { proxy.getConnectionState(device) } catch (_: Exception) { -1 }
+            } else -1
+            val a2dpActive = hasA2dpOutput()
+            val mode = audioMode()
+            val ok = state == BluetoothProfile.STATE_CONNECTED &&
+                a2dpActive && mode == AudioManager.MODE_NORMAL
+            if (!ok) {
+                Log.i(
+                    "GemaCastMic",
+                    "A2DP early gate open deferred: state=${a2dpConnectionStateName(state)} " +
+                        "a2dp=$a2dpActive mode=$mode attempt=$attempt",
+                )
+                return@Runnable
+            }
+            Log.i(
+                "GemaCastMic",
+                "A2DP early gate open ok=true state=connected a2dp=true mode=0 " +
+                    "attempt=$attempt; hold kept until verify",
+            )
+            restoreMediaAfterA2dpRebuild("early rebuilt stream on A2DP attempt=$attempt")
+        }
+        a2dpEarlyGateOpenRunnable = runnable
+        outputRouteHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun cancelScheduledMediaRestoreHoldRelease() {
+        mediaRestoreHoldReleaseRunnable?.let(outputRouteHandler::removeCallbacks)
+        mediaRestoreHoldReleaseRunnable = null
+    }
+
+    private fun releaseMediaRestoreHoldNow(reason: String) {
+        cancelScheduledMediaRestoreHoldRelease()
+        MicrophoneCapture.releaseMediaRestoreHold(reason)
+        restoreMediaAfterA2dpRebuild(reason)
+        a2dpHoldStartedAt = 0L
+    }
+
+    /**
+     * Root fix for the post-mic phone-speaker leak: ask Rust to gate AudioGo's
+     * own playback samples to pure zeros for the whole Bluetooth A2DP recovery
+     * window, instead of muting system STREAM_MUSIC.
+     *
+     * Why not system mute: HyperOS 4 keeps separate STREAM_MUSIC volume buckets
+     * per output device (A2DP ~30, speaker ~70). setStreamVolume(0) only zeroed
+     * the A2DP bucket, and even ADJUST_MUTE (3.5) was reset to unmuted while the
+     * A2DP profile was reconnecting, so the old/new AudioTrack still played out
+     * of the speaker for ~0.6-0.8 s. Gating the source samples works regardless
+     * of routing and never touches other apps' volume (e.g. Douyin).
+     */
+    private fun muteMediaForA2dpRebuild(generation: Long, reason: String = "A2DP rebuild") {
+        if (generation != microphoneCaptureGeneration) return
+        if (!MicrophoneCapture.isMediaRestoreHeldForA2dp()) return
+        val changed = !outputGateClosedForMic
+        outputGateClosedForMic = true
+        // Queue on the single FIFO gate worker: off the main thread, strictly
+        // before any later unmute command, normally delivered within a few ms.
+        outputGateExecutor.execute {
+            val sent = sendUdpCommandNow("OUTPUT_SILENCE_FOR_MIC")
+            if (changed) {
+                Log.i(
+                    "GemaCastMic",
+                    "AudioGo output gate CLOSED for Bluetooth mic cleanup " +
+                        "(sent=$sent): $reason",
+                )
+            }
+        }
+    }
+
+    private fun restoreMediaAfterA2dpRebuild(reason: String) {
+        a2dpRebuildMuteRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpRebuildMuteRunnable = null
+        if (!outputGateClosedForMic) return
+        outputGateClosedForMic = false
+        outputGateExecutor.execute {
+            val sent = sendUdpCommandNow("OUTPUT_UNMUTE_AFTER_MIC")
+            Log.i(
+                "GemaCastMic",
+                "AudioGo output gate OPEN after Bluetooth mic cleanup (sent=$sent): $reason",
+            )
+        }
+    }
+
+    private fun cancelPendingA2dpBounceForNewCapture() {
+        val hadPendingRestore = a2dpRouteRestoreRunnable != null
+        val hadReadyRetry = a2dpReadyRetryRunnable != null
+        val hadProfileReconnect = a2dpReconnectPending
+        cancelScheduledMediaRestoreHoldRelease()
+        cancelEarlyOutputGateOpen()
+        restoreMediaAfterA2dpRebuild("newer microphone capture started")
+        a2dpHoldStartedAt = 0L
+        a2dpRouteRestoreRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpRouteRestoreRunnable = null
+        a2dpReadyRetryRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpReadyRetryRunnable = null
+        a2dpBounceVerifyRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpBounceVerifyRunnable = null
+        a2dpRouteBouncePending = false
+        a2dpBounceAttempts = 0
+        cancelA2dpProfileReconnect("newer microphone capture started")
+        a2dpReconnectAttempts = 0
+        if (hadPendingRestore || hadReadyRetry || hadProfileReconnect) {
+            Log.i("GemaCastMic", "A2DP recovery cancelled: newer microphone capture started")
+        }
+    }
+
+    private fun restoreA2dpAfterBuiltinFallback() {
+        if (a2dpReconnectPending) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            hasBluetoothConnectPermission()
+        ) {
+            val proxy = a2dpProfileProxy
+            val device = a2dpProfileDevice
+            if (proxy != null && device != null) {
+                val state = try {
+                    proxy.getConnectionState(device)
+                } catch (_: Exception) { -1 }
+                if (state != BluetoothProfile.STATE_CONNECTED) {
+                    val ok = invokeA2dpProfileMethod(proxy, "connect", device)
+                    Log.i("GemaCastMic", "A2DP profile restored after built-in fallback ok=$ok")
+                    scheduleOutputDeviceCheck(600L, force = true)
+                    return
+                }
+            }
+        }
+        if (!a2dpRouteSuspendedByBounce || a2dpRouteBouncePending) return
+        try {
+            @Suppress("DEPRECATION")
+            audioManager.setBluetoothA2dpOn(true)
+        } catch (error: Exception) {
+            Log.w("GemaCastMic", "A2DP route restore failed after built-in fallback", error)
+        }
+        a2dpRouteSuspendedByBounce = false
+        Log.i("GemaCastMic", "A2DP media route restored after built-in fallback")
+        scheduleOutputDeviceCheck(600L, force = true)
+    }
+
+    private fun scheduleA2dpRestoreWatchdog() {
+        if (!a2dpRouteSuspendedByBounce) return
+        outputRouteHandler.postDelayed({
+            if (!a2dpRouteSuspendedByBounce || a2dpRouteBouncePending) return@postDelayed
+            if (microphoneCapture?.isRunning == true) return@postDelayed
+            try {
+                @Suppress("DEPRECATION")
+                audioManager.setBluetoothA2dpOn(true)
+            } catch (_: Exception) {}
+            a2dpRouteSuspendedByBounce = false
+            Log.i("GemaCastMic", "A2DP media route restored by idle watchdog")
+            scheduleOutputDeviceCheck(200L, force = true)
+        }, 1_800L)
+    }
+
+    private fun audioMode(): Int = try {
+        audioManager.mode
+    } catch (_: Exception) {
+        AudioManager.MODE_NORMAL
+    }
+
+    private fun hasA2dpOutput(): Boolean = try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+    } catch (_: Exception) {
+        false
+    }
+
+    // After HFP/SCO releases, HyperOS can start the A2DP stream in an offloaded
+    // state where the HAL reports signal but the glasses stay silent until the
+    // Bluetooth link is reconnected. Cycling the media route away from A2DP and
+    // back forcibly stops and restarts the A2DP stream without touching pairing.
+    // Right after SCO release A2DP or MODE_NORMAL may not be ready yet; poll for
+    // it instead of skipping the bounce (which rebuilt AAudio on an uncycled
+    // A2DP stream and left the glasses silent).
+    private fun bounceBluetoothA2dpRouteAfterMic(
+        releasedGeneration: Long,
+        resetAttempts: Boolean = true,
+    ) {
+        if (releasedGeneration != microphoneCaptureGeneration) {
+            Log.i("GemaCastMic", "A2DP route bounce skipped: newer microphone capture active")
+            return
+        }
+        muteMediaForA2dpRebuild(releasedGeneration)
+        if (a2dpRouteBouncePending) return
+        if (resetAttempts) a2dpBounceAttempts = 0
+        if (a2dpRouteSuspendedByBounce) {
+            // A previous bounce was cancelled by a newer capture and left A2DP
+            // disabled. Restore it before waiting for the route to reappear.
+            try {
+                @Suppress("DEPRECATION")
+                audioManager.setBluetoothA2dpOn(true)
+            } catch (_: Exception) {}
+            a2dpRouteSuspendedByBounce = false
+        }
+        // The A2DP profile handshake (connect + codec config) is the slowest
+        // part of the post-mic return (~2.3 s on HyperOS 4). Start it as soon
+        // as SCO is torn down instead of first waiting for AudioService to
+        // expose an A2DP route (which only happens at the very end of that
+        // handshake anyway). waitForA2dpRouteThenRebuild() still gates the
+        // output rebuild on the real route, so this only overlaps the wait.
+        // (Verified on device: waiting for SCO state 10 before reconnecting
+        // delayed the total return from ~3.4 s to ~4.2 s because the profile
+        // handshake no longer overlapped SCO teardown.)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            hasBluetoothConnectPermission() &&
+            bluetoothAdapterOrNull()?.isEnabled == true
+        ) {
+            Log.i("GemaCastMic", "SCO released -> starting A2DP profile reconnect immediately")
+            startA2dpProfileReconnect(releasedGeneration, resetAttempts)
+            return
+        }
+        val a2dpActive = hasA2dpOutput()
+        val mode = audioMode()
+        if (!a2dpActive || mode != AudioManager.MODE_NORMAL) {
+            Log.i(
+                "GemaCastMic",
+                "A2DP route not ready after SCO release (a2dp=$a2dpActive mode=$mode); waiting before bounce",
+            )
+            scheduleA2dpReadyBounce(releasedGeneration, 0L)
+            return
+        }
+        startA2dpRecoveryAfterMic(releasedGeneration)
+    }
+
+    private fun scheduleA2dpReadyBounce(releasedGeneration: Long, waitedMs: Long) {
+        if (releasedGeneration != microphoneCaptureGeneration) {
+            Log.i("GemaCastMic", "A2DP route bounce skipped: newer microphone capture active")
+            return
+        }
+        a2dpReadyRetryRunnable?.let(outputRouteHandler::removeCallbacks)
+        val pollMs = 150L
+        val timeoutMs = 2_500L
+        if (waitedMs >= timeoutMs) {
+            a2dpReadyRetryRunnable = null
+            if (releasedGeneration != microphoneCaptureGeneration) return
+            if (!isRunning) return
+            Log.w(
+                "GemaCastMic",
+                "A2DP route still not ready after ${waitedMs} ms; restoring route without bounce",
+            )
+            restoreA2dpAfterDeferredTimeout(releasedGeneration)
+            return
+        }
+        val retry = Runnable {
+            a2dpReadyRetryRunnable = null
+            if (releasedGeneration != microphoneCaptureGeneration) {
+                Log.i("GemaCastMic", "A2DP route bounce skipped: newer microphone capture active")
+                return@Runnable
+            }
+            if (!isRunning) return@Runnable
+            val a2dpActive = hasA2dpOutput()
+            val mode = audioMode()
+            if (a2dpActive && mode == AudioManager.MODE_NORMAL) {
+                Log.i(
+                    "GemaCastMic",
+                    "A2DP route ready after ${waitedMs + pollMs} ms; starting post-mic recovery",
+                )
+                startA2dpRecoveryAfterMic(releasedGeneration)
+            } else {
+                scheduleA2dpReadyBounce(releasedGeneration, waitedMs + pollMs)
+            }
+        }
+        a2dpReadyRetryRunnable = retry
+        outputRouteHandler.postDelayed(retry, pollMs)
+    }
+
+    private fun restoreA2dpAfterDeferredTimeout(releasedGeneration: Long) {
+        if (releasedGeneration != microphoneCaptureGeneration) return
+        if (a2dpRouteRestoreRunnable != null || a2dpRouteBouncePending || a2dpReconnectPending) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            hasBluetoothConnectPermission() &&
+            bluetoothAdapterOrNull()?.isEnabled == true
+        ) {
+            Log.i(
+                "GemaCastMic",
+                "A2DP route still not ready after wait timeout; trying direct profile reconnect",
+            )
+            startA2dpProfileReconnect(releasedGeneration)
+            return
+        }
+        try {
+            @Suppress("DEPRECATION")
+            audioManager.setBluetoothA2dpOn(true)
+        } catch (error: Exception) {
+            Log.w("GemaCastMic", "A2DP route restore failed after deferred timeout", error)
+        }
+        a2dpRouteSuspendedByBounce = false
+        Log.i("GemaCastMic", "A2DP media route ensured after wait timeout -> output rebuild scheduled in 300 ms")
+        scheduleOutputDeviceCheck(300L, force = true)
+    }
+
+    private fun startA2dpRouteBounce(releasedGeneration: Long) {
+        if (releasedGeneration != microphoneCaptureGeneration) {
+            Log.i("GemaCastMic", "A2DP route bounce skipped: newer microphone capture active")
+            return
+        }
+        MicrophoneCapture.holdMediaRestoreForA2dp("A2DP route bounce")
+        if (a2dpRouteBouncePending) return
+        a2dpRouteBouncePending = true
+        a2dpRouteSuspendedByBounce = true
+        a2dpBounceAttempts += 1
+        val attempt = a2dpBounceAttempts
+        Log.i(
+            "GemaCastMic",
+            "SCO released -> cycling A2DP media route before rebuild (attempt=$attempt)",
+        )
+        try {
+            @Suppress("DEPRECATION")
+            audioManager.setBluetoothA2dpOn(false)
+        } catch (error: Exception) {
+            Log.w("GemaCastMic", "A2DP route bounce could not leave A2DP", error)
+        }
+        val restore = Runnable {
+            a2dpRouteRestoreRunnable = null
+            // A newer Bluetooth capture may start inside the 450 ms quiet
+            // window, possibly before cancelPendingA2dpBounceForNewCapture()
+            // could see this Runnable. Never restore A2DP over that capture:
+            // its own route release, built-in fallback or the idle watchdog
+            // will bring A2DP back.
+            val newerCapture = releasedGeneration != microphoneCaptureGeneration
+            val bluetoothMicBusy = newerCapture || (
+                microphoneCapture?.isRunning == true &&
+                    (microphoneInputBluetooth || audioMode() != AudioManager.MODE_NORMAL)
+                )
+            if (bluetoothMicBusy) {
+                a2dpRouteBouncePending = false
+                Log.i(
+                    "GemaCastMic",
+                    if (newerCapture) "A2DP route bounce skipped: newer microphone capture active"
+                    else "A2DP route restore skipped: newer Bluetooth capture active",
+                )
+                return@Runnable
+            }
+            try {
+                @Suppress("DEPRECATION")
+                audioManager.setBluetoothA2dpOn(true)
+            } catch (error: Exception) {
+                Log.w("GemaCastMic", "A2DP route bounce could not restore A2DP", error)
+            }
+            a2dpRouteBouncePending = false
+            a2dpRouteSuspendedByBounce = false
+            Log.i(
+                "GemaCastMic",
+                "A2DP media route restored -> output rebuild scheduled in 600 ms (attempt=$attempt)",
+            )
+            scheduleOutputDeviceCheck(600L, force = true)
+            scheduleA2dpBounceVerify(releasedGeneration)
+        }
+        a2dpRouteRestoreRunnable = restore
+        outputRouteHandler.postDelayed(restore, 450L)
+    }
+
+    private fun scheduleA2dpBounceVerify(releasedGeneration: Long) {
+        a2dpBounceVerifyRunnable?.let(outputRouteHandler::removeCallbacks)
+        val verify = Runnable {
+            a2dpBounceVerifyRunnable = null
+            if (releasedGeneration != microphoneCaptureGeneration) {
+                Log.i("GemaCastMic", "A2DP post-mic verify skipped: newer microphone capture active")
+                return@Runnable
+            }
+            if (!isRunning) return@Runnable
+            if (microphoneCapture?.isRunning == true &&
+                (microphoneInputBluetooth || audioMode() != AudioManager.MODE_NORMAL)
+            ) {
+                return@Runnable
+            }
+            val a2dpActive = hasA2dpOutput()
+            val mode = audioMode()
+            val mediaVolume = try {
+                audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            } catch (_: Exception) {
+                -1
+            }
+            val mediaMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                try { audioManager.isStreamMute(AudioManager.STREAM_MUSIC) } catch (_: Exception) { false }
+            } else false
+            val ok = a2dpActive && mode == AudioManager.MODE_NORMAL
+            Log.i(
+                "GemaCastMic",
+                "A2DP post-mic verify ok=$ok attempt=$a2dpBounceAttempts " +
+                    "a2dp=$a2dpActive mode=$mode mediaVol=$mediaVolume muted=$mediaMuted",
+            )
+            if (ok) {
+                val verifiedAttempt = a2dpBounceAttempts
+                a2dpBounceAttempts = 0
+                scheduleMediaRestoreHoldRelease(
+                    "A2DP post-mic verify ok attempt=$verifiedAttempt",
+                    0L,
+                )
+            } else if (a2dpBounceAttempts < 2) {
+                Log.w("GemaCastMic", "A2DP post-mic route not settled; retrying bounce")
+                bounceBluetoothA2dpRouteAfterMic(releasedGeneration, resetAttempts = false)
+            }
+        }
+        a2dpBounceVerifyRunnable = verify
+        outputRouteHandler.postDelayed(verify, 1_600L)
+    }
+
+    private fun hasBluetoothConnectPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun bluetoothAdapterOrNull(): BluetoothAdapter? = try {
+        (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun isBluetoothMicBusy(): Boolean =
+        microphoneCapture?.isRunning == true &&
+            (microphoneInputBluetooth || audioMode() != AudioManager.MODE_NORMAL)
+
+    private fun startA2dpRecoveryAfterMic(releasedGeneration: Long) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (hasBluetoothConnectPermission()) {
+                startA2dpProfileReconnect(releasedGeneration)
+                return
+            }
+            Log.w(
+                "GemaCastMic",
+                "BLUETOOTH_CONNECT not granted; using legacy A2DP rebuild path",
+            )
+        }
+        startA2dpRouteBounce(releasedGeneration)
+    }
+
+    private fun cancelA2dpProfileReconnect(reason: String) {
+        val hadPending = a2dpReconnectPending ||
+            a2dpReconnectStepRunnable != null ||
+            a2dpReconnectVerifyRunnable != null
+        a2dpReconnectToken += 1
+        a2dpReconnectStepRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpReconnectStepRunnable = null
+        a2dpReconnectVerifyRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpReconnectVerifyRunnable = null
+        a2dpRouteReadyRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpRouteReadyRunnable = null
+        cancelEarlyOutputGateOpen()
+        a2dpReconnectPending = false
+        a2dpReconnectPhase = "idle"
+        if (hadPending) {
+            Log.i("GemaCastMic", "A2DP profile reconnect cancelled: $reason")
+        }
+    }
+
+    private fun startA2dpProfileReconnect(
+        releasedGeneration: Long,
+        resetAttempts: Boolean = true,
+    ) {
+        if (releasedGeneration != microphoneCaptureGeneration) {
+            Log.i("GemaCastMic", "A2DP profile reconnect skipped: newer microphone capture active")
+            return
+        }
+        MicrophoneCapture.holdMediaRestoreForA2dp("A2DP profile reconnect")
+        cancelEarlyOutputGateOpen()
+        muteMediaForA2dpRebuild(releasedGeneration)
+        if (a2dpReconnectPending) return
+        if (resetAttempts) a2dpReconnectAttempts = 0
+        a2dpReconnectAttempts += 1
+        val attempt = a2dpReconnectAttempts
+        val adapter = bluetoothAdapterOrNull()
+        if (adapter == null || !adapter.isEnabled) {
+            Log.w("GemaCastMic", "A2DP profile reconnect unavailable: adapter null/off; rebuilding")
+            scheduleOutputDeviceCheck(300L, force = true)
+            scheduleMediaRestoreHoldRelease("adapter unavailable fallback", 1_200L)
+            return
+        }
+        a2dpReconnectPending = true
+        a2dpReconnectReleasedGeneration = releasedGeneration
+        a2dpReconnectAttempt = attempt
+        a2dpReconnectToken += 1
+        a2dpReconnectPhaseStarted = SystemClock.uptimeMillis()
+        a2dpSawDisconnected = false
+        val token = a2dpReconnectToken
+        Log.i(
+            "GemaCastMic",
+            "SCO released -> reconnecting A2DP profile before output rebuild " +
+                "(attempt=$attempt proxy=${a2dpProfileProxy != null})",
+        )
+        if (a2dpProfileProxy == null) {
+            a2dpReconnectPhase = "wait_proxy"
+            val requested = try {
+                adapter.getProfileProxy(this, a2dpProfileListener, BluetoothProfile.A2DP)
+            } catch (error: Exception) {
+                Log.w("GemaCastMic", "A2DP profile proxy request failed", error)
+                false
+            }
+            if (!requested) {
+                a2dpReconnectPending = false
+                a2dpReconnectPhase = "idle"
+                Log.w("GemaCastMic", "A2DP profile proxy not requested; rebuilding on current route")
+                scheduleOutputDeviceCheck(300L, force = true)
+                scheduleMediaRestoreHoldRelease("proxy unavailable fallback", 1_200L)
+                return
+            }
+            scheduleA2dpReconnectTick(token, 120L)
+        } else {
+            a2dpReconnectPhase = "prepare"
+            scheduleA2dpReconnectTick(token, 0L)
+        }
+    }
+
+    private fun scheduleA2dpReconnectTick(token: Long, delayMs: Long) {
+        a2dpReconnectStepRunnable?.let(outputRouteHandler::removeCallbacks)
+        val tick = Runnable {
+            a2dpReconnectStepRunnable = null
+            stepA2dpProfileReconnect(token)
+        }
+        a2dpReconnectStepRunnable = tick
+        outputRouteHandler.postDelayed(tick, delayMs)
+    }
+
+    private fun stepA2dpProfileReconnect(token: Long) {
+        if (token != a2dpReconnectToken || !a2dpReconnectPending) return
+        val gen = a2dpReconnectReleasedGeneration
+        if (gen != microphoneCaptureGeneration) {
+            cancelA2dpProfileReconnect("newer microphone capture active")
+            return
+        }
+        if (!isRunning) {
+            // Mic cleanup can race app startup before playback connects (observed
+            // on 3.7): there is no stream to leak, so cancel the route cycle and
+            // release the output hold immediately instead of stalling 20 s.
+            cancelA2dpProfileReconnect("service stopped")
+            scheduleMediaRestoreHoldRelease("playback not running", 0L, force = true)
+            return
+        }
+        if (isBluetoothMicBusy()) {
+            scheduleA2dpReconnectTick(token, 120L)
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val proxy = a2dpProfileProxy
+        if (proxy == null) {
+            if (a2dpReconnectPhase != "wait_proxy") {
+                a2dpReconnectPhase = "wait_proxy"
+                a2dpReconnectPhaseStarted = now
+            }
+            if (now - a2dpReconnectPhaseStarted > 2_000L) {
+                fallbackAfterA2dpProfileReconnect("proxy_timeout")
+            } else {
+                scheduleA2dpReconnectTick(token, 100L)
+            }
+            return
+        }
+        if (a2dpReconnectPhase == "wait_proxy") {
+            a2dpReconnectPhase = "prepare"
+        }
+        when (a2dpReconnectPhase) {
+            "prepare" -> {
+                val device = try {
+                    proxy.connectedDevices.firstOrNull()
+                } catch (error: Exception) {
+                    Log.w("GemaCastMic", "A2DP connected devices unavailable", error)
+                    null
+                } ?: a2dpProfileDevice
+                if (device == null) {
+                    fallbackAfterA2dpProfileReconnect("no_a2dp_device")
+                    return
+                }
+                a2dpProfileDevice = device
+                val state = try {
+                    proxy.getConnectionState(device)
+                } catch (_: Exception) { -1 }
+                Log.i(
+                    "GemaCastMic",
+                    "A2DP profile reconnect start attempt=$a2dpReconnectAttempt " +
+                        "state=${a2dpConnectionStateName(state)}",
+                )
+                if (state == BluetoothProfile.STATE_CONNECTED) {
+                    val requested = invokeA2dpProfileMethod(proxy, "disconnect", device)
+                    Log.i("GemaCastMic", "A2DP profile disconnect requested ok=$requested")
+                    if (!requested) {
+                        fallbackAfterA2dpProfileReconnect("disconnect_rejected")
+                        return
+                    }
+                }
+                a2dpReconnectPhase = "wait_disconnected"
+                a2dpReconnectPhaseStarted = now
+                scheduleA2dpReconnectTick(token, 80L)
+            }
+            "wait_disconnected" -> {
+                val device = a2dpProfileDevice
+                if (device == null) {
+                    fallbackAfterA2dpProfileReconnect("no_a2dp_device")
+                    return
+                }
+                val state = try {
+                    proxy.getConnectionState(device)
+                } catch (_: Exception) { -1 }
+                if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                    a2dpSawDisconnected = true
+                    Log.i(
+                        "GemaCastMic",
+                        "A2DP profile disconnected in ${now - a2dpReconnectPhaseStarted} ms",
+                    )
+                    a2dpReconnectPhase = "connect"
+                    scheduleA2dpReconnectTick(token, 30L)
+                } else if (a2dpSawDisconnected && state == BluetoothProfile.STATE_CONNECTED) {
+                    finishA2dpProfileReconnect(token)
+                } else if (now - a2dpReconnectPhaseStarted > 2_000L) {
+                    Log.w(
+                        "GemaCastMic",
+                        "A2DP disconnect timeout state=${a2dpConnectionStateName(state)}",
+                    )
+                    fallbackAfterA2dpProfileReconnect("disconnect_timeout")
+                } else {
+                    scheduleA2dpReconnectTick(token, 80L)
+                }
+            }
+            "connect" -> {
+                val device = a2dpProfileDevice
+                if (device == null) {
+                    fallbackAfterA2dpProfileReconnect("no_a2dp_device")
+                    return
+                }
+                val state = try {
+                    proxy.getConnectionState(device)
+                } catch (_: Exception) { -1 }
+                if (state == BluetoothProfile.STATE_CONNECTED) {
+                    finishA2dpProfileReconnect(token)
+                    return
+                }
+                if (state == BluetoothProfile.STATE_CONNECTING) {
+                    a2dpReconnectPhase = "wait_connected"
+                    a2dpReconnectPhaseStarted = now
+                    scheduleA2dpReconnectTick(token, 150L)
+                    return
+                }
+                val requested = invokeA2dpProfileMethod(proxy, "connect", device)
+                Log.i(
+                    "GemaCastMic",
+                    "A2DP profile connect requested ok=$requested state=${a2dpConnectionStateName(state)}",
+                )
+                if (!requested) {
+                    fallbackAfterA2dpProfileReconnect("connect_rejected")
+                    return
+                }
+                a2dpReconnectPhase = "wait_connected"
+                a2dpReconnectPhaseStarted = now
+                scheduleA2dpReconnectTick(token, 150L)
+            }
+            "wait_connected" -> {
+                val device = a2dpProfileDevice
+                if (device == null) {
+                    fallbackAfterA2dpProfileReconnect("no_a2dp_device")
+                    return
+                }
+                val state = try {
+                    proxy.getConnectionState(device)
+                } catch (_: Exception) { -1 }
+                if (state == BluetoothProfile.STATE_CONNECTED) {
+                    Log.i(
+                        "GemaCastMic",
+                        "A2DP profile connected in ${now - a2dpReconnectPhaseStarted} ms",
+                    )
+                    finishA2dpProfileReconnect(token)
+                } else if (now - a2dpReconnectPhaseStarted > 4_500L) {
+                    Log.w(
+                        "GemaCastMic",
+                        "A2DP reconnect timeout state=${a2dpConnectionStateName(state)}",
+                    )
+                    fallbackAfterA2dpProfileReconnect("connect_timeout")
+                } else {
+                    scheduleA2dpReconnectTick(token, 150L)
+                }
+            }
+            else -> scheduleA2dpReconnectTick(token, 100L)
+        }
+    }
+
+    private fun finishA2dpProfileReconnect(token: Long) {
+        if (token != a2dpReconnectToken) return
+        a2dpReconnectPending = false
+        a2dpReconnectPhase = "done"
+        val attempt = a2dpReconnectAttempt
+        Log.i(
+            "GemaCastMic",
+            "A2DP profile reconnect done attempt=$attempt; waiting for A2DP route before output rebuild",
+        )
+        waitForA2dpRouteThenRebuild(token, attempt, 0L, sawAbsent = false)
+    }
+
+    /**
+     * The profile can report CONNECTED while AudioService has not yet routed
+     * media back to A2DP (observed 1.7-3.1 s later on HyperOS 4). Worse,
+     * getDevices(OUTPUTS) can still list the old A2DP entry until AudioService
+     * processes our disconnect, so a bare "A2DP is listed" check is a false
+     * positive and rebuilding there binds Oboe to the wrong route. Wait until
+     * AudioService has first removed A2DP (disconnect handled) and then
+     * re-listed it (new connection active), then rebuild exactly once.
+     */
+    private fun waitForA2dpRouteThenRebuild(
+        token: Long,
+        attempt: Int,
+        waitedMs: Long,
+        sawAbsent: Boolean,
+    ) {
+        if (token != a2dpReconnectToken) return
+        val gen = a2dpReconnectReleasedGeneration
+        if (gen != microphoneCaptureGeneration) {
+            Log.i("GemaCastMic", "A2DP post-reconnect rebuild skipped: newer microphone capture active")
+            return
+        }
+        if (!isRunning) return
+        val a2dpListed = hasA2dpOutput()
+        val sawAbsentNow = sawAbsent || !a2dpListed
+        val mode = audioMode()
+        if (waitedMs > 0L && waitedMs % 800L == 0L) {
+            @Suppress("DEPRECATION")
+            val scoOn = try { audioManager.isBluetoothScoOn } catch (_: Exception) { false }
+            Log.i(
+                "GemaCastMic",
+                "A2DP route wait ${waitedMs}ms listed=$a2dpListed sawAbsent=$sawAbsentNow " +
+                    "mode=$mode scoOn=$scoOn micBusy=${isBluetoothMicBusy()}",
+            )
+        }
+        if (a2dpListed && sawAbsentNow && mode == AudioManager.MODE_NORMAL && !isBluetoothMicBusy()) {
+            Log.i(
+                "GemaCastMic",
+                "A2DP route ready after ${waitedMs} ms post-reconnect; rebuilding output",
+            )
+            a2dpRouteReadyRunnable = null
+            a2dpPostReconnectSettleUntil = SystemClock.uptimeMillis() + 2_500L
+            scheduleOutputDeviceCheck(0L, force = true)
+            scheduleEarlyOutputGateOpen(token, attempt)
+            scheduleA2dpProfileVerify(token, attempt, 1_600L)
+            return
+        }
+        val timeoutMs = 3_500L
+        if (waitedMs >= timeoutMs) {
+            a2dpRouteReadyRunnable = null
+            Log.w(
+                "GemaCastMic",
+                "A2DP route not ready after ${waitedMs} ms post-reconnect " +
+                    "(listed=$a2dpListed sawAbsent=$sawAbsentNow mode=$mode); rebuilding anyway",
+            )
+            a2dpPostReconnectSettleUntil = SystemClock.uptimeMillis() + 2_500L
+            scheduleOutputDeviceCheck(0L, force = true)
+            scheduleEarlyOutputGateOpen(token, attempt)
+            scheduleA2dpProfileVerify(token, attempt, 1_200L)
+            return
+        }
+        val pollMs = 40L
+        val next = Runnable {
+            waitForA2dpRouteThenRebuild(token, attempt, waitedMs + pollMs, sawAbsentNow)
+        }
+        a2dpRouteReadyRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpRouteReadyRunnable = next
+        outputRouteHandler.postDelayed(next, pollMs)
+    }
+
+    private fun scheduleA2dpProfileVerify(token: Long, attempt: Int, delayMs: Long = 1_600L) {
+        a2dpReconnectVerifyRunnable?.let(outputRouteHandler::removeCallbacks)
+        val verify = Runnable {
+            a2dpReconnectVerifyRunnable = null
+            if (token != a2dpReconnectToken) return@Runnable
+            val gen = a2dpReconnectReleasedGeneration
+            if (gen != microphoneCaptureGeneration) {
+                Log.i("GemaCastMic", "A2DP profile verify skipped: newer microphone capture active")
+                return@Runnable
+            }
+            if (!isRunning) return@Runnable
+            val proxy = a2dpProfileProxy
+            val device = a2dpProfileDevice
+            val state = if (proxy != null && device != null) {
+                try { proxy.getConnectionState(device) } catch (_: Exception) { -1 }
+            } else -1
+            val playing = if (proxy != null && device != null) {
+                try {
+                    (proxy as? BluetoothA2dp)?.isA2dpPlaying(device) ?: false
+                } catch (_: Exception) { false }
+            } else false
+            val a2dpActive = hasA2dpOutput()
+            val mode = audioMode()
+            val mediaVolume = try {
+                audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            } catch (_: Exception) { -1 }
+            val mediaMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                try { audioManager.isStreamMute(AudioManager.STREAM_MUSIC) } catch (_: Exception) { false }
+            } else false
+            val ok = state == BluetoothProfile.STATE_CONNECTED &&
+                a2dpActive && mode == AudioManager.MODE_NORMAL
+            Log.i(
+                "GemaCastMic",
+                "A2DP profile verify ok=$ok state=${a2dpConnectionStateName(state)} " +
+                    "playing=$playing a2dp=$a2dpActive mode=$mode mediaVol=$mediaVolume " +
+                    "muted=$mediaMuted attempt=$attempt",
+            )
+            if (ok) {
+                a2dpReconnectAttempts = 0
+                scheduleMediaRestoreHoldRelease(
+                    "A2DP profile verify ok attempt=$attempt",
+                    0L,
+                )
+            } else if (attempt < 2) {
+                Log.w("GemaCastMic", "A2DP profile verify not settled; retrying reconnect")
+                startA2dpProfileReconnect(gen, resetAttempts = false)
+            }
+        }
+        a2dpReconnectVerifyRunnable = verify
+        outputRouteHandler.postDelayed(verify, delayMs)
+    }
+
+    private fun fallbackAfterA2dpProfileReconnect(reason: String) {
+        Log.w("GemaCastMic", "A2DP profile reconnect failed: $reason; rebuilding on current route")
+        val proxy = a2dpProfileProxy
+        val device = a2dpProfileDevice
+        cancelA2dpProfileReconnect("fallback:$reason")
+        if (proxy != null && device != null) {
+            val state = try {
+                proxy.getConnectionState(device)
+            } catch (_: Exception) { -1 }
+            if (state != BluetoothProfile.STATE_CONNECTED) {
+                invokeA2dpProfileMethod(proxy, "connect", device)
+            }
+        }
+        try {
+            @Suppress("DEPRECATION")
+            audioManager.setBluetoothA2dpOn(true)
+        } catch (_: Exception) {}
+        scheduleOutputDeviceCheck(300L, force = true)
+        scheduleMediaRestoreHoldRelease("A2DP reconnect failed fallback", 1_200L)
+    }
+
+    private fun invokeA2dpProfileMethod(
+        proxy: BluetoothProfile,
+        methodName: String,
+        device: BluetoothDevice,
+    ): Boolean {
+        return try {
+            val method = proxy.javaClass.getMethod(methodName, BluetoothDevice::class.java)
+            (method.invoke(proxy, device) as? Boolean) ?: false
+        } catch (error: Throwable) {
+            val cause = if (error is java.lang.reflect.InvocationTargetException) {
+                error.targetException ?: error
+            } else {
+                error
+            }
+            Log.w(
+                "GemaCastMic",
+                "A2DP profile $methodName failed: ${cause.javaClass.simpleName}: ${cause.message}",
+            )
+            false
+        }
+    }
+
+    private fun a2dpConnectionStateName(state: Int): String = when (state) {
+        BluetoothProfile.STATE_DISCONNECTED -> "disconnected"
+        BluetoothProfile.STATE_CONNECTING -> "connecting"
+        BluetoothProfile.STATE_CONNECTED -> "connected"
+        BluetoothProfile.STATE_DISCONNECTING -> "disconnecting"
+        else -> "unknown($state)"
     }
 
     // Creates the media session if this service is not currently holding one.
@@ -484,24 +1695,35 @@ class GemaCastService : Service() {
     private fun sendUdpCommand(command: String) {
         scope.launch {
             try {
-                val ipcPortFile = java.io.File(cacheDir, ".ipc_port")
-                if (ipcPortFile.exists()) {
-                    val lastModified = ipcPortFile.lastModified()
-                    if (cachedIpcPort == null || lastModified > lastIpcPortFileTime) {
-                        cachedIpcPort = ipcPortFile.readText().trim().toIntOrNull()
-                        lastIpcPortFileTime = lastModified
-                    }
-                }
-                val port = cachedIpcPort ?: return@launch
-                
-                DatagramSocket().use { socket ->
-                    val data = command.toByteArray()
-                    val packet = DatagramPacket(data, data.size, InetAddress.getByName("127.0.0.1"), port)
-                    socket.send(packet)
-                }
+                sendUdpCommandNow(command)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        }
+    }
+
+    @Synchronized
+    private fun sendUdpCommandNow(command: String): Boolean {
+        return try {
+            val ipcPortFile = java.io.File(cacheDir, ".ipc_port")
+            if (ipcPortFile.exists()) {
+                val lastModified = ipcPortFile.lastModified()
+                if (cachedIpcPort == null || lastModified > lastIpcPortFileTime) {
+                    cachedIpcPort = ipcPortFile.readText().trim().toIntOrNull()
+                    lastIpcPortFileTime = lastModified
+                }
+            }
+            val port = cachedIpcPort ?: return false
+
+            DatagramSocket().use { socket ->
+                val data = command.toByteArray()
+                val packet = DatagramPacket(data, data.size, InetAddress.getByName("127.0.0.1"), port)
+                socket.send(packet)
+            }
+            true
+        } catch (e: Exception) {
+            Log.w("GemaCastMic", "UDP command $command failed: ${e.javaClass.simpleName}: ${e.message}")
+            false
         }
     }
 
@@ -671,6 +1893,7 @@ class GemaCastService : Service() {
         microphoneCapture = null
         try { capture?.stop() } catch (_: Exception) {}
         resetMicrophoneState()
+        scheduleA2dpRestoreWatchdog()
     }
 
     private fun startMicrophoneCapture(host: String, port: Int, config: MicrophoneConfig) {
@@ -685,6 +1908,9 @@ class GemaCastService : Service() {
             return
         }
 
+        microphoneCaptureGeneration += 1
+        val captureGeneration = microphoneCaptureGeneration
+        cancelPendingA2dpBounceForNewCapture()
         microphoneAutoResume = config.autoResume
         microphonePreferBluetoothMic = config.preferBluetoothMic
         resetMicrophoneState()
@@ -764,7 +1990,23 @@ class GemaCastService : Service() {
                             (microphoneActive || microphoneCapture?.isRunning == true || microphoneAutoArmed)
                         ) refreshForegroundNotification()
                     }
+                    if (!bluetooth) {
+                        outputRouteHandler.post { restoreA2dpAfterBuiltinFallback() }
+                    }
                 }
+            },
+            onBluetoothCleanupStarting = {
+                android.util.Log.i(
+                    "GemaCastMic",
+                    "Bluetooth post-capture cleanup starting -> early A2DP profile reconnect",
+                )
+                MicrophoneCapture.holdMediaRestoreForA2dp("bluetooth cleanup starting")
+                a2dpHoldStartedAt = SystemClock.elapsedRealtime()
+                // Close the native output gate immediately on the capture thread
+                // (before A2DP disconnect is even requested on the main handler).
+                muteMediaForA2dpRebuild(captureGeneration, "bluetooth cleanup starting")
+                scheduleMediaRestoreHoldRelease("safety timeout", 20_000L, force = true)
+                outputRouteHandler.post { startA2dpProfileReconnect(captureGeneration) }
             },
             onBluetoothRouteReleased = {
                 // MIUI leaves the existing AAudio track attached to the dead SCO
@@ -772,8 +2014,11 @@ class GemaCastService : Service() {
                 // lets A2DP reconnect first; rebuilding after 150 ms (old 1.9)
                 // attached the new track to a route that did not exist yet and
                 // left the phone silent until the next reconnection.
-                android.util.Log.i("GemaCastMic", "Bluetooth route released -> output route rebuild scheduled in 900 ms")
-                scheduleOutputDeviceCheck(900L, force = true)
+                android.util.Log.i("GemaCastMic", "Bluetooth route released -> A2DP route cycle before output rebuild")
+                // SCO is already torn down here; run on the main handler so the
+                // media mute and route recovery run in order without racing.
+                val gen = captureGeneration
+                outputRouteHandler.post { bounceBluetoothA2dpRouteAfterMic(gen) }
             },
         )
         captureHolder[0] = capture
@@ -1232,6 +2477,7 @@ class GemaCastService : Service() {
 
     private fun stopStreaming() {
         cancelIdleStop()
+        releaseMediaRestoreHoldNow("stopStreaming")
         // Explicit disconnect / final teardown ends both directions. Merely pausing
         // playback goes through enterDormant() and leaves the microphone untouched.
         microphoneAutoStarted = false
@@ -1304,13 +2550,61 @@ class GemaCastService : Service() {
         outputDeviceCallback = null
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
         outputDeviceCheck = null
+        outputDeviceCheckForcePending = false
+        mediaButtonReclaimRunnable?.let(outputRouteHandler::removeCallbacks)
+        mediaButtonReclaimRunnable = null
+        screenOffReceiver?.let { receiver ->
+            try {
+                unregisterReceiver(receiver)
+            } catch (_: Exception) {
+            }
+        }
+        screenOffReceiver = null
         cancelIdleStop()
         cancelAutoMicDemandTimeout()
         microphoneAutoArmed = false
         microphonePcDemand = false
         microphoneAutoStarted = false
         stopAutoMicrophoneListener()
+        releaseMediaRestoreHoldNow("service destroyed")
         releaseMicrophoneCapture()
+        a2dpRouteRestoreRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpRouteRestoreRunnable = null
+        a2dpReadyRetryRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpReadyRetryRunnable = null
+        a2dpBounceVerifyRunnable?.let(outputRouteHandler::removeCallbacks)
+        a2dpBounceVerifyRunnable = null
+        a2dpBounceAttempts = 0
+        val pendingA2dpReconnect = a2dpReconnectPending
+        cancelA2dpProfileReconnect("service destroyed")
+        a2dpReconnectAttempts = 0
+        if (pendingA2dpReconnect) {
+            val proxy = a2dpProfileProxy
+            val device = a2dpProfileDevice
+            if (proxy != null && device != null) {
+                val state = try {
+                    proxy.getConnectionState(device)
+                } catch (_: Exception) { -1 }
+                if (state != BluetoothProfile.STATE_CONNECTED) {
+                    invokeA2dpProfileMethod(proxy, "connect", device)
+                }
+            }
+        }
+        a2dpProfileProxy?.let { proxy ->
+            try {
+                bluetoothAdapterOrNull()?.closeProfileProxy(BluetoothProfile.A2DP, proxy)
+            } catch (_: Exception) {}
+        }
+        a2dpProfileProxy = null
+        a2dpProfileDevice = null
+        if (a2dpRouteBouncePending || a2dpRouteSuspendedByBounce) {
+            a2dpRouteBouncePending = false
+            a2dpRouteSuspendedByBounce = false
+            try {
+                @Suppress("DEPRECATION")
+                audioManager.setBluetoothA2dpOn(true)
+            } catch (_: Exception) {}
+        }
         super.onDestroy()
         isRunning = false
         releasePlaybackLocks()

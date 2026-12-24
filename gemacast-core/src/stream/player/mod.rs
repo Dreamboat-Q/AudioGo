@@ -13,5 +13,5 @@ mod transport;
 
 pub use listener::AudioStreamPlayer;
 pub use playback_control::PlaybackControl;
-pub use stream::PlaybackOutput;
+pub use stream::{PlaybackOutput, is_output_silenced, set_output_silenced};
 pub use telemetry::PlaybackTelemetry;
