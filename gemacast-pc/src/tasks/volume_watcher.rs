@@ -52,7 +52,9 @@ pub fn limit_downward_step(
     current: OutputVolumeState,
 ) -> OutputVolumeState {
     match previous {
-        Some(previous) if !current.muted && current.level < previous.level * MAX_DOWNWARD_STEP_RATIO => {
+        Some(previous)
+            if !current.muted && current.level < previous.level * MAX_DOWNWARD_STEP_RATIO =>
+        {
             OutputVolumeState {
                 level: previous.level * MAX_DOWNWARD_STEP_RATIO,
                 muted: current.muted,
@@ -222,8 +224,14 @@ mod tests {
 
     #[test]
     fn small_downward_and_upward_steps_pass_through() {
-        assert!((limit_downward_step(Some(state(0.8, false)), state(0.7, false)).level - 0.7).abs() < 1e-6);
-        assert!((limit_downward_step(Some(state(0.2, false)), state(0.9, false)).level - 0.9).abs() < 1e-6);
+        assert!(
+            (limit_downward_step(Some(state(0.8, false)), state(0.7, false)).level - 0.7).abs()
+                < 1e-6
+        );
+        assert!(
+            (limit_downward_step(Some(state(0.2, false)), state(0.9, false)).level - 0.9).abs()
+                < 1e-6
+        );
         // No previous reading: publish what we read.
         assert!((limit_downward_step(None, state(0.0, false)).level - 0.0).abs() < 1e-6);
     }

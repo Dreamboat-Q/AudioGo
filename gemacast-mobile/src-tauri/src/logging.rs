@@ -41,10 +41,7 @@ impl Sink {
     fn open(dir: &Path) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
         let path = dir.join(ACTIVE_NAME);
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)?;
+        let file = OpenOptions::new().create(true).append(true).open(&path)?;
         let written = file.metadata().map(|m| m.len()).unwrap_or(0);
         Ok(Self {
             dir: dir.to_path_buf(),
@@ -59,10 +56,7 @@ impl Sink {
         // Remove the old copy first so the rename succeeds on every filesystem.
         let _ = fs::remove_file(&rotated);
         fs::rename(&active, &rotated)?;
-        self.file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&active)?;
+        self.file = OpenOptions::new().create(true).append(true).open(&active)?;
         self.written = 0;
         Ok(())
     }

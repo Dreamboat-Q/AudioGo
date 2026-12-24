@@ -11,8 +11,7 @@ use tokio::sync::mpsc;
 /// off the fast path: the callback burst jumps from 4 ms (192 frames) to 20 ms
 /// (960 frames) and the granted buffer from 8 ms to 40 ms — a silent +32 ms
 /// on every resume. Opening a new stream restores the 4 ms burst.
-pub(crate) type StreamRebuilder =
-    Box<dyn FnMut() -> Result<PlaybackStream, GemaCastError> + Send>;
+pub(crate) type StreamRebuilder = Box<dyn FnMut() -> Result<PlaybackStream, GemaCastError> + Send>;
 
 pub(crate) struct PlaybackWorker;
 

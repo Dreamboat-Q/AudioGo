@@ -430,8 +430,12 @@ mod playback_gain_tests {
 
     #[test]
     fn playback_gain_clamps_to_the_supported_db_range() {
-        assert!((playback_gain_linear(-30.0).unwrap() - 10f32.powf(MIN_GAIN_DB / 20.0)).abs() < 1e-6);
-        assert!((playback_gain_linear(40.0).unwrap() - 10f32.powf(MAX_GAIN_DB / 20.0)).abs() < 1e-6);
+        assert!(
+            (playback_gain_linear(-30.0).unwrap() - 10f32.powf(MIN_GAIN_DB / 20.0)).abs() < 1e-6
+        );
+        assert!(
+            (playback_gain_linear(40.0).unwrap() - 10f32.powf(MAX_GAIN_DB / 20.0)).abs() < 1e-6
+        );
     }
 
     #[test]
@@ -441,7 +445,9 @@ mod playback_gain_tests {
         assert!((playback_gain_linear(20.0).unwrap() - 10f32.powf(20.0 / 20.0)).abs() < 1e-6);
         assert!((playback_gain_linear(-20.0).unwrap() - 10f32.powf(-20.0 / 20.0)).abs() < 1e-6);
         assert!((playback_gain_linear(12.0).unwrap() - 10f32.powf(12.0 / 20.0)).abs() < 1e-6);
-        assert!((playback_gain_linear(30.0).unwrap() - 10f32.powf(MAX_GAIN_DB / 20.0)).abs() < 1e-6);
+        assert!(
+            (playback_gain_linear(30.0).unwrap() - 10f32.powf(MAX_GAIN_DB / 20.0)).abs() < 1e-6
+        );
     }
 
     #[test]

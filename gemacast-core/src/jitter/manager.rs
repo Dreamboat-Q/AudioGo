@@ -859,8 +859,10 @@ impl JitterBufferManager {
         let target = self
             .control
             .advance(&self.config, &self.stats, raw_target, min_depth, now);
-        self.target_metric
-            .store(target.saturating_mul(MILLIS_PER_FRAME as u32), Ordering::Relaxed);
+        self.target_metric.store(
+            target.saturating_mul(MILLIS_PER_FRAME as u32),
+            Ordering::Relaxed,
+        );
 
         self.log_depth_authority(&breakdown, target, now);
 

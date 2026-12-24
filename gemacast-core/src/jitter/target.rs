@@ -1062,10 +1062,16 @@ mod tests {
         stats.record_gap(6.0, Instant::now());
 
         let raw = control.target_breakdown(&config, &stats).raw;
-        assert_eq!(raw, 7, "gap term should ask for 70ms while the buffer is at 40ms");
+        assert_eq!(
+            raw, 7,
+            "gap term should ask for 70ms while the buffer is at 40ms"
+        );
 
         control.apply_starvation_floor(&config, &stats);
-        assert_eq!(control.probe_floor, 0, "the gap term, not the floor, owns this recovery");
+        assert_eq!(
+            control.probe_floor, 0,
+            "the gap term, not the floor, owns this recovery"
+        );
         control.jump_to_floor(&config, &stats);
         assert_eq!(
             control.effective_target,
@@ -1903,7 +1909,10 @@ mod tests {
             // The evidence window calms to 2 frames: now a descent is allowed.
             control.probe_down_countdown = 0;
             control.advance(&config, &stats, 2, AUTO_MIN_DEPTH, now);
-            assert_eq!(control.ramp_goal, 2, "stale excess must still be given back");
+            assert_eq!(
+                control.ramp_goal, 2,
+                "stale excess must still be given back"
+            );
             control.ramp_countdown = 0;
             assert_eq!(
                 control.advance(&config, &stats, 2, AUTO_MIN_DEPTH, now),

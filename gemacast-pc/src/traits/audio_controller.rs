@@ -31,8 +31,7 @@ pub trait AudioController: Send + Sync {
         device_id: DeviceId,
         bitrate: Option<i32>,
         min_bitrate: Option<i32>,
-    )
-    -> Result<(), String>;
+    ) -> Result<(), String>;
 
     /// Shut down the audio engine entirely.
     async fn shutdown(&self) -> Result<(), String>;

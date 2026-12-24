@@ -123,8 +123,15 @@ impl AudioCaptureInstance {
         let encoder_generation = self.next_encoder_generation;
 
         let join_handle = tokio::spawn(async move {
-            if let Err(error) =
-                UdpAudioSender::run(pcm_rx, target_addr, encoder, bitrate, floor_bps, shutdown_rx).await
+            if let Err(error) = UdpAudioSender::run(
+                pcm_rx,
+                target_addr,
+                encoder,
+                bitrate,
+                floor_bps,
+                shutdown_rx,
+            )
+            .await
             {
                 tracing::error!("[PerTargetEncoder] {:?} failed: {}", target_addr, error);
                 let _ = failure_tx.send(StreamTaskFailure::UdpEncoder {

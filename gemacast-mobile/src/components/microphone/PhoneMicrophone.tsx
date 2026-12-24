@@ -257,7 +257,8 @@ export function PhoneMicrophone() {
       </div>
 
       <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-        全自动，不需要调参数：设置里的「手机麦克风自动开启」打开时，电脑上的微信、输入法语音输入或会议软件一用麦克风，AudioGo 会自动切到眼镜麦克风；想省电或不想后台待命，可以在设置里关掉自动开启，首页仍可用“立即开启”手动开麦。
+        全自动，不需要调参数：设置里的「手机麦克风自动开启」打开时，电脑上的微信、输入法语音输入或会议软件一用麦克风，AudioGo
+        会自动切到眼镜麦克风；想省电或不想后台待命，可以在设置里关掉自动开启，首页仍可用“立即开启”手动开麦。
         眼镜里听到一声轻巧的上行水滴提示音，就表示麦克风已就绪，可以说话；结束时响一声短促的下行水滴声，手机声音自动恢复。
         收音期间手机声音会暂时静音，摘掉眼镜会自动改用手机麦克风，增益和清晰度会按你的说话声自动学习。
       </div>
@@ -291,10 +292,7 @@ export function PhoneMicrophone() {
           <div className="flex items-center gap-2 text-xs">
             <span className="w-14 text-muted-foreground">峰值</span>
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-status-warn"
-                style={{ width: `${peak}%` }}
-              />
+              <div className="h-full rounded-full bg-status-warn" style={{ width: `${peak}%` }} />
             </div>
             <span className="w-12 text-right tabular-nums">{mic.peakDb.toFixed(0)} dB</span>
           </div>

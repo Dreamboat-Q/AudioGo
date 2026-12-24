@@ -9,8 +9,8 @@ use crate::audio::{MAX_OPUS_PACKET_SIZE, SEQ_NUM_SIZE};
 use crate::jitter::RawPacket;
 use crate::ports::transport::AudioPacketTransport;
 use ringbuf::{HeapProd, traits::*};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
 
 /// Swappable handle to the ring-buffer producer feeding the audio callback.
@@ -40,7 +40,10 @@ impl PacketProducerSlot {
     /// Install a producer that is backed by the rebuilt stream's ring buffer.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub(crate) fn replace(&self, producer: HeapProd<RawPacket>) {
-        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = producer;
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = producer;
     }
 }
 

@@ -1342,7 +1342,10 @@ mod starvation_and_rebuffer {
         let (mut manager, mut encoder, mut prod, mut cons) = setup_env();
         let base_time = Instant::now();
         for i in 1..=MIN_DEPTH {
-            assert!(prod.try_push(make_loud_packet(&mut encoder, i as u64, base_time)).is_ok());
+            assert!(
+                prod.try_push(make_loud_packet(&mut encoder, i as u64, base_time))
+                    .is_ok()
+            );
         }
         manager.ingest_packets(&mut cons);
         let mut output = vec![0.0; OPUS_FRAME_SAMPLES];
@@ -5497,7 +5500,10 @@ mod long_run_steady_state {
     /// `loss_one_in` is the packet loss denominator (100 = 1%), `max_jitter_ms`
     /// the widest arrival deviation the link adds.
     fn run_session(link: NetworkLink, loss_one_in: u32, max_jitter_ms: u64) -> Session {
-        let config = JitterConfig::for_link_pair(LinkPair { phone: link, pc: link });
+        let config = JitterConfig::for_link_pair(LinkPair {
+            phone: link,
+            pc: link,
+        });
         let comfort_frames = config.comfort_cap_ms / MILLIS_PER_FRAME;
         let (mut manager, mut encoder, mut prod, mut cons) = setup_env_with(config, link);
 
@@ -5694,7 +5700,6 @@ mod long_run_steady_state {
     }
 }
 
-
 // Guard the soft-knee limiter added for the "+30 dB must not tear" fix.
 mod soft_limit_checks {
     use super::soft_limit;
@@ -5712,7 +5717,10 @@ mod soft_limit_checks {
             let y = soft_limit(x);
             assert!(y <= 1.0, "x={x} -> {y}");
             assert!(y >= 0.85, "x={x} -> {y}");
-            assert!((y + soft_limit(-x)).abs() < 1e-6, "odd symmetry broke at {x}");
+            assert!(
+                (y + soft_limit(-x)).abs() < 1e-6,
+                "odd symmetry broke at {x}"
+            );
         }
     }
 }

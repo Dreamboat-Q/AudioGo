@@ -78,7 +78,7 @@ impl HttpControlClient {
             client.post(format!("{}/change-bitrate", self.base_url)),
             credential.as_ref(),
         )
-                .json(&ChangeBitrateReq {
+        .json(&ChangeBitrateReq {
             device_id,
             bitrate,
             min_bitrate,

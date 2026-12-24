@@ -213,7 +213,8 @@ impl UdpAudioSender {
         loop {
             // Snapshot before select! constructs the mutable broadcast recv future.
             let queue_depth = frames.len().min(u32::MAX as usize) as u32;
-            sender.counters.max_queue_depth = sender.counters.max_queue_depth.max(queue_depth as usize);
+            sender.counters.max_queue_depth =
+                sender.counters.max_queue_depth.max(queue_depth as usize);
             tokio::select! {
                 _ = &mut shutdown => break,
                 _ = report.tick() => {
@@ -378,7 +379,8 @@ mod tests {
         let base = sender.sequence_base;
         let (tx, rx) = broadcast::channel(16);
         let (stop, shutdown) = oneshot::channel();
-        let task = tokio::spawn(sender.run_session(rx, None, AudioBitrate::Uncompressed, None, shutdown));
+        let task =
+            tokio::spawn(sender.run_session(rx, None, AudioBitrate::Uncompressed, None, shutdown));
         let exchange = async {
             let ping = EchoPacket::build();
             phone.send_to(&ping, server).await.unwrap();
@@ -436,7 +438,8 @@ mod tests {
         let sender = UdpAudioSender::new(phone.local_addr().unwrap()).unwrap();
         let (tx, rx) = broadcast::channel(16);
         let (stop, shutdown) = oneshot::channel();
-        let task = tokio::spawn(sender.run_session(rx, None, AudioBitrate::Uncompressed, None, shutdown));
+        let task =
+            tokio::spawn(sender.run_session(rx, None, AudioBitrate::Uncompressed, None, shutdown));
         tx.send(Arc::new(CapturedFrame {
             samples: vec![0.0; 960],
             position: 0,
@@ -453,5 +456,3 @@ mod tests {
         assert_eq!(bytes[8], crate::audio::FORMAT_SILENCE);
     }
 }
-
-

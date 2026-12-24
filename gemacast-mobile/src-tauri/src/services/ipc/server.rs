@@ -209,6 +209,9 @@ mod tests {
     fn unknown_commands_are_still_forwarded_even_without_a_webview() {
         // Forwarding is a no-op without a window; silently swallowing an
         // unknown command in the backend would be worse than not knowing it.
-        assert_eq!(route_command("SOMETHING_NEW", false), CommandRoute::Frontend);
+        assert_eq!(
+            route_command("SOMETHING_NEW", false),
+            CommandRoute::Frontend
+        );
     }
 }

@@ -145,8 +145,8 @@ impl AutoMakeupGain {
             // First estimate from the 200 ms mean: set the gain in one step so
             // a fresh session (or the first sound after silence) is at level
             // within a fifth of a second instead of waiting out the slow meter.
-            let mean_power = (self.init_power_sum / self.init_frames as f32)
-                .max(SILENCE_RMS * SILENCE_RMS);
+            let mean_power =
+                (self.init_power_sum / self.init_frames as f32).max(SILENCE_RMS * SILENCE_RMS);
             self.smoothed_power = mean_power;
             self.gain = Self::clamp_gain((TARGET_POWER / mean_power).sqrt());
             self.initialized = true;
@@ -161,8 +161,8 @@ impl AutoMakeupGain {
 
         // Desired steady gain in dB: how far the level sits below the target.
         // Never negative (boost only) and never past the ceiling.
-        let desired_db = 10.0
-            * (TARGET_POWER / self.smoothed_power.max(SILENCE_RMS * SILENCE_RMS)).log10();
+        let desired_db =
+            10.0 * (TARGET_POWER / self.smoothed_power.max(SILENCE_RMS * SILENCE_RMS)).log10();
         let desired_db = desired_db.clamp(0.0, MAX_GAIN_DB);
 
         let gain_db = 20.0 * self.gain.log10();
@@ -273,7 +273,10 @@ mod tests {
             phase += FRAME as f32;
             highest = highest.max(stage.process(&mut frame));
         }
-        assert!(highest <= MAX_GAIN + 1e-3, "gain {highest} passed the ceiling");
+        assert!(
+            highest <= MAX_GAIN + 1e-3,
+            "gain {highest} passed the ceiling"
+        );
     }
 
     #[test]
@@ -312,7 +315,10 @@ mod tests {
             stage.process(&mut frame);
         }
         let before_db = gain_db(stage.gain);
-        assert!(before_db > 6.0, "quiet tone should have raised the boost, got {before_db:.1} dB");
+        assert!(
+            before_db > 6.0,
+            "quiet tone should have raised the boost, got {before_db:.1} dB"
+        );
         // The very first loud frame is already capped by the stateless peak guard.
         let mut loud = tone(0.9, &mut phase);
         let applied = stage.process(&mut loud);

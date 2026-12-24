@@ -485,8 +485,7 @@ impl AudioService {
         let target = {
             let route = self.active_route.lock().unwrap();
             route.as_ref().and_then(|active| {
-                (!active.streamer_device_id.is_empty()
-                    && active.streamer_device_id == device_id.0)
+                (!active.streamer_device_id.is_empty() && active.streamer_device_id == device_id.0)
                     .then_some((active.target_ip, active.streamer_device_id.clone()))
             })
         };
@@ -544,7 +543,9 @@ impl AudioService {
                     tracing::warn!("[AudioService] Background streamer rebind failed: {error}");
                 }
             }
-            service.peer_rebind_scheduled.store(false, Ordering::Release);
+            service
+                .peer_rebind_scheduled
+                .store(false, Ordering::Release);
         });
     }
 
@@ -588,9 +589,8 @@ impl AudioService {
                     let delay_secs = 2u64
                         .saturating_mul(1u64 << failures.saturating_sub(1).min(5))
                         .min(60);
-                    *service.auto_resume_next_attempt.lock().unwrap() = Some(
-                        std::time::Instant::now() + Duration::from_secs(delay_secs),
-                    );
+                    *service.auto_resume_next_attempt.lock().unwrap() =
+                        Some(std::time::Instant::now() + Duration::from_secs(delay_secs));
                     tracing::warn!(
                         "[AudioService] Auto-resume attempt {} failed (retry in {}s): {}",
                         failures,
@@ -599,7 +599,9 @@ impl AudioService {
                     );
                 }
             }
-            service.peer_rebind_scheduled.store(false, Ordering::Release);
+            service
+                .peer_rebind_scheduled
+                .store(false, Ordering::Release);
         });
     }
 
@@ -657,8 +659,7 @@ impl AudioService {
         let Some(route) = self.active_route.lock().unwrap().clone() else {
             return Ok(false);
         };
-        if route.streamer_device_id.is_empty()
-            || (route.target_ip == peer.ip && !peer.force_rejoin)
+        if route.streamer_device_id.is_empty() || (route.target_ip == peer.ip && !peer.force_rejoin)
         {
             return Ok(false);
         }
@@ -772,7 +773,9 @@ impl AudioService {
                 }
                 Ok(false) => {}
                 Err(error) => {
-                    tracing::warn!("[AudioService] Rebind on resume failed, keeping old session: {error}");
+                    tracing::warn!(
+                        "[AudioService] Rebind on resume failed, keeping old session: {error}"
+                    );
                 }
             }
         }
@@ -865,8 +868,8 @@ impl AudioService {
 
     pub async fn kill_playback(&self) -> Result<(), String> {
         let _transition = self.session_transition_lock.lock().await;
-        let resume_on_return = self.play_intent.load(Ordering::Acquire)
-            && self.last_route.lock().unwrap().is_some();
+        let resume_on_return =
+            self.play_intent.load(Ordering::Acquire) && self.last_route.lock().unwrap().is_some();
         tracing::warn!(
             "[AudioService] Kill playback (forced teardown, resume_on_return={})",
             resume_on_return
@@ -1041,7 +1044,9 @@ impl AudioService {
             config
         };
 
-        self.session.update_jitter_config(effective_config.clone()).await;
+        self.session
+            .update_jitter_config(effective_config.clone())
+            .await;
         for slot in [&self.active_route, &self.last_route] {
             if let Some(route) = slot.lock().unwrap().as_mut() {
                 route.jitter_config = effective_config.clone();
@@ -1205,7 +1210,9 @@ impl AudioService {
         min_bitrate: Option<i32>,
     ) -> Result<(), String> {
         let client = self.client_factory.create(ip);
-        client.change_bitrate(device_id, bitrate, min_bitrate).await?;
+        client
+            .change_bitrate(device_id, bitrate, min_bitrate)
+            .await?;
         self.session.update_bitrate(bitrate).await;
         for slot in [&self.active_route, &self.last_route] {
             if let Some(route) = slot.lock().unwrap().as_mut() {
@@ -1605,7 +1612,11 @@ mod tests {
         let session = Arc::new(MockSessionManager::new().with_session_info(info));
         let client = Arc::new(MockStreamerControlClient::new());
         let platform = Arc::new(MockPlatformService::new());
-        let service = Arc::new(make_service(session.clone(), client.clone(), platform.clone()));
+        let service = Arc::new(make_service(
+            session.clone(),
+            client.clone(),
+            platform.clone(),
+        ));
 
         service
             .connect_to_streamer(ConnectParams {
@@ -1642,11 +1653,17 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(80)).await;
 
         let client_calls = client.take_calls();
-        assert_eq!(client_calls.len(), 1, "moved PC should trigger one reconnect");
-        assert!(session
-            .take_calls()
-            .iter()
-            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        assert_eq!(
+            client_calls.len(),
+            1,
+            "moved PC should trigger one reconnect"
+        );
+        assert!(
+            session
+                .take_calls()
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. }))
+        );
         let route_ip = service
             .active_route
             .lock()
@@ -1665,7 +1682,7 @@ mod tests {
     }
 
     #[tokio::test]
-async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
+    async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
         let info = SessionInfo {
             exclusive_mode: false,
             exclusive_granted: false,
@@ -1717,10 +1734,12 @@ async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
         );
         tokio::time::sleep(std::time::Duration::from_millis(80)).await;
         assert_eq!(client.take_calls().len(), 1);
-        assert!(session
-            .take_calls()
-            .iter()
-            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        assert!(
+            session
+                .take_calls()
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. }))
+        );
     }
 
     #[tokio::test]
@@ -1764,10 +1783,12 @@ async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
         );
         tokio::time::sleep(std::time::Duration::from_millis(80)).await;
 
-        assert!(session
-            .take_calls()
-            .iter()
-            .any(|call| matches!(call, SessionCall::PausePlayback)));
+        assert!(
+            session
+                .take_calls()
+                .iter()
+                .any(|call| matches!(call, SessionCall::PausePlayback))
+        );
         assert!(platform.take_calls().iter().any(|call| matches!(
             call,
             PlatformCall::SyncService {
@@ -1820,9 +1841,11 @@ async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
 
         assert_eq!(client.take_calls().len(), 1);
         let calls = session.take_calls();
-        assert!(calls
-            .iter()
-            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        assert!(
+            calls
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. }))
+        );
         assert!(
             !calls
                 .iter()
@@ -1848,7 +1871,11 @@ async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
         let session = Arc::new(MockSessionManager::new());
         let client = Arc::new(MockStreamerControlClient::new());
         let platform = Arc::new(MockPlatformService::new());
-        let service = Arc::new(make_service(session.clone(), client.clone(), platform.clone()));
+        let service = Arc::new(make_service(
+            session.clone(),
+            client.clone(),
+            platform.clone(),
+        ));
 
         service
             .connect_to_streamer(ConnectParams {
@@ -1888,10 +1915,12 @@ async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
         let resolved = service.start_audio_playback(None).await.unwrap();
         assert_eq!(resolved.as_deref(), Some("192.168.0.31"));
         assert_eq!(client.take_calls().len(), 1);
-        assert!(session
-            .take_calls()
-            .iter()
-            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        assert!(
+            session
+                .take_calls()
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. }))
+        );
         let active = service
             .active_route
             .lock()
@@ -1960,10 +1989,12 @@ async fn presence_returning_after_silence_rebuilds_even_at_the_same_ip() {
         tokio::time::sleep(std::time::Duration::from_millis(60)).await;
 
         assert_eq!(client.take_calls().len(), 1, "auto-resume connects once");
-        assert!(session
-            .take_calls()
-            .iter()
-            .any(|call| matches!(call, SessionCall::StartSession { .. })));
+        assert!(
+            session
+                .take_calls()
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. }))
+        );
         let active = service
             .active_route
             .lock()

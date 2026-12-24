@@ -32,8 +32,7 @@ pub trait StreamerControlClient: Send + Sync {
         device_id: DeviceId,
         bitrate: Option<i32>,
         min_bitrate: Option<i32>,
-    )
-    -> Result<(), String>;
+    ) -> Result<(), String>;
 
     /// Request the list of capturable processes from the streamer.
     async fn get_process_list(&self) -> Result<Vec<ProcessInfo>, String>;
