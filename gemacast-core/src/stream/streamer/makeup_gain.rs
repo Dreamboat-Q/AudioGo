@@ -386,7 +386,7 @@ mod tests {
             let in_gap = (t_s % 4.0) > 3.25;
             let amp = if in_gap {
                 0.0
-            } else if ((t_s * 3.333) as u32) % 2 == 0 {
+            } else if ((t_s * 3.333) as u32).is_multiple_of(2) {
                 0.079
             } else {
                 0.032
@@ -398,10 +398,10 @@ mod tests {
                 let db = gain_db(stage.gain);
                 min_db = min_db.min(db);
                 max_db = max_db.max(db);
-                if let Some(prev) = last_db {
-                    if (db - prev).abs() >= DEADBAND_DB * 0.5 {
-                        moves += 1;
-                    }
+                if let Some(prev) = last_db
+                    && (db - prev).abs() >= DEADBAND_DB * 0.5
+                {
+                    moves += 1;
                 }
                 last_db = Some(db);
             }

@@ -43,7 +43,9 @@ pub enum PlaybackStream {
 /// resume without pausing/flushing the stream. 3e-4 peak is about -70.5 dBFS
 /// (~-75.5 dBFS RMS for uniform dither), inaudible after volume scaling and
 /// still several LSBs at 16-bit even at 20% system volume.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const SILENCE_DITHER_PEAK: f32 = 3.0e-4;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const SILENCE_DITHER_THRESHOLD: f32 = 1.0e-6;
 
 /// Process-wide hard gate for AudioGo's own playback samples.
@@ -64,6 +66,7 @@ pub fn is_output_silenced() -> bool {
     OUTPUT_FORCED_SILENCED.load(Ordering::Acquire)
 }
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn add_silence_dither(out: &mut [f32], state: &mut u32) {
     let peak = out
         .iter()

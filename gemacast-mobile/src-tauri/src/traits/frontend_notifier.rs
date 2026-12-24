@@ -21,6 +21,7 @@ pub trait FrontendNotifier: Send + Sync {
     /// continuity counters: audio thrown away instead of played, and audio
     /// played twice to refill. They are what a listener hears as a swallowed
     /// or repeated syllable, so they are shown rather than logged.
+    #[allow(clippy::too_many_arguments)]
     fn emit_audio_telemetry(
         &self,
         latency: f32,

@@ -29,6 +29,7 @@ impl Clone for DispatchContext {
 }
 
 impl DispatchContext {
+    #[allow(dead_code)]
     pub fn new(notifier: Arc<dyn FrontendNotifier>) -> Self {
         Self {
             streamer_last_seen: Arc::new(Mutex::new(HashMap::new())),
@@ -135,10 +136,8 @@ impl DispatchContext {
         );
         self.notifier.emit_streamer_discovered(device);
 
-        if !is_offline {
-            if let Some(audio) = &self.audio {
-                audio.on_peer_presence(&device_id, peer_ip, &streamer_name);
-            }
+        if !is_offline && let Some(audio) = &self.audio {
+            audio.on_peer_presence(&device_id, peer_ip, &streamer_name);
         }
     }
 }

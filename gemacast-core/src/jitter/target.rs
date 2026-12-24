@@ -791,7 +791,7 @@ impl TargetController {
     ///   the quantified gap target plus a small headroom closes that second gap.
     pub fn jump_to_floor(&mut self, config: &JitterConfig, stats: &JitterStats) {
         let cap = Self::comfort_cap_frames(config) as u32;
-        let min_depth = Self::min_depth_frames(config) as u32;
+        let min_depth = Self::min_depth_frames(config);
         let quantum = Self::adaptive_quantum(config);
         let raw = self.target_breakdown(config, stats).raw;
         let gap_jump = if raw > self.effective_target {

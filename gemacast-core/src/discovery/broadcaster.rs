@@ -122,7 +122,7 @@ impl PresenceBroadcaster {
             sweep_tick = sweep_tick.wrapping_add(1);
             // Idle discovery runs about once a second, so every fifth pass keeps
             // the unicast fallback near 5 s without flooding the LAN.
-            let sweep = !has_players && sweep_tick % 5 == 0;
+            let sweep = !has_players && sweep_tick.is_multiple_of(5);
 
             for _ in 0..retry_count {
                 for addr in &broadcast_addrs {

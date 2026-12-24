@@ -538,10 +538,10 @@ impl AudioService {
         let service = Arc::clone(self);
         tokio::spawn(async move {
             let peer = service.observed_peer.lock().unwrap().take();
-            if let Some(peer) = peer {
-                if let Err(error) = service.rebind_active_session_to_peer(peer).await {
-                    tracing::warn!("[AudioService] Background streamer rebind failed: {error}");
-                }
+            if let Some(peer) = peer
+                && let Err(error) = service.rebind_active_session_to_peer(peer).await
+            {
+                tracing::warn!("[AudioService] Background streamer rebind failed: {error}");
             }
             service
                 .peer_rebind_scheduled
@@ -783,21 +783,20 @@ impl AudioService {
         if self
             .output_route_restart_pending
             .swap(false, Ordering::AcqRel)
+            && let Some(info) = self.session.session_info().await
         {
-            if let Some(info) = self.session.session_info().await {
-                if let Err(error) = self.restart_session_locked(info.exclusive_mode).await {
-                    self.output_route_restart_pending
-                        .store(true, Ordering::Release);
-                    return Err(error);
-                }
-                self.set_play_intent(true);
-                return Ok(self
-                    .active_route
-                    .lock()
-                    .unwrap()
-                    .as_ref()
-                    .map(|route| route.target_ip.to_string()));
+            if let Err(error) = self.restart_session_locked(info.exclusive_mode).await {
+                self.output_route_restart_pending
+                    .store(true, Ordering::Release);
+                return Err(error);
             }
+            self.set_play_intent(true);
+            return Ok(self
+                .active_route
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|route| route.target_ip.to_string()));
         }
 
         if let Some(info) = self.session.session_info().await {

@@ -28,6 +28,7 @@ impl PacketProducerSlot {
         Self(Arc::new(Mutex::new(producer)))
     }
 
+    #[allow(clippy::result_large_err)]
     fn push(&self, packet: RawPacket) -> Result<(), RawPacket> {
         // The lock is only ever held for one try_push; a poisoned lock from an
         // unrelated panic must not silence the audio path.
