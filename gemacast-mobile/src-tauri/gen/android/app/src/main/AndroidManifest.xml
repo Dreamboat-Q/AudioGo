@@ -11,11 +11,20 @@
     <!-- Route capture to connected Bluetooth glasses / headset microphones. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <!-- Android 12+ : reconnect the connected A2DP profile after the glasses
+         microphone releases SCO; setBluetoothA2dpOn() is a no-op there. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Android 13+ : without this the foreground-service media notification is
          silently dropped, which takes the lock-screen / notification play
          controls (and the glasses' double-tap wake) with it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Android 15+ blocks background Activity starts from BOOT_COMPLETED unless
+         the app holds the user-granted overlay app-op; used only for headless boot
+         restore, the app never draws an overlay window. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -33,6 +42,18 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|microphone"
             android:stopWithTask="false" />
+
+        <!-- Re-open the background streaming service after a phone reboot so the
+             glasses' play/pause key still has an AudioGo media session to drive. -->
+        <receiver
+            android:name=".BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Quick Settings toggle: tap while streaming stops it; tap while idle
              starts the last paired PC in the background (no UI flash). -->

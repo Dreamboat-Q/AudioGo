@@ -75,7 +75,7 @@ async fn run(
         // next idle tick after stop would keep the phone's HFP/SCO microphone
         // open for up to several seconds even though the PC already released
         // CABLE Output.
-        let should_send = state_changed || in_use || tick % IDLE_BEACON_EVERY_TICKS == 0;
+        let should_send = state_changed || in_use || tick.is_multiple_of(IDLE_BEACON_EVERY_TICKS);
         if should_send {
             send_beacon(&socket, &streamer_id, in_use, &registry, &phone_endpoints).await;
             // Repeat a stop transition twice so a single lost UDP packet can

@@ -22,7 +22,11 @@ const BITRATE_OPTIONS: SelectOption<BitratePreset>[] = [
 ];
 
 const FLOOR_OPTIONS: SelectOption<string>[] = [
-  { value: '0', label: '不限制（跟随码率自适应）', description: 'CPU 吃紧时允许降到低码率换取流畅' },
+  {
+    value: '0',
+    label: '不限制（跟随码率自适应）',
+    description: 'CPU 吃紧时允许降到低码率换取流畅',
+  },
   { value: '48', label: '48 Kbps', description: '最低也要保住可听的人声' },
   { value: '64', label: '64 Kbps', description: '常用下限，明显好于 48K' },
   { value: '96', label: '96 Kbps', description: '音质优先，CPU 紧张时可能增加丢包风险' },

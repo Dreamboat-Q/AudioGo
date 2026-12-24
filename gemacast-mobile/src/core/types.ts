@@ -101,15 +101,7 @@ export type SavedPreset = {
 };
 
 export type PresetId =
-  | 'nobuffer'
-  | 'ultra'
-  | 'auto'
-  | 'wired'
-  | 'fast'
-  | 'balanced'
-  | 'stable'
-  | 'resilient'
-  | 'custom';
+  'nobuffer' | 'ultra' | 'auto' | 'wired' | 'fast' | 'balanced' | 'stable' | 'resilient' | 'custom';
 
 export type BitratePreset =
   '10' | '24' | '32' | '64' | '96' | '128' | '256' | '450' | '512' | 'raw' | 'custom';
@@ -119,6 +111,8 @@ export type AppSettings = {
   exclusiveMode: boolean;
   keepScreenOn: boolean;
   autoReconnect: boolean;
+  /** 设置里的手机麦克风「自动开启」开关；关闭后首页仍可点「立即开启」手动用。 */
+  microphoneAutoStart: boolean;
   bufferPreset: PresetId | string;
   customJitterConfig: JitterConfig;
   savedPresets: SavedPreset[];

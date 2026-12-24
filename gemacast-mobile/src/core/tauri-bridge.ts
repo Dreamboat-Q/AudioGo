@@ -76,8 +76,7 @@ export const tauriBridge = {
 
   disconnectFromStreamer: (args: DisconnectArgs) => invoke('disconnect_from_streamer', args),
 
-  startAudioPlayback: (args: PlaybackArgs) =>
-    invoke<string | null>('start_audio_playback', args),
+  startAudioPlayback: (args: PlaybackArgs) => invoke<string | null>('start_audio_playback', args),
 
   stopAudioPlayback: (args: Omit<PlaybackArgs, 'deviceName'>) =>
     invoke('stop_audio_playback', args),
@@ -159,8 +158,7 @@ export const tauriBridge = {
    * Re-measures the phone link and, in Auto, re-derives the jitter window.
    * Unlike `getNetworkLinkPair` this is not a cache read.
    */
-  refreshNetworkLinkPair: () =>
-    invoke<NetworkLinkPairInfo | null>('refresh_network_link_pair'),
+  refreshNetworkLinkPair: () => invoke<NetworkLinkPairInfo | null>('refresh_network_link_pair'),
 
   checkExclusiveSupport: () => invoke<boolean>('check_exclusive_support'),
 

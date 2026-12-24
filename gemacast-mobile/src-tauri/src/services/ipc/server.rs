@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::services::audio::AudioService;
 use crate::traits::FrontendNotifier;
+use gemacast_core::stream::player::set_output_silenced;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 
@@ -24,6 +25,17 @@ pub enum CommandRoute {
 /// dropped, which is exactly the "can pause but never resume" symptom.
 fn is_backend_executable(command: &str) -> bool {
     matches!(command, "RESUME" | "STOP_STREAM" | "DISCONNECT")
+}
+
+/// Native-only playback sample gate commands. They are handled directly in
+/// this backend loop and never reach the WebView. `Some(true)` closes the gate
+/// (render pure zeros), `Some(false)` opens it again.
+pub fn output_gate_command(command: &str) -> Option<bool> {
+    match command {
+        "OUTPUT_SILENCE_FOR_MIC" => Some(true),
+        "OUTPUT_UNMUTE_AFTER_MIC" => Some(false),
+        _ => None,
+    }
 }
 
 pub fn route_command(command: &str, webview_present: bool) -> CommandRoute {
@@ -89,6 +101,18 @@ impl ServiceCommandListener {
                 continue;
             };
 
+            // The native service can hard-gate our own AudioTrack samples while
+            // it reconnects Bluetooth A2DP after microphone use. Do this before
+            // any UI/route handling and even when the WebView exists.
+            if let Some(silenced) = output_gate_command(command) {
+                set_output_silenced(silenced);
+                tracing::info!(
+                    "[IPC] AudioGo output gate {} (command={command})",
+                    if silenced { "CLOSED" } else { "OPEN" }
+                );
+                continue;
+            }
+
             // A live WebView owns these flows; a reclaimed one does not exist,
             // and then the backend must act or the key press is lost.
             let webview_present = !self.app.webview_windows().is_empty();
@@ -148,6 +172,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn output_gate_commands_are_native_only() {
+        assert_eq!(output_gate_command("OUTPUT_SILENCE_FOR_MIC"), Some(true));
+        assert_eq!(output_gate_command("OUTPUT_UNMUTE_AFTER_MIC"), Some(false));
+        assert_eq!(output_gate_command("OUTPUT_ROUTE_CHANGED"), None);
+    }
+
+    #[test]
     fn output_route_change_never_touches_the_webview() {
         assert_eq!(
             route_command("OUTPUT_ROUTE_CHANGED", true),
@@ -178,6 +209,9 @@ mod tests {
     fn unknown_commands_are_still_forwarded_even_without_a_webview() {
         // Forwarding is a no-op without a window; silently swallowing an
         // unknown command in the backend would be worse than not knowing it.
-        assert_eq!(route_command("SOMETHING_NEW", false), CommandRoute::Frontend);
+        assert_eq!(
+            route_command("SOMETHING_NEW", false),
+            CommandRoute::Frontend
+        );
     }
 }

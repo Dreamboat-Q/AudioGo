@@ -187,10 +187,8 @@ impl MdnsListener {
                                 std::net::IpAddr::V4(addr_ip),
                                 info.get_port(),
                             );
-                            resolved_names.insert(
-                                info.get_fullname().to_string(),
-                                device_id_str.clone(),
-                            );
+                            resolved_names
+                                .insert(info.get_fullname().to_string(), device_id_str.clone());
                             let msg = ControlMessage::Presence {
                                 device_id: DeviceId(device_id_str),
                                 streamer_name: device_name,
@@ -205,15 +203,13 @@ impl MdnsListener {
                     ServiceEvent::ServiceRemoved(service_type, fullname) => {
                         // Prefer the id we learnt when the service was resolved;
                         // the instance label alone is truncated for DNS.
-                        let device_id_str = resolved_names
-                            .remove(&fullname)
-                            .unwrap_or_else(|| {
-                                // Extract instance name (e.g. `device_id._gemacast._tcp.local.`)
-                                fullname
-                                    .strip_suffix(&format!(".{}", service_type))
-                                    .unwrap_or(&fullname)
-                                    .to_string()
-                            });
+                        let device_id_str = resolved_names.remove(&fullname).unwrap_or_else(|| {
+                            // Extract instance name (e.g. `device_id._gemacast._tcp.local.`)
+                            fullname
+                                .strip_suffix(&format!(".{}", service_type))
+                                .unwrap_or(&fullname)
+                                .to_string()
+                        });
 
                         // We don't have the IP address anymore, so we construct a dummy one for the channel
                         // The frontend only cares about device_id for offline updates anyway

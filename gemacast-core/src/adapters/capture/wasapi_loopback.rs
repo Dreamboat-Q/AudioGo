@@ -461,7 +461,13 @@ unsafe fn initialize_application_loopback(
                     .map_err(AudioError::WindowsApi)?;
                 // Classic endpoint loopback already contains master-volume scaling.
                 // Do not apply IAudioEndpointVolume again on the desktop path.
-                (audio_client, mix_format_ptr, endpoint_name, desktop_endpoint, None)
+                (
+                    audio_client,
+                    mix_format_ptr,
+                    endpoint_name,
+                    desktop_endpoint,
+                    None,
+                )
             }
         } else {
             let audio_client = unsafe { activate_process_loopback(pid, mode)? };
@@ -472,7 +478,13 @@ unsafe fn initialize_application_loopback(
                     "[WASAPI] Could not read the default endpoint volume; process capture will use unity gain"
                 );
             }
-            (audio_client, mix_format_ptr, endpoint_name, None, master_volume)
+            (
+                audio_client,
+                mix_format_ptr,
+                endpoint_name,
+                None,
+                master_volume,
+            )
         };
     let format = match unsafe { parse_mix_format(mix_format_ptr) } {
         Ok(format) => format,

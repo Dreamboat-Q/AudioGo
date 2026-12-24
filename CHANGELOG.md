@@ -2,6 +2,43 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.7.1 (2026-12-25)
+
+> 停麦后手机扬声器漏声根治（Rust/Oboe 输出硬闸）+ 停麦恢复加速（A2DP 路由就绪后约 300 ms 提前开闸）；Windows 与 Android 版本统一到 3.7.1，补齐 1.4.8 → 3.7.1 的全部发布记录。
+
+### 停麦防漏声与恢复
+
+- 3.3–3.5 验证了系统层静音/切桶方案在 HyperOS 4 上不可靠：`STREAM_MUSIC` 按设备分桶，旧轨改路由到 `SPEAKER` 会按扬声器桶音量（约 70）出声；`ADJUST_MUTE` 会在设备切换后被系统自动解除并误静音其他 App。
+- 3.6 在 `gemacast-core/src/stream/player/stream.rs` 增加进程级 `OUTPUT_FORCED_SILENCED` 输出硬闸：关闭时 Oboe/cpal 渲染回调清空抖动缓冲并只输出 0；手机端通过 IPC `OUTPUT_SILENCE_FOR_MIC` / `OUTPUT_UNMUTE_AFTER_MIC` 控制，停麦清理开始即关闸、A2DP profile 校验通过后开闸，不再改系统媒体音量。
+- 3.7/3.7.1 在 A2DP 路由就绪并请求重建后约 300 ms 提前开闸，verify 仍保留作安全确认；A2DP 被系统移除时立即回关。路由轮询 80→40 ms，合并重复 `getDevices`；修复启动瞬间 `isRunning=false` 取消 A2DP 重连导致输出闸门干等 20 秒超时。
+- 实测：3.7 探针 2.86 s / 3.61 s（HyperOS A2DP 二次掉线约 1.2 s）/ 2.90 s；3.7.1 真实停麦 3.37 s，其中路由就绪到 Prebuffer 0.53 s（3.6 同段 1.63 s），无外放漏声。
+
+### 1.4.8 → 3.2 摘要
+
+- 1.4.8–2.4：开机自启、后台自动麦前台服务、双提示音、AGC/提示音稳定化与 2.1–2.4 修复。
+- 2.5–2.9：提示音改为上扬开始/下滑结束并压低音量、结束音减半、快速重开麦代际保护、停麦重连 A2DP 与眼镜无声修复。
+- 3.0：固定清晰度 EQ + 单级慢速电平控制；暂停过夜后媒体键/系统播放卡片夺回；磁贴暂停态恢复。
+- 3.1/3.2：停麦恢复压到约 2.4–2.8 秒、磁贴冷启动合并、开始提示音每会话只响一次与让麦指数退避。
+
+完整细节见 [PROJECT_MEMORY/RELEASE_NOTES_3.7.1.md](PROJECT_MEMORY/RELEASE_NOTES_3.7.1.md)。
+
+## 1.4.8 (2026-12-22)
+
+> 麦克风就绪/结束双提示音；取消固定调音，改为按蓝牙眼镜/内置麦分别自动学习增益、EQ 和噪声门；SCO 确认后立即结束预热录音，停麦后播放流重建防抖 350→150 ms。
+
+### 交互与自适应调音
+
+- 新增 `MicrophoneAdaptive.kt`：按路由持久化学习说话电平、环境底噪和 SNR，自动计算前置增益（0..+15 dB）、2.4 kHz 存在感、4 kHz 高架和噪声门；软件 AGC 目标按前置增益反向补偿。手机端保持零参数开关。
+- 新增开始/结束提示音：轻巧的上行水滴提示音（430→610 Hz 上滑音 + 1568 Hz 轻叮）表示眼镜麦就绪，短促的下行水滴声（560→390 Hz 下滑音 + 880 Hz 轻音）表示停麦并恢复播放；由 AudioTrack 实时合成并压到很低音量（峰值 0.07/0.05），不再使用系统通知那种单音蜂鸣；就绪音在最终 `AudioRecord.startRecording()` 前播放，不污染发往电脑的 PCM；让给手机本地应用时跳过结束音。
+- 眼镜麦路径的开始提示音改为按下后立刻在 A2DP/通知通道播完（媒体尚未静音，AVRCP 音量正常），预热内置麦同时开跑；播完才静音媒体并启动 SCO 握手，约 0.6 s 可开口、约 1.7–1.8 s 切眼镜麦。结束提示音走 SCO 通话通道，只保留 150 ms 尾音并前置 430 ms 静音，播完再释放路由；内置麦提示音仍走通知通道。
+- 停麦媒体音量恢复重试延长到 5 秒，覆盖 SCO→A2DP 切回时 MIUI 将 `bt_a2dp` 音量重写为 0 的窗口。
+
+### 响应与验证
+
+- `activateBluetoothRoute` 确认 SCO 后立刻回调停止预热 `AudioRecord`，解除路由切换时 `read()` 的约 0.5 秒阻塞；`run_output_route_restart_loop` 防抖 350→150 ms，停麦后声音恢复约提前 0.4 秒。
+- 蓝牙眼镜只暴露经典 A2DP+HFP，无 LE Audio 端点；LE Audio 同时双向需眼镜硬件/固件支持，现阶段仍采用开麦静音媒体、停麦恢复并重建播放流。
+- 验证与发布资产见 `PROJECT_MEMORY/RELEASE_NOTES_1.4.8.md`。
+
 ## 1.4.7 (2026-12-22)
 
 > 恢复蓝牙眼镜麦克风优先、手机端麦克风全自动精简；开麦固定静音媒体，停麦自动恢复音量并重建播放流；停止超时压到 450 ms，修正预热麦克风偏小 30 dB 的问题。

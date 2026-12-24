@@ -17,13 +17,7 @@ describe('autoTierFor', () => {
   });
 
   it('never advertises a floor below one and a half Opus frames', () => {
-    for (const link of [
-      'ethernet',
-      'wifi5Ghz',
-      'wifi2_4Ghz',
-      'wifiUnknown',
-      'unknown',
-    ] as const) {
+    for (const link of ['ethernet', 'wifi5Ghz', 'wifi2_4Ghz', 'wifiUnknown', 'unknown'] as const) {
       expect(autoTierFor(link).minMs).toBeGreaterThanOrEqual(5);
       expect(autoTierFor(link).capMs).toBeGreaterThan(autoTierFor(link).minMs);
     }

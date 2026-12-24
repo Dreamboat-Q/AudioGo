@@ -14,8 +14,9 @@ internal data class MicrophoneAutoSettings(
 /**
  * Durable endpoint for automatic phone -> PC microphone mode.
  *
- * 1.4.7: microphone processing and routing are a fixed, tuned profile — there
- * are no user-facing knobs left. Only the PC endpoint is persisted. Legacy
+ * 1.4.8: microphone routing and base flags are fully automatic, while
+ * MicrophoneAdaptive learns gain/EQ/gate per route. There are no user-facing
+ * knobs left. Only the PC endpoint is persisted. Legacy
  * gain/effect/prefer-Bluetooth keys from 1.4.5/1.4.6 are intentionally ignored
  * so an old "use built-in mic" value can never leak back in.
  */
@@ -24,6 +25,7 @@ internal object MicrophoneAutoStore {
     private const val KEY_PC_ID = "pc_id"
     private const val KEY_HOST = "host"
     private const val KEY_PORT = "port"
+    private const val KEY_ENABLED = "enabled"
 
     val FIXED_CONFIG = MicrophoneConfig(
         gainDb = 0f,
@@ -41,10 +43,9 @@ internal object MicrophoneAutoStore {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val host = prefs.getString(KEY_HOST, "").orEmpty()
         return MicrophoneAutoSettings(
-            // Always armed once an endpoint exists. MainActivity/armAutoMicrophone
-            // still gate on host + RECORD_AUDIO permission; a blank host stays
-            // false so a sticky restart cannot loop the foreground service.
-            enabled = host.isNotBlank(),
+            // Default on for older installs; the settings switch can turn it off.
+            // A blank host still stays false so a sticky restart cannot loop.
+            enabled = host.isNotBlank() && prefs.getBoolean(KEY_ENABLED, true),
             pcId = prefs.getString(KEY_PC_ID, "").orEmpty(),
             host = host,
             port = prefs.getInt(KEY_PORT, 17878).takeIf { it in 1..65535 } ?: 17878,
@@ -56,8 +57,9 @@ internal object MicrophoneAutoStore {
     fun saveFromJson(context: Context, payload: JSONObject): MicrophoneAutoSettings {
         val host = payload.optString("host", "").trim()
         val port = payload.optInt("port", 17878).takeIf { it in 1..65535 } ?: 17878
+        val enabled = payload.optBoolean("enabled", true) && host.isNotBlank()
         val settings = MicrophoneAutoSettings(
-            enabled = host.isNotBlank(),
+            enabled = enabled,
             pcId = payload.optString("pcId", "").trim(),
             host = host,
             port = port,
@@ -65,6 +67,7 @@ internal object MicrophoneAutoStore {
         )
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.edit()
+            .putBoolean(KEY_ENABLED, enabled)
             .putString(KEY_PC_ID, settings.pcId)
             .putString(KEY_HOST, settings.host)
             .putInt(KEY_PORT, settings.port)

@@ -68,40 +68,6 @@ fn fallback_icon() -> Result<Icon, Box<dyn std::error::Error>> {
     Ok(Icon::from_rgba(rgba, SIZE, SIZE)?)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn embedded_tray_icon_has_exact_rgba_length() {
-        assert_eq!(
-            TRAY_ICON_RGBA.len(),
-            TRAY_ICON_BYTES,
-            "tray-128.rgba must be {TRAY_ICON_SIZE}x{TRAY_ICON_SIZE} RGBA"
-        );
-    }
-
-    #[test]
-    fn embedded_tray_icon_is_not_blank() {
-        let visible = TRAY_ICON_RGBA
-            .chunks_exact(4)
-            .filter(|px| px[3] > 0)
-            .count();
-        assert!(
-            visible > 100,
-            "tray icon has only {visible} non-transparent pixels"
-        );
-    }
-
-    #[test]
-    fn icon_builders_accept_the_payload() {
-        // `tray_icon::Icon` exposes no dimensions, so the only meaningful assertion
-        // here is that a full-size payload actually converts into an Icon.
-        load_icon_from_raw().expect("raw payload should build an icon");
-    }
-}
-
-
 /// Manages the system tray icon and its context menu.
 ///
 /// The menu layout is:
@@ -162,7 +128,10 @@ impl TrayManager {
         // profile available. That only works if the tray explains itself, so the
         // first row names the app and states where the controls live.
         let about_item = MenuItem::new(
-            format!("AudioGo {} · 后台运行（右键此图标）", env!("CARGO_PKG_VERSION")),
+            format!(
+                "AudioGo {} · 后台运行（右键此图标）",
+                env!("CARGO_PKG_VERSION")
+            ),
             false,
             None,
         );
@@ -396,5 +365,38 @@ impl TrayManager {
         if let Some(sep) = self.update_up_to_date_separator.take() {
             let _ = self.tray_menu.remove(&sep);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_tray_icon_has_exact_rgba_length() {
+        assert_eq!(
+            TRAY_ICON_RGBA.len(),
+            TRAY_ICON_BYTES,
+            "tray-128.rgba must be {TRAY_ICON_SIZE}x{TRAY_ICON_SIZE} RGBA"
+        );
+    }
+
+    #[test]
+    fn embedded_tray_icon_is_not_blank() {
+        let visible = TRAY_ICON_RGBA
+            .chunks_exact(4)
+            .filter(|px| px[3] > 0)
+            .count();
+        assert!(
+            visible > 100,
+            "tray icon has only {visible} non-transparent pixels"
+        );
+    }
+
+    #[test]
+    fn icon_builders_accept_the_payload() {
+        // `tray_icon::Icon` exposes no dimensions, so the only meaningful assertion
+        // here is that a full-size payload actually converts into an Icon.
+        load_icon_from_raw().expect("raw payload should build an icon");
     }
 }

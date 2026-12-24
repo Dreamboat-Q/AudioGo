@@ -12,19 +12,18 @@
 
 #[cfg(target_os = "windows")]
 pub fn active_virtual_mic_consumers() -> Result<Vec<u32>, String> {
-    use windows::core::ComInterface;
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::Media::Audio::{
-        DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionEnumerator,
-        IAudioSessionManager2, IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator,
-        MMDeviceEnumerator, eCapture,
+        DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
+        IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
     };
+    use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
     use windows::Win32::System::Com::{
         CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
         STGM_READ,
     };
-    use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
     use windows::Win32::System::Variant::VT_LPWSTR;
+    use windows::core::ComInterface;
 
     const CAPTURE_ENDPOINT_MATCH: &str = "cable output";
 
@@ -33,13 +32,7 @@ pub fn active_virtual_mic_consumers() -> Result<Vec<u32>, String> {
             let store = device.OpenPropertyStore(STGM_READ).ok()?;
             let mut value = store.GetValue(&PKEY_Device_FriendlyName).ok()?;
             let name = if value.Anonymous.Anonymous.vt == VT_LPWSTR {
-                value
-                    .Anonymous
-                    .Anonymous
-                    .Anonymous
-                    .pwszVal
-                    .to_string()
-                    .ok()
+                value.Anonymous.Anonymous.Anonymous.pwszVal.to_string().ok()
             } else {
                 None
             };

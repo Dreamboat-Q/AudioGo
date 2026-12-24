@@ -1,4 +1,5 @@
 import { useAppStore } from '../stores/app-store';
+import { playbackController } from './playback-controller';
 import { tauriBridge, resolveBitrate, type ActiveSessionSnapshot } from '../core/tauri-bridge';
 import { GemaCastError } from '../core/error';
 import { getPresetConfig } from '../core/presets';
@@ -588,11 +589,20 @@ export class ConnectionController {
 
   async reconnectFromTile(): Promise<void> {
     const state = store.getState();
+    // Paused is dormant, not offline: a paused stream keeps its notification and
+    // media session alive precisely so a tile tap can wake it. Treating Paused
+    // like Connected here made the tile a silent no-op whenever the WebView was
+    // still alive in the background.
+    if (state.status === Status.Paused) {
+      this.userStopped = false;
+      store.getState().patch({ isSuspended: false });
+      await playbackController.start();
+      return;
+    }
     if (
       state.status === Status.Connecting ||
       state.status === Status.Connected ||
       state.status === Status.Playing ||
-      state.status === Status.Paused ||
       state.status === Status.Reconnecting
     ) {
       return;

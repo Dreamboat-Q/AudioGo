@@ -15,10 +15,7 @@ const PULL_THRESHOLD = 64;
 export function StreamerList({ scrollContainerRef }: StreamerListProps = {}) {
   const controller = useStreamerListController();
 
-  const {
-    pull,
-    refreshing,
-  } = usePullToRefresh<HTMLElement>({
+  const { pull, refreshing } = usePullToRefresh<HTMLElement>({
     onRefresh: () => controller.refreshStreamers().then(() => undefined),
     threshold: PULL_THRESHOLD,
     containerRef: scrollContainerRef,

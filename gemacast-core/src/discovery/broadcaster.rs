@@ -122,7 +122,7 @@ impl PresenceBroadcaster {
             sweep_tick = sweep_tick.wrapping_add(1);
             // Idle discovery runs about once a second, so every fifth pass keeps
             // the unicast fallback near 5 s without flooding the LAN.
-            let sweep = !has_players && sweep_tick % 5 == 0;
+            let sweep = !has_players && sweep_tick.is_multiple_of(5);
 
             for _ in 0..retry_count {
                 for addr in &broadcast_addrs {
@@ -187,19 +187,21 @@ mod tests {
         let network = Ipv4Net::new(Ipv4Addr::new(192, 168, 0, 29), 24).unwrap();
         let addresses = sweep_addresses(network);
         assert_eq!(addresses.len(), 253);
-        assert!(!addresses
-            .iter()
-            .any(|address| *address.ip() == Ipv4Addr::new(192, 168, 0, 29)));
-        assert!(addresses
-            .iter()
-            .any(|address| *address.ip() == Ipv4Addr::new(192, 168, 0, 28)));
+        assert!(
+            !addresses
+                .iter()
+                .any(|address| *address.ip() == Ipv4Addr::new(192, 168, 0, 29))
+        );
+        assert!(
+            addresses
+                .iter()
+                .any(|address| *address.ip() == Ipv4Addr::new(192, 168, 0, 28))
+        );
     }
 
     #[test]
     fn sweep_ignores_wide_and_loopback_networks() {
         assert!(sweep_addresses(Ipv4Net::new(Ipv4Addr::new(10, 0, 0, 1), 16).unwrap()).is_empty());
-        assert!(
-            sweep_addresses(Ipv4Net::new(Ipv4Addr::new(127, 0, 0, 1), 24).unwrap()).is_empty()
-        );
+        assert!(sweep_addresses(Ipv4Net::new(Ipv4Addr::new(127, 0, 0, 1), 24).unwrap()).is_empty());
     }
 }

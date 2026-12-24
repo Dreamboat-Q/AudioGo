@@ -268,4 +268,3 @@ mod tests {
         assert_eq!(diagnostics.queue_drops, 2);
     }
 }
-

@@ -1,5 +1,10 @@
 import { Globe, HelpCircle, Wifi, type LucideIcon } from 'lucide-react';
-import { Status, type AutoResolution, type NetworkLink, type NetworkLinkPairInfo } from '../../core/types';
+import {
+  Status,
+  type AutoResolution,
+  type NetworkLink,
+  type NetworkLinkPairInfo,
+} from '../../core/types';
 import { autoTierFor, formatAutoTier } from '../../core/auto-tier';
 import { useAppStore } from '../../stores/app-store';
 
@@ -52,9 +57,7 @@ export function NetworkLinkBadgeView({
   // measured link. Showing the numbers makes a later re-measure (the phone
   // sliding onto 2.4 GHz) visible instead of silently re-buffering.
   const tier = autoTierFor(linkPair.effective);
-  const tierText = autoResolution
-    ? `→ ${autoResolution.presetLabel}`
-    : formatAutoTier(tier);
+  const tierText = autoResolution ? `→ ${autoResolution.presetLabel}` : formatAutoTier(tier);
   const baseTitle =
     linkPair.phone === linkPair.pc
       ? `连接方式：${effective.label}`
@@ -106,4 +109,3 @@ export function NetworkLinkBadge({ withLeadingSeparator = false }: NetworkLinkBa
     />
   );
 }
-

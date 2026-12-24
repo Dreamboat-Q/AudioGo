@@ -1,5 +1,156 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-25（第四十九轮）— 3.7.1 完成并同步 GitHub（1.4.7 → 3.7.1）
+
+- **当前状态**：Android 3.7.1 已装在 Xiaomi 13 Ultra（b53cde2a，versionName 3.7 / versionCode 3007001，release 签名，APK SHA256 `559B5F9A46887CF49BD740EF420E57C3FDC2DE80A8487D5F4EC3C6A56703C923`）；停麦硬闸 + 3.7.1 提前开闸已真机日志验证（停麦 21:18:13.030 → A2DP 路由就绪 15.875 → Output route check 15.949 → Restart 16.106 → Oboe Stream opened 16.140 → early gate OPEN 16.252 → Prebuffer complete 16.403），等待用户实听确认恢复时长与无外放。
+- **本轮改动摘要**：3.3–3.5 系统音量/ADJUST_MUTE 方案在 HyperOS 4 不可靠已废弃；3.6 在 Rust/Oboe 播放回调加进程级 `OUTPUT_FORCED_SILENCED` 硬闸，停麦即关、A2DP 校验通过才开，不再改系统媒体音量；3.7/3.7.1 在路由就绪并请求重建后 300 ms 提前开闸，verify 仍保留且 A2DP 移除时立即回关，轮询 80→40 ms，合并 `getDevices`，修复启动瞬间取消 A2DP 重连导致 20 秒超时。实测 3.7 探针 2.86/3.61/2.90 s，3.7.1 真实周期 3.37 s（遇 HyperOS A2DP 二次掉线），路由就绪→Prebuffer 0.53 s（3.6 同段 1.63 s），无外放漏声。
+- **Windows 3.7.1**：workspace 版本/version.txt/manifest/NSIS DisplayVersion 统一 3.7.1，重新构建安装包与便携版（ProductVersion=3.7.1），归档到 `Downloads\doubao\AudioGo\3.7.1\`：`AudioGo-3.7.1-Setup.exe`（4,800,147 B，SHA256 `ED936310C251ECC3EAE150410EAA37EBE5DB6A22EF76F60AB4BA023BBBD81CAA`）、`AudioGo-3.7.1-portable.exe`（11,914,752 B，SHA256 `3A390E8C08B6A78CE4E51DD53D8B9E009D720CF7E62E795DDA01D6C47514C07B`）；同时包含 `gemacast-pc/src/tasks/reverse_mic_server.rs` 对 CABLE Input 流失效自动重开的修复。
+- **GitHub 同步**：此前只有 1.4.7 在远端（`a03354e`），2.1–2.4 本地 commit 未推送，2.5–3.7.1 未提交；本轮补写 `RELEASE_NOTES_3.7.1.md`、根 CHANGELOG、README，提交全部改动到 `main`，打 tag `v3.7.1`，创建 GitHub Release 并上传 Setup / portable / Android APK 三个资产。以后每个版本发布当步同步提交、推送、打 tag 和 Release。
+- **清理/注意**：`AudioGo\_build`、旧版本包此前已清理；回退包 `2.9`、`3.6` 保留；后续如用户要求删除旧回退包再清理。不要动妙想桌面/`MiScreenShare.exe`，手机竖屏锁保持 `lock 0 / accelerometer_rotation=0 / user_rotation=0`。
+
+## 2026-12-24（第四十八轮）— 3.2 正式实装：修复自动麦让麦时开始提示音循环重播
+
+- **当前手机状态**：`b53cde2a` 装着 **3.2**（`versionName=3.2 / versionCode=3002000`，release 签名，`lastUpdateTime=2026-12-24 19:05:05`，APK SHA256 `E19C2A709F74602C416967694480366B153242DB19C06E797D097340A074D645`）；装后已启动并恢复传输，`GemaCastSession/37` PLAYING，PC `AudioSend` 34 KB/s 正常；测试后手机已切回微博前台。方向锁收尾 `cmd window user-rotation` = `lock 0`、`accelerometer_rotation=0 / user_rotation=0`（竖屏锁定保持），未动妙想桌面。
+- **用户反馈与根因**：“一直在播开始的提示音，音频倒是没问题”。现场 PC 日志（10:41:41–47、10:53:46–56 UTC）CABLE Output 占用时 reverse mic 5 次新连接每次都 11–81ms `early eof`；手机 18:41:54–56.169 四次 `Mic cue ready ... cue=13 ... ms=820`，每次间隔 300–400ms，最后一次还在停采后。原因是微信输入法/本地录音抢占后 AudioGo yield 释放 AudioRecord，但 HyperOS/Android 17 的 `activeRecordingConfigurations` 在释放瞬间变空，`captureLoop` 误以为空闲立即重开：先做 SCO/蓝牙握手并在 140ms 后播开始音，紧接着 `startRecording()` 又被系统静音回调 yield → 0.6–0.8 秒一轮重播提示音 + 重建 TCP。
+- **3.2 修复（`MicrophoneCapture.kt`）**：① 新增 `readyCueConsumed`，每个 capture 会话最多一次开始提示音；`launchReadyCue` 延迟后与 `playCue` 监控循环都检查 `running/yieldRequested/suppressed/waitingForResume/supersededByNewerCapture`，让麦/停采后不再补响。② 让麦重试指数退避 `800→1600→3200→4000 ms` 封顶，重开前还须连续空闲 600ms；单次采集 ≥2 秒重置退避；`resumeFromYield()` 手动恢复立即清退避。让麦期间不再重播开始音，也不会每 0.7 秒重拉 SCO/TCP。
+- **验证**：① PC 开 CABLE Output 20s + 第 3s 起 `app_process` 录音 8s：只响 1 次开始音（19:05:48.083）→ 19:05:49.192 yield（800ms）→ 19:05:58.085 恢复且日志 `Mic cue ready skipped: already cued in this capture session`，PC 只重连一次（11:05:58.548–11:06:06.966），只响一次 220ms 停止音；② 3 次 2s 抢占抖动：只响 1 次开始音，四次 yield 退避 800/1600/3200/4000ms，全程无额外开始音，停采后 A2DP/34KB/s 自动恢复。音频播放、停麦恢复未受影响。日志 `_tools\audit-glasses\demand32-android.log`、`demand32b-android.log`、`demand32*.out`。
+- **产物与清理**：`C:\Users\Administrator\Downloads\doubao\AudioGo\3.2\AudioGo-3.2-android-arm64.apk`（19,804,728 B / 18.89 MB）；`3.1` 旧包目录已永久删除，`2.9` 回退包保留；构建日志 `build32-fix1.log`（完整构建；Kotlin lambda `return@Thread` 修正前失败）、`build32-fix2.log`（`-Resume -SkipCargo` 成功）。`_build`（约 2+ GB）、`_tools\micjam`、`/data/local/tmp/micjam.dex`、`demand32*.wav`、`_tools\out` 临时 APK 均已清。源码改动仍在 `audiogo-git` 工作区**未 commit / 未 push**。
+- **尚未确认**：真实微信输入法长时间连续语音输入时的听感/恢复（脚本抢占已验证）；自动麦恢复时按新逻辑不会再补响开始提示音，是否接受需用户实听反馈。
+
+## 2026-12-24（第四十七轮）— 3.1 正式完成：停麦恢复约 2.4–2.8 秒、磁贴冷启动修复、干净正式包
+
+- **当前手机状态**：`b53cde2a` 装着干净正式 **3.1**（`versionName=3.1 / versionCode=3001000`，release 签名，APK SHA256 `7E58D9DC69E14C75DA9157D9C1D18D106B9233A56844B60784FA9E438E90ACE6`）；`GemaCastSession/28 PLAYING(3)`，A2DP `Xiaomi AI Glasses 84D0 <- ACTIVE`、HFP ACTIVE；包内已无 `DebugA2dpTestReceiver`。最新实测周期：16:12:58.825 停麦 → 16:13:01.160 `Restart session` → 16:13:01.206 `Prebuffer complete`（2.38 秒）→ 16:13:02.565 `A2DP profile verify ok=true state=connected playing=true a2dp=true mode=0 mediaVol=30 muted=false attempt=1`。另一轮 cycle9：16:12:36.275 停麦 → 39.003 Restart → 39.068 Prebuffer（2.79 秒）。
+- **3.1 改动（详见 CHANGELOG 第四十七轮）**：
+  - `GemaCastService.kt`：Android 12+ 通过反射 `BluetoothA2dp.disconnect(device)/connect(device)` 真重连 A2DP profile（需 `BLUETOOTH_CONNECT`，Manifest 已有）；`MicrophoneCapture` 在播放 220 ms 停止提示音**之前**回调 `onBluetoothCleanupStarting()` 提前启动 A2DP 重连（提示音走 SCO，实测 cue 仍 `usage=voice bluetoothCall=true ms=220`）；`waitForA2dpRouteThenRebuild` 保持 80 ms 轮询 + `sawAbsent` 门控，消除 fast5 的双重启；`scheduleOutputDeviceCheck` 在重连等待期间忽略非强制回调，并用 `outputDeviceCheckForcePending` 防止排队中的强制重建被 AudioDeviceCallback 的 550 ms 检查替换（cycle8 抓到的真 bug，修复后 cycle9/10 均正常重启）；`cancelPendingA2dpBounceForNewCapture`/`onDestroy` 清理。
+  - `MicrophoneCapture.kt`：停止提示音缩短（150 ms 音 + 70 ms 尾静音=220 ms，原 450 ms）；finally 先 `onBluetoothRouteReleased()` 后 `restoreMediaVolumeAfterCapture()`；新增 `onBluetoothCleanupStarting` 回调与 `postCaptureCleanupNotified` 防止重复触发。
+  - `AudioGoTileService.kt`：磁贴冷启动 800 ms 合并三次并发回调 + `PendingIntent.FLAG_UPDATE_CURRENT`。
+  - 调试清理：删除 `DebugA2dpTestReceiver.kt`、Manifest `DEBUG_A2DP_RECONNECT` receiver、`GemaCastService.debugInstance/debugTriggerA2dpReconnect`。
+- **对照与结论**：立即重连（fast5）3.4–3.7 秒且可能双重重启；等 SCO state 10 再重连（fast6）4.2 秒，慢了（握手没和 SCO 拆链重叠）；最终提前到停止音前启动 + 强制重建保护后稳定在 **2.38–2.79 秒**、单次 `Restart session`。剩余约 1.7–1.9 秒属于系统/蓝牙 A2DP 重新可用（`handleBluetoothActiveDeviceChanged`/sink available）的固有时间，App 层未发现可再安全压缩的步骤。
+- **产物与清理**：正式 APK 归档 `C:\Users\Administrator\Downloads\doubao\AudioGo\3.1\AudioGo-3.1-android-arm64.apk`（19,804,720 B / 18.89 MB）；3.0 旧包目录已永久删除；回退包 `2.9\AudioGo-2.9-android-arm64.apk` 保留；`_build`（约 2.29 GB）与 `_tools\out\AudioGo-android-arm64.apk` 已清；关键日志在 `_tools\audit-glasses\build31-final2.log`、`opt-cycle9.log`、`opt-cycle10.log`（早期对照：`build31-fast5.log`/`opt-cycle2.log`、`build31-fast6.log`/`opt-cycle3.log`、`build31-fast8b.log`/`opt-cycle5.log`、`opt-cycle8.log`）。**源码改动仍在 `audiogo-git` 工作区未 commit / 未 push**（分支 `release/1.3.0`）。
+- **未完成/待用户确认**：
+  1. **耳朵听感确认未做**：用户之前说“需要测的话喊我，我随时都在”。最后只做了自动麦克风周期日志验证（`Restart`/`Prebuffer`/`verify ok`），没有让用户实际听“停麦后几秒出声”和结束提示音音量。如用户要复测：让他开一次微信语音输入停麦，或直接喊他听一次。
+  2. **双路（音响+眼镜）延迟听感**（#68）仍挂着，本轮未测。
+  3. 微信输入法念稿识别验收（#64）本轮未做（3.1 只改提示音/A2DP 恢复/磁贴，不改识别前端）。
+  4. 3.0 的暂停过夜/媒体键 reclaim 修复在 3.1 中保留，但本轮未重新逐项验收（代码未回退：`ACTION_SCREEN_OFF` + reclaim 逻辑仍在 `GemaCastService.kt`）。
+- **方向锁**：16:12 左右收尾检查 `cmd window user-rotation` = `free`、`accelerometer_rotation=1`、`user_rotation=0`，无需处理；未动妙想桌面。
+- **构建提示**：`_build` 已删除，下次改代码需完整构建（不能用 `-Resume` 镜像）；`audiogo-git` 是源码真本，改动未同步到任何临时镜像。
+
+## 2026-12-24（第四十六轮）— 3.0 实装 + 音频延迟核查（未发现播放链路变慢）
+
+- **3.0 已真机安装**：用户 14:27 左右确认“已经是明天了，需要装就装”，`adb install -r` 成功；`com.apir.gemacast` versionName 3.0 / versionCode 3000000，PID 31404，`GemaCastSession PLAYING(3)`，A2DP 眼镜在线；装后 PC `AudioSend` 33–34 KB/s、`expired_recv_frames=0`、手机 `AudioReceive` 0 丢包。安装后用户正在用眼镜麦，3.0 日志正常出现 `Mic level ... limiter=1.0 levelDb=...`（单级慢电平），未打断。完整念稿识别/停麦 bounce 验收仍需后续（#64 保持进行中）。
+- **音频延迟核查（#67）**：PC `[AudioSend] Window` 日汇总：12-22 平均 `max_recv_age_us` 2.25ms、max 150ms、过期帧 404；12-23 1.48ms / 180ms / 1257；12-24 1.08ms / 94.4ms / 43；`max_frame_age_us` 三天均约 10ms（10ms 帧周期）。手机端 `[Oboe] Output buffer` 19/19 次全为 burst 192 帧(4ms)、granted 384 帧(~8ms)、latency_estimate=8ms；`[JitterMgr] Depth` 2.9 期 93% 窗口 target≤4 帧（约 30–40ms），偶发网络交付停顿会短时升到 10–23 帧（约 200ms）再回落；3.0 装后实测 target 3–4 帧、0 丢包。代码最近改动集中在麦克风/提示音/A2DP 恢复，未改采集、jitter、Oboe 播放路径。
+- **结论**：稳态播放链路延迟没有变大（网络+抖动+Oboe 约 40–50ms，不含蓝牙 A2DP 硬件约 270–320ms）；变长的是“用完麦克风后重新出声”的等待（2.8 起停麦强制 A2DP bounce + 重建，约 2 秒；3.0 路由未就绪时最多额外等 2.5 秒），这是防眼镜哑的代价。方向锁收尾：查得再次被锁 `lock 0 / accelerometer_rotation=0`，已按用户要求 `cmd window user-rotation free`，复查 `free / 1 / 0`；未修其他抢占。
+
+## 2026-12-24（第四十五轮）— 停麦后眼镜无声彻查：推翻端点静音误判 + A2DP bounce 延迟就绪加固（3.0 候选重打）
+
+- **用户反馈**：又没声音了，“麦克风好好的，是麦克风跟这个音频冲突还是怎么着”，要求彻查并看同类双向项目有无此问题、能否根治。**手机仍装 2.9**，本轮只读排查 + 改代码重打包，未安装/强停/派发媒体键，未关妙想桌面。
+- **本次现场（推翻上一轮“Windows 端点静音致无声”误判）**：`audiogo.log` 的默认输出 `1 - Mi TV` 在 11:29:21–12:40:33 为 `muted=true`，但 PC 1.4.8 `wasapi_loopback.rs` 台式机走 classic endpoint loopback，不读 `GetMute`，只应用音量标量；静音期间 11:42–12:13、12:29–12:36 仍持续采到 `bytes=34xxx` 真音频，逐分钟均有 loud 窗 → **端点静音不是无声原因**。`dumpsys audio` 对齐：12:36:51.8–12:37:21.9 麦克风会话，停麦后 12:37:23.4 新 AAudio 4167 started，PC 12:37:24–12:37:33 发真音频约 10 秒，随后 12:37:34–12:40:33 `AudioSend` 仅 `bytes=1800`（PC 源侧无音频/静默，`Desktop counters silent_buffers` 未增）；12:38:18–12:38:53 再次麦测，12:38:55.0 新 AAudio 4199 在 A2DP `deviceIds:[979]` started、未静音、`STREAM_MUSIC` 恢复 `bt_a2dp idx:30`，但该段 PC 无真音频，所以手机没声至少部分是源无音频。12:40:33 端点变 `muted=false`（非本助手操作），12:40:34 起 PC 回到 22–34 KB/s，12:44–12:47 手机 `GemaCastSession PLAYING`、`AudioTrack maxAmplitude` 非零，当前声源是 `msedgewebview2.exe PID 5636`（peak 0.2566；`Audio-Go.exe` keepalive、`MiScreenShare.exe` vol=0 muted=1 peak=0）。
+- **历史确定复现的根因（2.6 复盘）**：PC 持续 34 KB/s 真音频、手机新播放器在 A2DP started/unmuted、系统媒体音量 30，但眼镜听不到 → SCO→A2DP 后眼镜端偶发无声（HAL 有信号）。2.8 的 bounce 有漏洞：停麦回调时若 `getDevices(outputs)` 尚未列出 `TYPE_BLUETOOTH_A2DP` 或 `audioManager.mode != MODE_NORMAL`，旧代码只 `scheduleOutputDeviceCheck(900ms)` 就 return，**直接跳过 A2DP off/on bounce**；12:38:53 停麦→12:38:55 新播放器约 1.06 s，符合跳过路径。
+- **3.0 加固（`GemaCastService.kt`）**：
+  - `bounceBluetoothA2dpRouteAfterMic(gen, resetAttempts)`：代际不符→skip；支持 `a2dpBounceAttempts`（最多 2 次）；A2DP/`MODE_NORMAL` 未就绪不再跳过，打 `A2DP route not ready after SCO release (a2dp=... mode=...); waiting before bounce` 后进入 `scheduleA2dpReadyBounce` 每 150 ms 轮询，最多 2.5 s；就绪打 `A2DP route ready after X ms; starting post-mic bounce`。
+  - `startA2dpRouteBounce`：`setBluetoothA2dpOn(false)` → 450 ms → `true` → `scheduleOutputDeviceCheck(600ms, force)`；若 polling 超时则 `restoreA2dpAfterDeferredTimeout` 恢复 A2DP 并 300 ms 重建输出。
+  - `scheduleA2dpBounceVerify`：约 1.6 s 后打 `A2DP post-mic verify ok=... attempt=... a2dp=... mode=... mediaVol=... muted=...`；不满足且尝试 <2 次则再 bounce 一次。
+  - `cancelPendingA2dpBounceForNewCapture` 同时清理 restore/ready/verify 三类 Runnable 与尝试次数；进入 bounce 时若上次被取消留下 `a2dpRouteSuspendedByBounce` 先恢复 A2DP；`onDestroy` 同步移除新回调并恢复路由。
+- **同类/资料结论**：Bluetooth Classic 的 A2DP（单向高音质媒体）与 HFP/SCO（窄带双工麦）硬件协议不能并行，开麦时系统必切 HFP、媒体被暂停/静音；AudioRelay、audio-share、Android 普通应用都绕不过，成熟做法是开麦静音/停媒体、停麦恢复并强制重建 A2DP 路由（或改用虚拟声卡/手机内置麦）。参考 AudioRelay FAQ（https://audiorelay.net/docs/help/faq ）、wfhlounge 对 A2DP/HFP 的说明（https://www.wfhlounge.com/blog/bluetooth-audio-drops-when-mic-turns-on ）、Android SCO 音频管理（https://source.android.com/docs/core/audio/sco-audio-mgmt?hl=zh-cn ）及社区通话后延迟 500–1500 ms 等路由稳定、校验 `AudioTrack.getRoutedDevice()` 否则重建的做法。**结论：协议层“开麦时媒体不响”无法消除；App 能做的是保证停麦后 A2DP 真正重启并校验，不能保证眼镜硬件/系统层绝不再哑。**
+- **验证与产物**：Android 构建成功（`_tools\audit-glasses\build30-a2dp.log`，BUILD SUCCESSFUL 1m51s，release 签名）；JVM 单测 **23 tests / 0 failures**（`unit30-a2dp.log`，含 MicrophoneDspTest 5 项）。**最新 3.0 候选覆盖旧包**：`Downloads\doubao\AudioGo\3.0\AudioGo-3.0-android-arm64.apk`，**19,804,664 B**，versionName=3.0 / versionCode=3000000，SHA256 `8787AD9B01C041A4A8BCF8AFE8B7586ADFE97937F4ACBF1D6D07E28F17385BFD`（第四十四轮 `51ADB99F...` 作废）；`_build` 与 `_tools\out` 临时产物已清，2.9 回退包保留。**未真机验证，不称已根治。**
+- **方向锁收尾**：查得 `lock 0`、`accelerometer_rotation=0 / user_rotation=0`，按用户要求执行 `cmd window user-rotation free`，复查 `free / 1 / 0`；未修其他抢占、未动妙想桌面。
+- **明天装 3.0 验收（并入 #64）**：除暂停/媒体键与念稿外，重点做“眼镜麦开→关”多轮并看 logcat：`A2DP route not ready` / `A2DP route ready after ... starting post-mic bounce` / `SCO released -> cycling...attempt=1` / `A2DP media route restored ... attempt=1` / `A2DP post-mic verify ok=true`；同时确认停麦后 PC `AudioSend` 有真音频时眼镜出声。当前现场不确定项：12:37:34–12:40:33 PC 无真音频是源程序静默/用户暂停还是别的原因无法从日志确认；12:40:33 谁解除端点静音未知（非本助手）。
+
+## 2026-12-24（第四十四轮）— 暂停过夜后播放器消失/眼镜双击无响应根因 + 3.0 候选更新
+
+- **用户反馈**：昨晚暂停 AudioGo，今早播放器又没了，多次双击眼镜 GO 纹丝不动。**手机仍装 2.9**；用户 11:20 通过磁贴自行恢复播放，未安装/强停/派发媒体键，当前手机状态 `GemaCastSession PLAYING(3)`、通知前台、PC 日志持续 AudioSend（11:39 仍活）。
+- **根因（证据链）**：
+  1. 眼镜 **02:00:31 断开、11:14:53 才重连**（`dumpsys bluetooth_manager`，缺口 9h14m）。此前双击到不了手机。
+  2. 重连后 11:15:12、11:16:49、11:16:51 的三次双击被系统路由给 `com.example.piliplus`（SmartPower 日志 `piliplus press media key`），AudioGo 无 `AudioGoMediaKey`、PC 无 RESUME。原因：Android `AudioPlayerStateMonitor` 把媒体键给“最后播放过音频的 App”；11:03:45 `MediaSessionStack` 把 piliplus 推上栈顶，其 session 有视频 metadata；AudioGo 自 03:26 起 PAUSED 未再出声。AudioGo 自己的通知仍在（mHidden=false），但系统播放器卡片/媒体键被 piliplus 接管。
+  3. 用户 09:35–10:51 多次点磁贴没反应。`AudioGoTileService` 热路径发 `TILE_START` → `reconnectFromTile()` 把 `Status.Paused` 当已连接直接 return，命令被吞（真 bug）。
+  4. 11:20:54 磁贴冷启动成功（MainActivity 新建）→ PC 03:20:54Z `/connect` → 11:20:59 音频真正开始后 `Media button session changed to GemaCast`，恢复播放。
+- **3.0 修复（已重新构建候选）**：
+  - `connection-controller.ts`：`reconnectFromTile()` 对 `Status.Paused` 清 `userStopped/isSuspended` 后调 `playbackController.start()`；新增单测。
+  - `GemaCastService.kt`：注册 `ACTION_SCREEN_OFF` 广播（onDestroy 注销），休眠暂停时在 **眼镜蓝牙输出重连** 或 **锁屏** 且 `isMusicActive==false` 时播放约 120 ms 全零静音 `AudioTrack`（USAGE_MEDIA/MUSIC），重新成为“最后播放音频的 App”，夺回媒体键和系统播放器卡片；有其他 App 正在出声则跳过；日志 `AudioGoMediaKey reclaim ok/skipped/failed reason=...`。不请求音频焦点、不改提示音/延迟路径。
+- **验证**：前端 typecheck 通过，bun test **355 pass/0 fail**；Android JVM 单测 **23/23**（`_tools\audit-glasses\unit30-fix.log`）；APK 构建成功（`build30-fix.log`，1m53s，AudioGo Release 签名）。
+- **最新 3.0 候选（覆盖旧候选）**：`Downloads\doubao\AudioGo\3.0\AudioGo-3.0-android-arm64.apk`，**19,804,664 B**，versionName=3.0 / versionCode=3000000，SHA256 `51ADB99FC1A45B8CB74EDFDCDD940BA84FAABD91DB77E088065F574026675014`；旧 3.0 候选 SHA256 `A4C67BF4...` 作废。2.9 回退包仍在 `AudioGo\2.9\`。
+- **明天装 3.0 时一并验收（#64）**：① 装后先 `cmd window user-rotation free` 复查方向锁（本轮已查 `lock 0` 并设为 `free`，`accelerometer_rotation=1 / user_rotation=0`）；② 暂停 AudioGo（磁贴/眼镜）→ 确认通知与系统播放器卡片仍在；③ 打开其他视频/音频 App 播一下再停 → 锁屏或重连眼镜，logcat 看 `AudioGoMediaKey reclaim ok`，再双击眼镜应能恢复 AudioGo；若另一 App 正在播放则预期跳过 reclaim；④ 保持 WebView 存活时点磁贴，确认 `reconnectFromTile` 暂停态可恢复；⑤ 再执行原 3.0 麦克风微信输入法念稿验收（见下条第四十三轮步骤）。**未真机验证，不称已修复到真机。**
+- 方向锁规则按用户要求：每次收尾检查并 `cmd window user-rotation free`，被其他应用抢不管不修。未动妙想桌面。
+
+## 2026-12-24（第四十三轮）— 3.0 候选：识别导向前端改单级慢电平控制（已构建，待明天推手机）
+
+- **当前手机仍装 2.9**（versionCode 2009000，`AudioGo\2.9\`）；**3.0 最新候选 APK** 已被第四十四轮覆盖为 `AudioGo\3.0\AudioGo-3.0-android-arm64.apk`，19,804,664 B，SHA256 `51ADB99FC1A45B8CB74EDFDCDD940BA84FAABD91DB77E088065F574026675014`，versionName 3.0 / versionCode 3000000，已用 release key 签名，**未安装**（用户说没有手机，明天再推）。未 commit/tag。
+- **2.9 人声实测**：`audit-glasses\read-2901.wav`（89.98 s）主段 13.5–46.0 s；`voice_analyze` 显示 Speech RMS -19.72、peak -0.13 dBFS、8 削波样点（13.798 s 与 27.42/27.46/27.66 s）、>4 kHz 仅 0.3%（HFP 窄带）。SAPI 4.3% 不可用；`faster-whisper small` 主段字准率 **69.1%**，TTS 上限 89.4%；首句“骑马马慢妈妈骂马”和轻声“很轻很轻”错得多，数字基本对。详见 `read-2901.voice.json`、`read-2901-whisper-small.json`、`read-2901-whisper-base.json`。
+- **2.9 临时算法问题**：持久化旧 speechDb≈-33 → 开麦 preGain≈+9 dB，叠加快速 AGC；日志首句 prePeak +7.0 dB、limiter 0.459，轻声后 preGain 漂到 +12.6 dB，下一响亮句来不及降；speech/noise 估计漂移，句间输出差二十多 dB。调研成熟方案（Google STT best practices、IBM VoiceTIMES、AOSP CDD、Azure Speech DSP）均建议给 ASR 的前端不要强 AGC/降噪、避免削波；眼镜 HFP 仅 8/16 kHz 硬限制；微信输入法自带轻声/嘈杂优化，AudioGo 只负责干净稳定电平。
+- **3.0 实现**：
+  - `MicrophoneAdaptive.kt` 大瘦身：固定 tuning（BT presence 3.5 dB/shelf 2.0 dB；内置 2.5/1.4），不持久化、不动态算 preGain/gate；构造 `AdaptiveMicSession(bluetooth, routeLabel)`，init 打 `Mic tuning ... leveler=single target=-22dBFS gate=-55dBFS maxBoost=18dB`。
+  - `MicrophoneDsp.kt` 改为单级 per-utterance 慢电平：目标 -22 dBFS，gain -6..+18 dB，≤ -55 dBFS 停顿冻结；新句首帧立即下调/0.12/frame 缓升；句内突响 > env+6 dB 立即下调；env attack .20/release .04；gain down .35/frame、up .06/frame；限幅 ceiling -3 dBFS（0.70794578），逐样本 hard clamp。固定 90 Hz HP、2.4 kHz presence、4 kHz shelf 保留。
+  - `MicrophoneCapture.kt` 适配构造和日志：`Mic level ... limiter=<gain> levelDb=<dB> presence=<dB> shelf=<dB>`；采集/路由/提示音/A2DP 逻辑未动。`package.json`=3.0、`tauri.conf.json`=3.0.0。
+- **离线模拟**（`audit-glasses\sim-results.json`；7 句 TTS 8k 带限、按 2.9 日志设不同 raw 电平，Whisper small）：raw 74.5%（限幅 0/削波 0）；2.9 临时算法 69.1%（限幅 40 帧/2.16%、削波 7）；3.0 74.5%（限幅 0/削波 0/峰值 -4.67 dBFS），各句输出 -23.3~-24.5 dBFS，轻声句从 -49.7 拉到 -34.2 dBFS（+15.5 dB）。这是模拟，不等于微信输入法真机识别，明天以真机为准。
+- **测试/构建**：新增 `MicrophoneDspTest.kt` 5 用例；Android JVM 单测 23/23，`unit30.log`；构建成功，`build30.log`。清理 `_build` 和 `_tools\out` 重复 APK；`_tools\models` 下 faster-whisper base/small 暂留供明天 3.0 录音对比，验收后删。2.5/2.6/2.9/3.0 目录按现状保留（2.9 作回退）。
+- **明天步骤**：① 手机接上先补查方向锁（`cmd window user-rotation free`，复查 `accelerometer_rotation=1 / user_rotation=0 / free`；被抢不修）。② `adb install -r` 3.0，核对 versionName=3.0/versionCode=3000000。③ 戴眼镜用微信输入法实测：正常念稿、很轻句、突然响亮句、正常微信语音输入；另录 `read-3001.wav` 跑 `voice_analyze.py` + Whisper small 对比 2.9，并抓 `Mic level` 看 `levelDb`、`limiter`、`prePeakDb`（应 ≤ -3 dBFS 且大多 limiter=1.0）。④ 复测开始/停麦响应与提示音（结束 450/330 ms）无回归；确认后删 2.9 包。⑤ 如识别仍不稳，优先怀疑平台 `VOICE_COMMUNICATION` 内部 AGC/NS 或 HFP 麦克风硬件，不继续叠加软件 DSP。
+
+## 2026-12-24（第四十二轮）— 2.9：结束音减半 + 快速重开麦取消/跳过旧 A2DP 恢复（已装，自动回归通过；待用户念稿测语音）
+
+- 当前手机已装 **2.9**（versionName 2.9 / versionCode 2009000，`AudioGo\2.9\AudioGo-2.9-android-arm64.apk`，19,804,600 B，SHA256 `9D9F8494ABCF358AA5D3EE371186638FD11DA47A8EB64EAEACBEF07F112AF272`）；2.9 未 commit/tag。2.8 旧目录、`_build`、`_tools\out\AudioGo-android-arm64.apk` 重复临时 APK 已删。
+- 结束提示音缩短（`MicrophoneCapture.kt`）：蓝牙结束音 cue 12 由 240+220+420=880 ms 改为 110+120+220=450 ms；内置结束音 80+220+160=460 ms 改为 50+120+160=330 ms；峰值 master 不变（蓝牙 -40.9 dBFS），开始音 cue 13 820 ms 不变。真机：`Mic cue stopped usage=voice cue=12 bluetoothCall=true ok=true ms=450 peakDb=-40.9`；内置回落：`usage=notification bluetoothCall=false ... ms=330 peakDb=-34.9`。
+- 快速重开麦（`GemaCastService.kt`）：新增 `@Volatile microphoneCaptureGeneration`；`startMicrophoneCapture` 每次新采集递增代际并 `cancelPendingA2dpBounceForNewCapture()`；`bounceBluetoothA2dpRouteAfterMic(releasedGeneration)` 在 `getDevices()/mode` 检查前后及 450 ms restore Runnable 内都核对代际，旧采集的 bounce/restore 不作用于新采集；日志 `A2DP route bounce cancelled: newer microphone capture started` / `A2DP route bounce skipped: newer microphone capture active`。保留内置回落 `restoreA2dpAfterBuiltinFallback()`、1800 ms 空闲 watchdog 与 `onDestroy` 兜底恢复。
+- **真机回归（01:25–01:36，眼镜 A2DP 在线）**：①正常单次最终包：PC AutoMic true→手机采集 0.18–0.23 s→蓝牙路由就绪 0.78–0.88 s→PC ReverseMic connected 1.14–1.34 s（2.8 为 1.26–1.35 s）；AutoMic false→停采 0.27–0.32 s，结束音 `ms=450`，false→`Output route check` 1.87–2.35 s（2.8 约 2.13–2.50 s，随 MIUI 路由释放阻塞波动）。②快速重开：初版 2.9 仍复现一次慢握手（bounce 的 getDevices 阻塞 0.3–0.5 s，restore 在新采集启动后才调度），加代际检查后：gap 1.0 s 一轮记录 `bounce skipped`，新采集握手 593 ms、AutoMic true→PC 连接 1.69 s；gap 0.85 s 一轮记录 `bounce cancelled`，握手 644 ms、PC 连接 1.91 s（2.8 抢路时握手 1923 ms、PC 连接 2.43 s）。仍比全新开麦慢 0.4–0.7 s，来自旧 SCO 释放/A2DP 重连与 MIUI 通信设备枚举阻塞，450 ms restore 已不再抢路；未改系统层。③01:32:38 观察一次 PC 停麦后手机 4 ms 内收到迟到 true 包导致瞬时 start/stop（PC 日志无 true，疑广播副本乱序），该轮握手 1486 ms、PC 连接 2.15 s；AutoMic 信标协议未改，列为后续候选。④快速重开各出现一次 PC `ReverseMic` `dropped_frames=1`（单帧），其余无；媒体 `AudioSend` 持续 ~34 KB/s、`expired_recv_frames=0`，测试后 A2DP [368] + AAudio 播放器 started、top 恢复 launcher；未关妙想桌面。
+- 测试环境注意：adb 用 `TILE_START + START_IN_BACKGROUND` 冷启动后台进程时，Android 会 `Microphone FGS type rejected in background; kept foreground types=2`，自动麦会回退内置麦且无音频；本轮与 2.8 一样短暂 `am start -n .MainActivity` 前台完成测试后按 HOME 还原。单测 `testArm64ReleaseUnitTest` BUILD SUCCESSFUL 35 s；构建 1m23s；日志存 `_tools\audit-glasses\miclog-2901.txt`、`pc-2901.txt`。后台冷启动自动麦的 FGS 麦克风权限是独立风险，后续需查。
+- **待办（#60，尚未开始）**：用户念稿语音准确率/音质实测，稿子：`妈妈骑马，马慢，妈妈骂马。四是四，十是十，十四是十四，四十是四十。这是很轻很轻的话。现在声音响亮，清清楚楚！你今天真的听清楚了吗？长沙的秋天不冷不热，我们去橘子洲走一走。好，一二三四五六七八九十，三百二十一，一千零二十四。` 录法：`glasses_probe_record.ps1 -Seconds 75 -Out <wav>`（需用户戴眼镜念），再用 `voice_analyze.py` + `asr_reading.ps1` 分析；SAPI zh-CN 字准率只是代理指标，不等同微信输入法真机。
+- 方向锁：按用户新规则每次收尾检查并开启；本轮收尾 `cmd window user-rotation free`，复查 `accelerometer_rotation=1 / user_rotation=0 / free`。被其他应用抢不管、不修。
+
+## 2026-12-23（第四十一轮）— 2.8：停麦后 A2DP 媒体路由 bounce，已装并真机验收通过
+
+- 当前手机已装 **2.8**（versionCode 2008000，`AudioGo\2.8\AudioGo-2.8-android-arm64.apk`，SHA256 `57BE2DEE8936F1A01853E10EE436C9D593772737A5DEA09E3EE9826D06DC1700`，19,804,600 B）；2.8 改动未 commit/tag。
+- 2.7 显式恢复内置听筒通信设备无效（`mode=NORMAL` 后 active communication device 仍为 `bt_a2dp`），已回退；2.8 改为 `GemaCastService.bounceBluetoothA2dpRouteAfterMic()`：停麦释放蓝牙路由后 `setBluetoothA2dpOn(false)` → 450 ms → `true` → 600 ms 强制重建输出，`onDestroy` 兜底恢复 `true`。JVM 单测通过。
+- **真机验收通过（2026-12-24 00:52–00:59，眼镜在线）**：自建探针 + 4 次真实自动麦/语音输入循环均观察到 `Bluetooth route released` → `SCO released -> cycling A2DP media route before rebuild` → `A2DP media route restored -> output rebuild scheduled in 600 ms` → `Output route check ... a2dp=true mode=0 mediaVol=30 muted=false lastPositive=30`；`BTA_AV_START_EVT`/`BTA_AV_OFFLOAD_START_RSP_EVT` 真实重启 A2DP，新 AudioGo 播放器在 A2DP device [368] started，停麦后 PC 真实音频 ~34 KB/s 持续送达，`expired_recv_frames=0`、`send_errors=0`、手机丢包 0.0%、AAudio `Underruns=0`，停麦没声未再出现。停麦到输出重建约 2.44–2.50 s（结束音 0.88 s + bounce 0.45/0.6 s）；正常开始到 PC 反向麦连接 1.26–1.35 s（需求→手机采集 0.20–0.22 s，SCO 就绪 0.64–0.89 s）。
+- **待优化（2.9 候选）**：快速连按麦时，上一轮 pending bounce 的 450 ms 后 `setBluetoothA2dpOn(true)` 会与新一轮 SCO 抢路；实测 00:53:55 一轮蓝牙就绪拖到 1.92 s、PC `ReverseMic connected` 2.43 s（正常 1.26–1.35 s），并出现 A2DP START/SUSPEND 抖动。修复方向：启动新蓝牙采集时取消/跳过 pending bounce（用 `microphoneInputBluetooth` 判断，避免误伤内置麦回退）。另有 <1 s 短会话提示音阶段 PC `dropped_frames=1` 2 次（单帧 10 ms），长会话未出现。
+- 指标/限制：A2DP HAL 输出延迟 271–320 ms，JitterMgr 30–40 ms，PC 发送 `max_recv_age_us` ≤~10 ms；手机长会话 SNR 15–30 dB、AGC 0.5–2.0 无削波；提示音探针未漏进虚拟麦（静音段 -80~-96 dBFS，仅 2.398 s 一个单采样 -35.7 dBFS 点）。未做带人声的 ASR 字准率（探针静音、未录用户真实说话）；测试全程未关妙想桌面/未改方向锁/未中断正在进行的语音输入。`audit-glasses` 旧的大文件 Settings.apk 等已清。
+
+## 2026-12-23（第四十轮）— 2.6：结束音再降 3 dB；两处没声复盘 + 路由音量兜底/日志
+
+- 提示音：开始 13 上滑保持 0.0255（-37.9 dBFS）；结束 12 下滑单独降到 0.0180（-40.9 dBFS）。真机验证通过，APK `2.6\AudioGo-2.6-android-arm64.apk` SHA256 `95B44D5FFA5B2212D641ECE8F746446ACA1C11EDCD695E515570252488F10D6E`，versionCode 2006000，已安装；旧 2.5 删除。
+- `GemaCastService`：`onCreate` 读 `gemacast_volume/last_media_volume`；`scheduleOutputDeviceCheck` 在路由变化时记 `Output route check changed/force a2dp mode mediaVol muted lastPositive`，并在正常模式+A2DP+媒体音量为 0 时恢复到上次正音量。
+- 两次没声（19:37 停麦后、19:45:48 微信通话后）证据：PC 持续 34 KB/s 真实音频；新 AudioGo 播放器在 A2DP 1149 started、unmuted；系统 STREAM_MUSIC/AVRCP 30；19:45 HAL 信号有内容；仍听不到 → 重点是 SCO→A2DP 后眼镜端不播，不是断流/零音量。未找到 App 可检测眼镜端静默的手段，暂加日志+零音量兜底，**不声称已根治**；下次现场立刻抓 `dumpsys bluetooth_manager`、`dumpsys media.audio_flinger`、logcat `GemaCastMic/Output route check`。
+
+## 2026-12-23（第三十九轮）— 2.5 试装：开始 13 上滑 / 结束 12 下滑，音量再降 3 dB
+
+- 提示音改版：按用户纠正，开始=13（330→523 Hz 上滑），结束=12（523→330 Hz 下滑）；`MicrophoneCapture.kt` `buildCuePcm` 新增 `addGlideTone`，前段保持起始音高、最后 220 ms 滑音；蓝牙开始 400+420=820 ms，结束 460+420=880 ms；master 0.0255/0.0212，蓝牙峰值 -37.9 dBFS（比 2.4 低 3 dB）。
+- 验证：单测 18/18；APK 2.5（versionCode 2005000）SHA256 `2167D38A8F36F1A718D1B50C6BAE7DA028350065C4781FA66338A76F272DC03D`，已装真机；实测日志 `cue=13 ms=820 peakDb=-37.9` 开始、`cue=12 ms=880 peakDb=-37.9` 结束，均为 voice/Bluetooth；停麦后 A2DP 播放器 4823 started、PC 34 KB/s。
+- 候选保留 `2.5-candidates` 下 03、12、13；旧 `2.4` 目录已删。未 commit/tag，等用户试听反馈。
+- 未决：WeChat 视频通话（19:40:46–19:45:48）结束后 A2DP 19:45:49 已重启、AudioGo 播放器 4487 已挂 1149 且 unmuted，但用户称没声；19:48 后经麦克风启停与 A2DP 再次重启，19:50 起 PC/手机均显示有内容，根因未定论，未改播放逻辑。
+
+## 2026-12-23（第三十六轮）— 2.4：眼镜提示音忽大忽小与识别链路排查
+
+- 用户连上眼镜后反馈提示音仍忽大忽小、识别率上不去。只读检查 + 真机 3 轮自动麦 + 1 轮 6 秒探针录制：全部走 `Xiaomi AI Glasses 84D0`，每轮 PC 仅一次反向麦连接，无内置麦回退；`Mic cue` 与 `rec update/stop` 正常；录到的 PC 虚拟麦输出最大仅 -68.1 dB，证明提示音没漏进麦克风；原始输入说话段约 -25~-32 dBFS RMS、峰值 -6 dBFS，不说话时眼镜麦克风数字静音 -96 dB。
+- **提示音忽大忽小根因**：2.1–2.3 蓝牙短音只有 320/260 ms 平坦段，SCO 起来时前 100–200 ms 会被吞，吞多吞少导致实际听到的持续时间/响度变化；开始/结束峰值又相差 1.6 dB（0.036/0.030）。`dumpsys audio` 显示 `STREAM_VOICE_CALL` 索引恒为 3、6 条 cue 全绑定 1154（bt_sco）且无静音事件，不是音量档位乱跳。
+- **2.4 改动**：蓝牙提示音平坦段延长到 460/400 ms，尾静音 560→420 ms（总长仍 880/820 ms，不增加停麦释放延迟）；开始/结束统一峰值 0.036×0.5（`peakDb=-34.9`）。AGC 从 ±12 dB / 起音 0.40 / 释放 0.06 改为 ±6 dB / 0.15 / 0.025，减少逐词抽吸；蓝牙路由跳过额外 `NoiseSuppressor`（日志确认 `ns=false`），保留平台通话处理；自动清晰度 presence 3.8→4.5 dB、shelf 约 2.5 dB。
+- **验证**：Android JVM 单测 18 tests/0 failures；2.4 构建成功（versionName 2.4 / versionCode 2004000）；真机 3 轮×2 条提示音全部 `peakDb=-34.9`、`ms=880/820`、设备 1154、索引 3；6 秒探针确认无提示音泄漏；测试后播放保持 PLAYING、`types=0x2`、妙想桌面 PID 11124 未动；无 FATAL/FGS 超时。探针为静音，未录用户实际说话，识别效果需要用户下一次实测；若仍差，下一步是让用户选择手机内置麦或接受眼镜 HFP 上限。APK：`Downloads\doubao\AudioGo\2.4\AudioGo-2.4-android-arm64.apk`，19,804,604 bytes，SHA256 `5953D3B3490A2DC6A38FE1CE6D2C096C6BB1C54DA3753BB245E1091DF118F4DA`；旧 2.3 目录已清理。
+
+## 2026-12-23（第三十五轮）— 2.3：全量回归与查漏补缺，修复自动待命 FGS 超时隐患
+
+- 用户要求把代码、应用层、自动测试和真机回归全部重跑，避免修一个冒一个；并明确要求保留妙想桌面继续使用，本轮没有关闭/停止 `com.xiaomi.mirror` 或 `MiScreenShare.exe`，也没有改旋转设置（方向锁仍由妙想桌面触发为 lock 0）。
+- 审计发现 2.2 回归：`ARM_AUTO_MIC` 使用 `startForegroundService`，但 `showMicrophoneOnlyNotification()` 在未采集时直接返回；没有播放会话时服务未及时 `startForeground`，5 秒后会触发 FGS 超时崩溃。2.3 改为：自动待命且启用时先用 `MEDIA_PLAYBACK` 类型进入前台，显示“自动待命：电脑开始语音时会自动开启”；采集时用 `MEDIA_PLAYBACK | MICROPHONE` 保留保活类型并申请麦克风；两者都不满足时 `stopMicrophoneForegroundIfIdle()`；`START_MICROPHONE` 非法 host/port 补 `stopSelf()`。
+- 修复版本号 semver：`tauri.conf.json` `2.2`→`2.3.0`，解决 `cargo test --workspace` 被 `tauri-build` 报 `version must be a semver string` 打断；`package.json` 保持两位 `2.3`；`_tools/build-android.ps1` 用 major/minor 生成 `versionName=2.3`、`versionCode=2003000`。
+- 自动测试：前端 354 pass/0 fail/773 expect、typecheck 通过、lint 0 error 1 历史 warning、build 通过；Rust workspace 700 passed/0 failed/3 ignored；`cargo clippy --workspace --all-targets` 无 error 仅历史 warning；Android JVM 单测在 2.3 最终源码上重跑 18 tests/0 failures。历史格式红项（Prettier 19 文件、rustfmt 31 文件）未做全仓格式化。
+- 2.3 构建安装：`BUILD SUCCESSFUL in 1m 23s`，APK 19,804,600 bytes，SHA256 `F40C1F37FA6A5B70FB6B70924C16076974092E30DC4B6BCB0890D17B4C94425D`，归档 `Downloads\doubao\AudioGo\2.3\AudioGo-2.3-android-arm64.apk`；真机 `versionName=2.3`/`versionCode=2003000`。
+- 真机回归（前台 + 微信在前台的后台场景）：每次仅一次采集启动、一次开始提示音、一次停止、一次结束提示音，无循环“嘟嘟嘟”；FGS 2→130→2 正常；媒体音量 80→0→80 正确恢复；停麦后手机/PC 持续传输约 34 KB/窗，`expired_frames=0`、`observed_sequence_loss_percent=0.0`，媒体会话 PLAYING，通知存在；启动 ARM_AUTO_MIC 无 FGS 超时/FATAL。
+- 未复测：眼镜当前蓝牙断连，2.3 走手机内置麦，未重测眼镜麦（2.2 已验证蓝牙循环修复）；启动后 0.3 s 即 `SYNC_PLAYING`，armed-idle 无播放单独撑过 5 秒未隔离实测，但待命路径已确保调用 `startForeground`。旧 `2.2\` 目录待验收后清理。
+
+## 2026-12-23（第三十四轮）— 2.2：修复麦克风循环重启/“嘟嘟嘟”、后台 FGS 与方向锁
+
+- 2.1 真机复现：自动开麦后每 200~500 ms 重复 `Bluetooth SCO settled`、`Mic cue ready`，PC 反复反连后 `early eof`，表现为一直“嘟嘟嘟”、说话不捕捉。根因是 `MicrophoneCapture.handleAudioDevicesChanged()` 比较“蓝牙通信设备 ID”和 `AudioRecord` 实际路由输入 ID，HyperOS 上同一眼镜这两个 ID 不同；创建 SCO/AudioTrack 又触发设备回调，形成采集重启自激。2.2 新增 `sameBluetoothDevice()`（id→address→name）并重写路由比较，蓝牙输入按同一设备处理；保留“只有蓝牙输出但无对应输入时重探”和普通设备按 id 比较。
+- FGS 修复：`GemaCastService.foregroundServiceTypes()` 仅在真实采集中添加 `MICROPHONE`，`microphoneAutoArmed` 不再申请；`showMicrophoneOnlyNotification()` 未采集直接返回；`startForegroundWithTypes()` 捕获 `SecurityException` 后去掉 MICROPHONE 类型回退重试并记警告。2.1 后台 `SYNC_PLAYING` 启动 FGS 的 SecurityException 不再出现。
+- 2.2 构建安装成功（`versionName=2.2`/`versionCode=2002000`，18.89 MB，SHA256 `D738C770...B021C1BB3`），归档 `Downloads\doubao\AudioGo\2.2\`；旧 `2.1\` 目录已删除。
+- 真机验证：自动开麦仅一次启动/一次开始音/一次 PC 反连；停麦仅一次结束音；17:35:23.667 需求 → 17:35:24.545 蓝牙就绪（886 ms）→ 17:35:25.091 开始音轨起播（总计约 1.42 s），无循环重启。后台（JD 登录页前台）采集 `inPeakDb=-47.6/inRmsDb=-58.0` 正常；PC `CABLE Output` 收到信号。此前两次后台测试出现 -96 dB 数字静音，第三次复测恢复正常，未再复现（当时可能眼镜未佩戴/未拾音，未定论）。前台 `inPeakDb=-58.9` 正常。PC 测试音 → 手机 `AudioReceive bytes=34020`、`JitterMgr max_rms=0.0931`；停麦后约 1 s AAudio 重建到 A2DP dev 584，媒体会话 PLAYING、通知存在。
+- 方向锁：确认 `com.xiaomi.mirror` 两个服务与虚拟屏 `screen-mirror-ScreenRecorder` 存活时，仅杀 `MiScreenShare.exe` 会被 `XiaomiPcManager.exe` 重启。已 `am force-stop com.xiaomi.mirror`、杀 `MiScreenShare.exe`、`cmd window user-rotation free`；连续复查 `accelerometer_rotation=1 / free`、虚拟屏 0、无 MiScreenShare。若再次打开小米跨屏协作仍可能复现，需要时先关电脑端跨屏/手机镜像服务再 free。
+
+## 2026-12-23（第三十三轮）— 2.1：自启动补齐自动麦、提示音/延迟、停麦无声、方向锁与后台跨屏
+
+- 用户要求把自启动等历史问题全部收口，且只以降低开始延迟/提高响应速度为目标。2.0 已有 BootReceiver；1.9 及以前没有接收器，所以系统“自启动”开着也不会恢复。
+- 2.1 `GemaCastService` 在 PLAYING 时用 `MicrophoneAutoStore` 自行 arm 自动麦；`PhoneMicrophone.tsx` 轮询 500→200 ms。
+- 2.1 开始提示音在 `startRecording()` 期间延迟 140 ms 起播；03 水滴音改平台包络（18 ms 起音+保持+100/110 ms 收尾），峰值 0.036/0.030（masterScale 0.5）；结束提示音在录音器与 SCO 仍存活时播放，播完才释放。
+- 2.1 蓝牙路由释放后延迟 900 ms 强制通知重建（普通设备变化 550 ms），新蓝牙采集进行中跳过重建，避免绑定失效 SCO/拖慢下一轮；真机日志停麦释放后约 1.2 s 重建。
+- 方向锁根因：后台最小化的小米跨屏协作 `MiScreenShare.exe` 持续镜像，系统会把自动旋转锁回竖屏并带来 Wi-Fi 抖动（Starvation）。已关闭进程；`accelerometer_rotation=1` / `user-rotation free` 稳定，日志恢复 target=3。以后禁止执行 `user-rotation lock`。
+- Windows 播放端点：可用仅 `CABLE Input`（虚拟麦克风写入必需）与 `1 - Mi TV`（电视音响/回环采集必需）；`CABLE In 16 Ch` 为 `CM_PROB_PHANTOM`，当前不存在。
+- 验证：ADB 模拟 `CABLE Output` 占用两轮，自动麦均触发；需求→提示音轨约 1.23 s（蓝牙握手 741 ms）；结束音在释放前起播；2.1 APK `versionCode=2001000`，归档 `Downloads\doubao\AudioGo\2.1\`。
+
 ## 2026-12-22（第三十二轮）— 眼镜麦默认/全自动麦克风/停麦恢复，发布 1.4.7
 
 - 用户反馈：1.4.6 的“优先蓝牙眼镜麦”没勾选仍会静音；手机不在身边，内置麦识别差；要求默认静音、去掉一堆麦克风选项、恢复眼镜麦优先（摘眼镜自动内置）；并要求主动排查冲突/延迟/自动档位。Mi TV 静音状态与方向锁未动。

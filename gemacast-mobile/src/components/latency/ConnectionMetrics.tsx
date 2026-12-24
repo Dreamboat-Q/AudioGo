@@ -150,9 +150,7 @@ export function ConnectionMetricsView({
           <div className="col-span-2 flex justify-between gap-2 border-t border-border/40 pt-2">
             <span className="text-muted-foreground">播放不连续（本次连接）</span>
             <span
-              className={`tabular-nums ${
-                continuityClean ? 'text-status-ok' : 'text-status-warn'
-              }`}
+              className={`tabular-nums ${continuityClean ? 'text-status-ok' : 'text-status-warn'}`}
             >
               {continuityValue}
             </span>

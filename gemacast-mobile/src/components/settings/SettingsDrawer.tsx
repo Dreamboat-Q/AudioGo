@@ -5,6 +5,7 @@ import { CustomJitterConfig } from './CustomJitterConfig';
 import { BitrateSelect } from './BitrateSelect';
 import { GainSlider } from './GainSlider';
 import { AutoReconnectToggle } from './AutoReconnectToggle';
+import { MicrophoneAutoToggle } from './MicrophoneAutoToggle';
 import { ForgetPcIdentity } from './ForgetPcIdentity';
 import { HelpDialog, useHelpDialog } from '../shared/HelpDialog';
 import { useDrawer } from '../../hooks/use-drawer';
@@ -120,6 +121,18 @@ export function SettingsDrawer() {
               </SectionLabel>
               <AutoReconnectToggle />
             </div>
+          </div>
+
+          <SectionDivider />
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <SectionLabel>手机麦克风自动开启</SectionLabel>
+              <MicrophoneAutoToggle />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              开启后电脑一用麦克风就自动切到眼镜麦克风；关闭后不会后台待命，首页仍可点「立即开启」手动使用。
+            </p>
           </div>
 
           <SectionDivider />
