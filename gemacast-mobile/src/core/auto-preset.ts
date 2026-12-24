@@ -83,11 +83,7 @@ export function framesToPreset(frames: number): PresetId {
 
 /** Persistent radio-band floor. Jitter is intentionally not part of this. */
 export function baselineFrames(sample: Pick<LinkSample, 'link'>): number {
-  if (
-    sample.link === 'wifi2_4Ghz' ||
-    sample.link === 'unknown' ||
-    sample.link === 'wifiUnknown'
-  ) {
+  if (sample.link === 'wifi2_4Ghz' || sample.link === 'unknown' || sample.link === 'wifiUnknown') {
     return AUTO_2G_FLOOR_FRAMES;
   }
   return AUTO_FRAMES_SAFE;

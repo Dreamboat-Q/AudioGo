@@ -196,9 +196,7 @@ export class AppEventsController {
     // updating here — calling the backend again would resume/stop a second time.
     unlisteners.push(
       this.listenEvent<{ playing: boolean }>('backend-playback-state', (event) => {
-        useAppStore
-          .getState()
-          .setStatus(event.payload.playing ? Status.Playing : Status.Paused);
+        useAppStore.getState().setStatus(event.payload.playing ? Status.Playing : Status.Paused);
       }),
     );
 

@@ -92,10 +92,7 @@ describe('settings persistence', () => {
   });
 
   it('migrates legacy gain calibration once and keeps PC/phone volume matched', () => {
-    localStorage.setItem(
-      'gemacast_settings',
-      JSON.stringify({ gainDb: 12, matchPcVolume: false }),
-    );
+    localStorage.setItem('gemacast_settings', JSON.stringify({ gainDb: 12, matchPcVolume: false }));
     const first = loadSettings();
     expect(first.gainDb).toBe(0);
     expect(first.matchPcVolume).toBe(true);
