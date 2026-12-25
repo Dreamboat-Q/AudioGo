@@ -25,6 +25,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import android.os.Handler
 import android.os.IBinder
@@ -111,6 +112,8 @@ class GemaCastService : Service() {
         /** Explicit stop from the notification/tray, as opposed to an idle stop. */
         private const val EXTRA_FINAL = "FINAL_STOP"
         private const val MEDIA_KEY_TAG = "AudioGoMediaKey"
+        private const val ACTION_RECLAIM_MEDIA_PANEL = "RECLAIM_MEDIA_PANEL"
+        private const val MEDIA_PANEL_WATCH_MS = 15_000L
     }
 
     inner class LocalBinder : Binder() {
@@ -129,6 +132,17 @@ class GemaCastService : Service() {
     private var mediaSession: MediaSessionCompat? = null
     private lateinit var audioManager: AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
+    /**
+     * True once startForeground succeeded while requesting MICROPHONE alongside
+     * mediaPlayback (only allowed while the app is visible or recently tapped in
+     * the foreground). Android 17/HyperOS then keeps granting the app-op for
+     * AudioRecord even when a later micDemand arrives from the background; losing
+     * this type makes audioserver silence the new recorder and our yield logic
+     * stops capture ("microphone silent while PC voice input is active").
+     */
+    private var microphoneFgsTypeHeld = false
+    private var mediaStateSequence = 0L
+    private var mediaPanelWatchRunnable: Runnable? = null
     private val outputRouteHandler = Handler(Looper.getMainLooper())
     private val outputDeviceChangeTracker = OutputDeviceChangeTracker()
     private var outputDeviceCallback: AudioDeviceCallback? = null
@@ -221,8 +235,18 @@ class GemaCastService : Service() {
         if (screenOffReceiver != null) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                    scheduleMediaButtonReclaim("screen_off", 600L)
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        scheduleMediaButtonReclaim("screen_off", 600L)
+                        scheduleMediaPanelReclaim("screen_off", 600L)
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        // Unlock after a night: piliplus / the voice reader may have
+                        // pushed their sessions above ours while the stream was quiet.
+                        // Re-assert the panel as soon as the user is back.
+                        scheduleMediaPanelReclaim("user_present", 350L)
+                        scheduleMediaButtonReclaim("user_present", 900L)
+                    }
                 }
             }
         }
@@ -230,9 +254,74 @@ class GemaCastService : Service() {
         ContextCompat.registerReceiver(
             this,
             receiver,
-            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
             ContextCompat.RECEIVER_EXPORTED,
         )
+    }
+
+    private fun scheduleMediaPanelReclaim(reason: String, delayMs: Long) {
+        if (mediaSession == null) return
+        outputRouteHandler.postDelayed({ reclaimMediaPanel(reason) }, delayMs)
+    }
+
+    /**
+     * Makes AudioGo's MediaSession the top entry of the system media panel again.
+     *
+     * MediaSessionStack moves whichever session last published a playback state to the
+     * top. Our stream can stay in PLAYING for hours (silent source, or the whole night
+     * while piliplus / the voice reader publish their own state and get pushed above us),
+     * so the panel keeps showing the other app even though AudioGo is alive. Republishing
+     * a state with a fresh sequence makes the framework run onPlaybackStateChanged and
+     * push AudioGo back to the top, mirroring audio-share's always-on media session.
+     */
+    fun reclaimMediaPanel(reason: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            outputRouteHandler.post { reclaimMediaPanel(reason) }
+            return
+        }
+        val session = mediaSession ?: return
+        if (!isRunning && audioManager.isMusicActive) {
+            logMediaKey("panel reclaim skipped reason=$reason other_audio=true")
+            return
+        }
+        val playing = isRunning && isPlayingState
+        session.isActive = true
+        publishPlaybackState(session, playing)
+        if (isRunning || mediaSession != null) {
+            buildAndShowNotification()
+        }
+        logMediaKey("panel reclaim reason=$reason playing=$playing running=$isRunning")
+    }
+
+    private fun startMediaPanelWatchdog() {
+        stopMediaPanelWatchdog()
+        val runnable = object : Runnable {
+            override fun run() {
+                if (mediaSession == null) {
+                    mediaPanelWatchRunnable = null
+                    return
+                }
+                val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+                if (powerManager.isInteractive) {
+                    val dormant = !isRunning && !audioManager.isMusicActive
+                    val idleStream = isRunning && sourceIdle
+                    if (dormant || idleStream) {
+                        reclaimMediaPanel("watchdog")
+                    }
+                }
+                outputRouteHandler.postDelayed(this, MEDIA_PANEL_WATCH_MS)
+            }
+        }
+        mediaPanelWatchRunnable = runnable
+        outputRouteHandler.postDelayed(runnable, MEDIA_PANEL_WATCH_MS)
+    }
+
+    private fun stopMediaPanelWatchdog() {
+        mediaPanelWatchRunnable?.let(outputRouteHandler::removeCallbacks)
+        mediaPanelWatchRunnable = null
     }
 
     private fun scheduleMediaButtonReclaim(reason: String, delayMs: Long) {
@@ -297,13 +386,26 @@ class GemaCastService : Service() {
     // changes to the available output-device set while the Oboe stream remains open.
     private fun outputDeviceDescriptors(): List<OutputDeviceDescriptor> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return emptyList()
-        return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .asSequence()
+        return trackedOutputDeviceDescriptors(
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        )
+    }
+
+    private fun trackedOutputDeviceDescriptors(
+        outputDevices: Array<out AudioDeviceInfo>
+    ): List<OutputDeviceDescriptor> {
+        val allSinks = outputDevices.asSequence()
             .filter { it.isSink }
             .map { device ->
                 OutputDeviceDescriptor(device.id, device.type, device.address.orEmpty())
             }
             .toList()
+        val hasA2dp = outputDevices.any { isA2dpOutputType(it.type) }
+        return filterTrackedOutputDevices(
+            allSinks,
+            modeNormal = audioManager.mode == AudioManager.MODE_NORMAL,
+            hasA2dp = hasA2dp,
+        )
     }
 
     private fun registerOutputDeviceCallback() {
@@ -424,12 +526,7 @@ class GemaCastService : Service() {
             } else {
                 emptyArray()
             }
-            val descriptors = outputDevices.asSequence()
-                .filter { it.isSink }
-                .map { device ->
-                    OutputDeviceDescriptor(device.id, device.type, device.address.orEmpty())
-                }
-                .toList()
+            val descriptors = trackedOutputDeviceDescriptors(outputDevices)
             val a2dpActive = outputDevices.any {
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
             }
@@ -1439,7 +1536,17 @@ class GemaCastService : Service() {
     // Idempotent — the START branch may arrive repeatedly for one stream.
     private fun ensureMediaSession(): MediaSessionCompat {
         mediaSession?.let { return it }
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingOpenIntent = PendingIntent.getActivity(
+            this, 0, openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val session = MediaSessionCompat(this, "GemaCastSession").apply {
+            // Tapping the system media panel card opens AudioGo, like audio-share's
+            // MediaSessionService setSessionActivity(). Without this the card is inert.
+            setSessionActivity(pendingOpenIntent)
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
                     logMediaKey("callback onPlay")
@@ -1494,6 +1601,7 @@ class GemaCastService : Service() {
             })
         }
         mediaSession = session
+        startMediaPanelWatchdog()
         return session
     }
 
@@ -1505,6 +1613,7 @@ class GemaCastService : Service() {
     // Null-guarded, so the `stopStreaming()` → `onDestroy()` double-release path
     // is a no-op on the second call.
     private fun releaseMediaSession() {
+        stopMediaPanelWatchdog()
         val session = mediaSession ?: return
         mediaSession = null
         session.isActive = false
@@ -1515,10 +1624,8 @@ class GemaCastService : Service() {
         session.release()
     }
 
-    private fun updatePlaybackState(playing: Boolean) {
-        // No session means no stream: nothing to render, nothing to update.
-        val session = mediaSession ?: return
-        isPlayingState = playing
+    private fun publishPlaybackState(session: MediaSessionCompat, playing: Boolean) {
+        mediaStateSequence += 1
         val state = if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
         session.setPlaybackState(
             PlaybackStateCompat.Builder()
@@ -1530,6 +1637,14 @@ class GemaCastService : Service() {
                     PlaybackStateCompat.ACTION_PLAY_PAUSE or
                     PlaybackStateCompat.ACTION_STOP
                 )
+                // A fresh sequence every publish guarantees MediaSessionStack sees a
+                // state change and pushes this session back to the top of the panel,
+                // even when PLAYING/PAUSED itself is unchanged (needed after unlock or
+                // another app stole the media panel stack during the night).
+                .setExtras(Bundle().apply {
+                    putLong("audiogo_state_sequence", mediaStateSequence)
+                    putLong("audiogo_state_at_ms", System.currentTimeMillis())
+                })
                 .build()
         )
         // explicitly clearing duration and providing title/artist
@@ -1541,6 +1656,13 @@ class GemaCastService : Service() {
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L)
                 .build()
         )
+    }
+
+    private fun updatePlaybackState(playing: Boolean) {
+        // No session means no stream: nothing to render, nothing to update.
+        val session = mediaSession ?: return
+        isPlayingState = playing
+        publishPlaybackState(session, playing)
         if (isRunning) {
             buildAndShowNotification()
         }
@@ -1732,10 +1854,17 @@ class GemaCastService : Service() {
         if (isRunning || mediaSession != null) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         }
-        // Auto-armed standby is not recording. Including MICROPHONE here made
-        // every background SYNC_PLAYING fail startForeground() with a
-        // SecurityException on Android 14+, dropping the player notification.
-        if (microphoneActive || microphoneCapture?.isRunning == true) {
+        // Android 17/HyperOS only lets a background service add the MICROPHONE
+        // FGS type if the app already holds it (acquired while visible) or the
+        // user just interacted with it. Capture started later from a PC
+        // micDemand therefore inherits an already-held type instead of being
+        // rejected, silenced by audioserver and yielded as "local app in use".
+        val micWork = microphoneActive || microphoneCapture?.isRunning == true ||
+            (microphoneAutoArmed && microphoneAutoEnabled)
+        val tileTapAt = AudioGoTileService.lastUserInteractionAt
+        val recentTileTap = tileTapAt > 0L && SystemClock.elapsedRealtime() - tileTapAt < 5000L
+        val micTypeContext = microphoneFgsTypeHeld || MainActivity.isUiVisible || recentTileTap
+        if (micWork && micTypeContext && hasMicrophonePermission()) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         }
         return types
@@ -1743,28 +1872,32 @@ class GemaCastService : Service() {
 
     private fun startForegroundWithTypes(notification: Notification, types: Int) {
         if (types == 0) return
-        try {
+        val wantsMic = types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
+        fun invoke(foregroundTypes: Int) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, types)
+                startForeground(NOTIFICATION_ID, notification, foregroundTypes)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+        }
+        try {
+            invoke(types)
+            if (wantsMic && !microphoneFgsTypeHeld) {
+                microphoneFgsTypeHeld = true
+                Log.i("GemaCastMic", "Microphone FGS type held (types=$types)")
+            }
         } catch (e: SecurityException) {
+            if (wantsMic) microphoneFgsTypeHeld = false
             // Android 14+ rejects adding the microphone FGS type when the
             // service is started from the background. Keep the media-playback
-            // foreground notification working instead of dropping it entirely;
-            // microphone capture itself still uses AudioRecord's permission.
+            // foreground notification working instead of dropping it entirely.
             val fallback = types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv()
             if (fallback != 0 && fallback != types) {
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(NOTIFICATION_ID, notification, fallback)
-                    } else {
-                        startForeground(NOTIFICATION_ID, notification)
-                    }
+                    invoke(fallback)
                     android.util.Log.w(
                         "GemaCastMic",
-                        "Microphone FGS type rejected in background; kept foreground types=$fallback",
+                        "Microphone FGS type rejected in background (types=$types); kept foreground types=$fallback",
                     )
                     return
                 } catch (fallbackError: Exception) {
@@ -1774,6 +1907,32 @@ class GemaCastService : Service() {
             e.printStackTrace()
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+    }
+
+    /**
+     * Re-applies the foreground notification while MainActivity is actually in front
+     * so the service acquires the MICROPHONE FGS type while Android still allows it.
+     * Later background micDemand beacons then reuse that held type.
+     */
+    fun promoteMicrophoneFgsType(reason: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            outputRouteHandler.post { promoteMicrophoneFgsType(reason) }
+            return
+        }
+        if (microphoneFgsTypeHeld) return
+        if (!MainActivity.isUiVisible || !hasMicrophonePermission()) return
+        val micWork = microphoneActive || microphoneCapture?.isRunning == true ||
+            (microphoneAutoArmed && microphoneAutoEnabled)
+        if (!micWork) return
+        Log.i(
+            "GemaCastMic",
+            "Promote microphone FGS type reason=$reason active=$microphoneActive armed=$microphoneAutoArmed running=$isRunning",
+        )
+        if (isRunning || mediaSession != null) {
+            buildAndShowNotification()
+        } else {
+            showMicrophoneOnlyNotification()
         }
     }
 
@@ -1824,20 +1983,12 @@ class GemaCastService : Service() {
             stopMicrophoneForegroundIfIdle()
             return
         }
-        // Armed-but-idle is not recording, so it must NOT claim the MICROPHONE
-        // FGS type (Android 14+ rejects that from the background). But
-        // ARM_AUTO_MIC / START_MICROPHONE are started with startForegroundService,
-        // so every path that enters the service still has to call startForeground
-        // promptly. Use the no-extra-permission mediaPlayback type while idle;
-        // switch to MICROPHONE only when capture is actually active.
-        val types = if (capturing) {
-            // Keep mediaPlayback alongside MICROPHONE so a background demand
-            // can promote an already-armed mediaPlayback FGS to capture without
-            // dropping the type that keeps the service foreground.
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        } else {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        // Must keep mediaPlayback alongside MICROPHONE (when we already hold it)
+        // so a later background demand reuses the held mic type without dropping the
+        // mediaPlayback type that keeps the service foreground.
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        if (foregroundServiceTypes() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         }
         startForegroundWithTypes(buildMicrophoneOnlyNotification(), types)
     }
@@ -2304,6 +2455,10 @@ class GemaCastService : Service() {
             stopMicrophoneCapture()
             return if (microphoneAutoArmed) START_STICKY else START_NOT_STICKY
         }
+        if (intent.action == ACTION_RECLAIM_MEDIA_PANEL) {
+            reclaimMediaPanel("command")
+            return START_NOT_STICKY
+        }
 
         if (intent?.action == "SYNC_SOURCE_IDLE") {
             if (isRunning) {
@@ -2426,28 +2581,7 @@ class GemaCastService : Service() {
         releaseMulticastLock()
         isPlayingState = false
         session.isActive = true
-        session.setPlaybackState(
-            PlaybackStateCompat.Builder()
-                .setState(
-                    PlaybackStateCompat.STATE_PAUSED,
-                    PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN,
-                    0f
-                )
-                .setActions(
-                    PlaybackStateCompat.ACTION_PLAY or
-                    PlaybackStateCompat.ACTION_PAUSE or
-                    PlaybackStateCompat.ACTION_PLAY_PAUSE or
-                    PlaybackStateCompat.ACTION_STOP
-                )
-                .build()
-        )
-        session.setMetadata(
-            MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "来自电脑的实时音频")
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "AudioGo 实时音频")
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L)
-                .build()
-        )
+        publishPlaybackState(session, playing = false)
         buildAndShowNotification()
         scheduleIdleStop()
         android.util.Log.i("AudioGoLockTest", "SERVICE event=dormant retentionMs=$IDLE_RETENTION_MS")
@@ -2509,22 +2643,24 @@ class GemaCastService : Service() {
             @Suppress("DEPRECATION")
             audioManager.abandonAudioFocus(audioFocusChangeListener)
         }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(true)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
         if (microphoneAutoArmed && microphoneAutoEnabled) {
             // Audio streaming ended, but automatic microphone mode still needs
-            // the foreground service (and its microphone type) to listen for the
-            // PC's micDemand beacon and to open AudioRecord from the background.
+            // the foreground service (and its held microphone type) to listen for
+            // the PC's micDemand beacon and to open AudioRecord from the background.
+            // Do NOT stopForeground(REMOVE) first: that discards the MICROPHONE
+            // FGS type and the next background demand is rejected and silenced.
             showMicrophoneOnlyNotification()
         } else {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
             stopSelf()
         }
     }
@@ -2553,6 +2689,7 @@ class GemaCastService : Service() {
         outputDeviceCheckForcePending = false
         mediaButtonReclaimRunnable?.let(outputRouteHandler::removeCallbacks)
         mediaButtonReclaimRunnable = null
+        stopMediaPanelWatchdog()
         screenOffReceiver?.let { receiver ->
             try {
                 unregisterReceiver(receiver)

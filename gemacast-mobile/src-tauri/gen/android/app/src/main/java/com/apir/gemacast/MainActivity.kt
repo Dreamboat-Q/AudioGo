@@ -50,6 +50,15 @@ class MainActivity : TauriActivity() {
         @Volatile
         var hasInstance: Boolean = false
             private set
+
+        /**
+         * True only while AudioGo's window actually has focus. Background tile/boot
+         * launches create the Activity behind the current task and never reach this
+         * state, so they cannot accidentally claim a while-in-use FGS type.
+         */
+        @Volatile
+        var isUiVisible: Boolean = false
+            private set
     }
     private var gemaCastService: GemaCastService? = null
     private var webViewSystemBars: WebViewSystemBars? = null
@@ -71,6 +80,10 @@ class MainActivity : TauriActivity() {
                     val binder = service as GemaCastService.LocalBinder
                     gemaCastService = binder.getService()
                     serviceBound = true
+                    if (isUiVisible) {
+                        gemaCastService?.promoteMicrophoneFgsType("service_connected")
+                        gemaCastService?.reclaimMediaPanel("service_connected")
+                    }
                 }
 
                 override fun onServiceDisconnected(name: ComponentName?) {
@@ -870,7 +883,14 @@ class MainActivity : TauriActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) webViewSystemBars?.refresh()
+        if (hasFocus) {
+            webViewSystemBars?.refresh()
+            isUiVisible = true
+            gemaCastService?.promoteMicrophoneFgsType("window_focus")
+            gemaCastService?.reclaimMediaPanel("window_focus")
+        } else {
+            isUiVisible = false
+        }
     }
 
     override fun onStart() {
@@ -881,6 +901,7 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onPause() {
+        isUiVisible = false
         releaseMulticastLock()
         if (BuildConfig.DEBUG) {
             android.util.Log.i(
@@ -943,6 +964,7 @@ class MainActivity : TauriActivity() {
 
     override fun onDestroy() {
         hasInstance = false
+        isUiVisible = false
         android.util.Log.i("AudioGoTile", "MainActivity onDestroy")
         releaseMulticastLock()
         pcIdentityConfirmationState.cancelAll()

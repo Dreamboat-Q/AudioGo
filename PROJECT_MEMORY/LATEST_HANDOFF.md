@@ -1,5 +1,21 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-25（第五十轮）— 3.7.2：修复后台麦克风没声、过夜播放器消失、眼镜 HFP 抖动导致的叠字
+
+- **用户反馈（3.7.1）**：① 电脑语音输入时手机没声；② 过夜起床系统播放器里没有 AudioGo（参考 audio-share）；③ 早上电脑看视频疑似叠字。
+- **根因**：① Android 17/HyperOS 后台拒绝给 FGS 新增 `microphone` 类型（`Microphone FGS type rejected in background; kept foreground types=2`），audioserver `App op 27 missing, silencing record`，自检 `isClientSilenced` 误判本地应用占用而 yield，PC 看到 `ReverseMic ... early eof`。② AudioGo session 一直在栈里，但夜里 piliplus（03:33–10:21）和系统语音朗读（10:42）多次发布状态被 `MediaSessionStack` 推到栈顶，AudioGo 长时间不发布；12:10:48 进程又被 HyperOS `killBackgroundUserProcessesWithAudioRecordPermission` 杀。③ 眼镜 HFP/SCO 每 2–3 秒通断而 A2DP 一直在线，`outputDeviceDescriptors()` 把 SCO sink 出现/消失当成路由变化，11:59–12:04 触发 14+ 次 `Output route check changed=true` → `OUTPUT_ROUTE_CHANGED` → Rust `Restart session` / Oboe 重开，听感叠字；另有 11:32 解锁时一次 0.7s Wi-Fi 交付缺口（次要）。
+- **3.7.2 改动**：
+  - `GemaCastService.kt`：新增 `microphoneFgsTypeHeld`，`foregroundServiceTypes()` 在 App 窗口有焦点（`MainActivity.isUiVisible`）或刚点磁贴（5 s 内）时允许请求 `MEDIA_PLAYBACK|MICROPHONE`；`startForegroundWithTypes()` 记录/回退 held；`promoteMicrophoneFgsType()` 由 Activity 焦点/服务连接触发；`showMicrophoneOnlyNotification()` 保留已持有 mic 类型；`stopStreaming()` 回到自动麦待命时不再 `stopForeground(REMOVE)` 丢类型。
+  - `MainActivity.kt`：`isUiVisible` 仅在 `onWindowFocusChanged(true)` 置真、失焦/onPause/onDestroy 置假；焦点/服务连接调用 promote 与 reclaim。
+  - `AudioGoTileService.kt`：`lastUserInteractionAt` 记录磁贴点击，供服务尝试拿 mic 类型。
+  - 媒体卡片：`ensureMediaSession()` `setSessionActivity(PendingIntent ... MainActivity)`；`publishPlaybackState()` 每次带递增 `audiogo_state_sequence` + 时间戳 extras，确保 `MediaSessionStack` 触发 `onPlaybackStateChanged` 推栈顶；`ACTION_USER_PRESENT`（350 ms）与 `ACTION_SCREEN_OFF`（600 ms）触发 reclaim；锁屏/焦点/服务连接/待机或源空闲 15 秒看门狗 reclaim；`RECLAIM_MEDIA_PANEL` 调试 action；`enterDormant()` 复用 `publishPlaybackState`。
+  - `OutputDeviceChangeTracker.kt`：新增 `filterTrackedOutputDevices(devices, modeNormal, hasA2dp)` / `isA2dpOutputType()`：正常媒体模式且 A2DP 存在时过滤 `TYPE_BLUETOOTH_SCO`；A2DP 上下线、通话模式 SCO 仍跟踪；`GemaCastService.trackedOutputDeviceDescriptors()` 统一 seed 与轮询；新增 2 个回归单测。
+  - 版本号 3.7.2（`tauri.conf.json` / `package.json` / `Cargo.toml` / `version.txt` / `.release-please-manifest.json`），补 `RELEASE_NOTES_3.7.2.md`、CHANGELOG、README。
+- **验证**：`bun test` 355 pass；Android JVM 单测 25 tests / 0 failures（含 `OutputDeviceChangeTrackerTest` 6 项）；APK versionCode `3007002` / versionName `3.7`，签名 `CN=AudioGo`，19,807,080 B，SHA256 `932A96AAD44C24FD7353FEDE12FB7CF9348DC88CDEEBB41D81429B9CEA2E9C47`；Windows Setup 4,800,415 B / SHA256 `E6FB2D1F8EDD42AF1F266B5928B37A5B726BF8D174E12C3018DF37577CCB068E`；portable 11,914,240 B / SHA256 `639E6E3849F3C5E088DF7C412B17303EDB405A6E5A0C4D38D79FB6C19FF73A76`；归档 `Downloads\doubao\AudioGo\3.7.2\`。
+- **真机（Xiaomi 13 Ultra / b53cde2a，12:43:20 安装 3.7.2）**：前台打开 12:44:06 日志 `Microphone FGS type held (types=130)`；按 HOME 后发 UDP `micDemand`：`PC microphone demand -> auto capture started`，眼镜麦 1110 ms 就绪，PC `[ReverseMic] Android microphone connected`，只在信标结束后断开；期间无 `App op 27 missing` / 无 FGS rejected / 无 `Mic yielded to local app`。`dumpsys media_session` 显示 GemaCastSession 在 Sessions Stack 首位且 `launchIntent=PendingIntent...startActivity`；返回前台 `AudioGoMediaKey: panel reclaim reason=window_focus playing=true running=true`，PlaybackState `updated` 从 1441087 变 1498765；`USER_PRESENT` receiver 已注册。SCO 激活/释放周期内未再出现 `Output route check changed=true force=false`。方向锁收尾需复查 `lock 0 / accelerometer_rotation=0 / user_rotation=0`，未动妙想桌面。
+- **已知限制**：全新开机/进程被杀后，Android 14+ 不允许后台服务新增 `microphone` 类型，需至少让 AudioGo 界面前台一次（或点通知/磁贴）才能拿到并保持；HyperOS 低内存仍可能按 `killBackgroundUserProcessesWithAudioRecordPermission` 杀进程。
+- **GitHub 同步**：见收尾 commit/tag/Release 记录（发布后回填）。
+
 ## 2026-12-25（第四十九轮）— 3.7.1 完成并同步 GitHub（1.4.7 → 3.7.1）
 
 - **当前状态**：Android 3.7.1 已装在 Xiaomi 13 Ultra（b53cde2a，versionName 3.7 / versionCode 3007001，release 签名，APK SHA256 `559B5F9A46887CF49BD740EF420E57C3FDC2DE80A8487D5F4EC3C6A56703C923`）；停麦硬闸 + 3.7.1 提前开闸已真机日志验证（停麦 21:18:13.030 → A2DP 路由就绪 15.875 → Output route check 15.949 → Restart 16.106 → Oboe Stream opened 16.140 → early gate OPEN 16.252 → Prebuffer complete 16.403），等待用户实听确认恢复时长与无外放。

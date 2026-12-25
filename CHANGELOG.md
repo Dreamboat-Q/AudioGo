@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.7.2 (2026-12-25)
+
+> 修复后台自动麦克风没声、过夜后系统播放器卡片里 AudioGo 消失、以及眼镜 HFP 通断导致的音频反复重启（听感叠字/断续）。
+
+### 修复
+
+- **后台麦克风没声**：Android 17/HyperOS 拒绝后台服务新增 `microphone` 前台服务类型，导致 `AudioRecord` 被 audioserver 以 App op 27 missing 静音并被自检误判为本地应用占用而停采。现在 App 窗口获得焦点（或刚点过快捷磁贴）时立即以 `mediaPlayback|microphone` 重新发布前台通知并记录 `microphoneFgsTypeHeld`，之后停止播放回到自动麦待命时保留该类型；后台 `micDemand` 直接沿用，不再临时申请被拒。
+- **过夜播放器消失**：为 `MediaSessionCompat` 增加 `setSessionActivity`（点击卡片可打开 App）；每次发布播放状态带递增序号，保证 `MediaSessionStack` 收到 `onPlaybackStateChanged` 并推回栈顶；在解锁（`ACTION_USER_PRESENT`）、锁屏、Activity 获得焦点/服务连接以及待机/源空闲时的 15 秒看门狗重新发布；新增 `RECLAIM_MEDIA_PANEL` 调试命令。参考 audio-share 的常驻媒体会话做法。
+- **看视频叠字/断续**：路由变更跟踪在 A2DP 存在且处于正常媒体模式时过滤 `TYPE_BLUETOOTH_SCO` 端点，避免眼镜 HFP 每 2–3 秒通断被误判成输出路由变化而导致 `OUTPUT_ROUTE_CHANGED` 与 Oboe 会话重启；A2DP 真掉线、内置扬声器、BLE 耳机等其他变化仍正常触发。新增单元测试。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.7.2.md](PROJECT_MEMORY/RELEASE_NOTES_3.7.2.md)。
+
 ## 3.7.1 (2026-12-25)
 
 > 停麦后手机扬声器漏声根治（Rust/Oboe 输出硬闸）+ 停麦恢复加速（A2DP 路由就绪后约 300 ms 提前开闸）；Windows 与 Android 版本统一到 3.7.1，补齐 1.4.8 → 3.7.1 的全部发布记录。
