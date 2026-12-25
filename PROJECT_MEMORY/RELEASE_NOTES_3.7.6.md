@@ -85,4 +85,4 @@
 | `AudioGo-3.7.6-portable.exe` | 11,914,752 B | `3E2C3D3DB09DCDD30BEF9CBBD64F3C4A54F00D397F7456D124EAA478BA7FAE68` |
 | `AudioGo-3.7.6-android-arm64.apk` | 20,148,932 B | `20F4544BD9A423977F7AC383CB84BAB96E6A13BEE2F15C2301756E7D8928648A` |
 
-Windows PE `Audio-Go.exe` FileVersion/ProductVersion `3.7.6`；NSIS `DisplayVersion=3.7.6`。GitHub Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.6`。
+Windows PE `Audio-Go.exe` FileVersion/ProductVersion `3.7.6`；NSIS `DisplayVersion=3.7.6`。GitHub：PR #39 squash 合入 `main`（`853bda03b57be371718f8087c815016e9dee7bd6`），annotated tag `v3.7.6`，公开 Release id `497360072`：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.6`（`make_latest=true`，三资产已上传并与本地大小/SHA256 一致）。
