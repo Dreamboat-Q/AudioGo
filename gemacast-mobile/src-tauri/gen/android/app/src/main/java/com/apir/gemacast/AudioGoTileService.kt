@@ -27,6 +27,11 @@ class AudioGoTileService : TileService() {
         private var lastColdStartAt = 0L
         private const val COLD_START_COALESCE_MS = 800L
 
+        /** Elapsed-realtime of the latest user tile tap; lets the service try to claim the mic FGS type. */
+        @Volatile
+        var lastUserInteractionAt = 0L
+            private set
+
         /** Cancel the post-stop teardown if the user starts AudioGo again right away. */
         fun cancelPendingProcessKill() {
             pendingProcessKill?.let(mainHandler::removeCallbacks)
@@ -57,6 +62,7 @@ class AudioGoTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        lastUserInteractionAt = android.os.SystemClock.elapsedRealtime()
         val running = GemaCastService.isRunning
         val portFile = java.io.File(cacheDir, ".ipc_port")
         android.util.Log.i(

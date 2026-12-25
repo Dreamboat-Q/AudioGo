@@ -44,4 +44,61 @@ class OutputDeviceChangeTrackerTest {
 
         assertTrue(tracker.update(listOf(OutputDeviceDescriptor(3, 8, "new-address"))))
     }
+
+    @Test
+    fun flappingScoSinkIsIgnoredWhileA2dpStaysActive() {
+        val tracker = OutputDeviceChangeTracker()
+        val speaker = OutputDeviceDescriptor(1, 2, "speaker")
+        val a2dp = OutputDeviceDescriptor(3, 8, "glasses")
+        val sco = OutputDeviceDescriptor(4, 7, "glasses-sco")
+
+        fun snapshot(devices: List<OutputDeviceDescriptor>) = filterTrackedOutputDevices(
+            devices,
+            modeNormal = true,
+            hasA2dp = devices.any { isA2dpOutputType(it.type) },
+        )
+
+        tracker.update(snapshot(listOf(speaker, a2dp)))
+
+        // HFP profile comes and goes; the media route (A2DP) never changed.
+        assertFalse(tracker.update(snapshot(listOf(speaker, a2dp, sco))))
+        assertFalse(tracker.update(snapshot(listOf(speaker, a2dp))))
+        assertFalse(tracker.update(snapshot(listOf(speaker, a2dp, sco))))
+    }
+
+    @Test
+    fun a2dpRemovalStillTriggersAChangeWhenScoAppears() {
+        val tracker = OutputDeviceChangeTracker()
+        val speaker = OutputDeviceDescriptor(1, 2, "speaker")
+        val a2dp = OutputDeviceDescriptor(3, 8, "glasses")
+        val sco = OutputDeviceDescriptor(4, 7, "glasses-sco")
+
+        fun snapshot(devices: List<OutputDeviceDescriptor>) = filterTrackedOutputDevices(
+            devices,
+            modeNormal = true,
+            hasA2dp = devices.any { isA2dpOutputType(it.type) },
+        )
+
+        tracker.update(snapshot(listOf(speaker, a2dp)))
+
+        assertTrue(tracker.update(snapshot(listOf(speaker, sco))))
+        // In a call (non-normal mode) SCO is a real media route and must still be tracked.
+        val callTracker = OutputDeviceChangeTracker()
+        callTracker.update(
+            filterTrackedOutputDevices(
+                listOf(speaker, a2dp, sco),
+                modeNormal = false,
+                hasA2dp = true,
+            )
+        )
+        assertTrue(
+            callTracker.update(
+                filterTrackedOutputDevices(
+                    listOf(speaker, a2dp),
+                    modeNormal = false,
+                    hasA2dp = true,
+                )
+            )
+        )
+    }
 }
