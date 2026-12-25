@@ -59,6 +59,7 @@ class MainActivity : TauriActivity() {
     /** Guards the battery-optimization prompt so it shows at most once per launch. */
     private var batteryOptimizationPrompted = false
     private var pendingBootRestoreToBack = false
+    private var bootRestoreToBackRunnable: Runnable? = null
 
     private val serviceConnection =
             object : ServiceConnection {
@@ -786,16 +787,31 @@ class MainActivity : TauriActivity() {
     private fun scheduleMoveToBackForBootRestore() {
         if (!pendingBootRestoreToBack) return
         pendingBootRestoreToBack = false
-        window.decorView.post {
+        val runnable = Runnable {
             android.util.Log.i("AudioGoBoot", "moving task to back after boot restore")
             moveTaskToBack(true)
         }
+        bootRestoreToBackRunnable = runnable
+        window.decorView.post(runnable)
+    }
+
+    private fun cancelBootRestoreToBack() {
+        pendingBootRestoreToBack = false
+        bootRestoreToBackRunnable?.let { window.decorView.removeCallbacks(it) }
+        bootRestoreToBackRunnable = null
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         AudioGoTileService.cancelPendingProcessKill()
         setIntent(intent)
+        val userForegroundLaunch = intent.action == Intent.ACTION_MAIN ||
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        if (userForegroundLaunch) {
+            // User explicitly opened the app (icon / recents) while a boot-restore
+            // instance was still pending its move-to-back: keep the UI in front.
+            cancelBootRestoreToBack()
+        }
         if (intent.getBooleanExtra(EXTRA_BOOT_RESTORE, false)) {
             pendingBootRestoreToBack = true
             scheduleMoveToBackForBootRestore()
