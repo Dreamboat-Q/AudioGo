@@ -1,5 +1,24 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-25（第五十一轮）— 3.7.3：修复无 WebView 时媒体键/通知暂停后无法恢复
+
+- **用户反馈（3.7.2）**：① 音频和麦克风都没有；② 点系统播放器卡片进不去 App；③ 眼镜双击无效；质问“真的修好了吗、为什么修一个出另一个”。
+- **根因**：
+  - 3.7.2 媒体键/通知命令仍等 Rust 通过 WebView 回写 `SYNC_*`；界面被系统回收后回写报 `Failed to find main webview window during playback-state query`。Rust 已执行 `STOP_STREAM` 暂停 AAudio，Kotlin `isPlayingState` 却停在 `true`，后续每次双击继续发 `STOP_STREAM`、永不发 `RESUME`，音频永久停住；MediaSession 仍显示 `PLAYING`。现场 `dumpsys audio` AAudio `state:paused` 与 `dumpsys media_session` `PLAYING(3)` 矛盾即此因。
+  - “麦克风没有”：3.7.2 现场 13:29 自动麦仍采集 4.6 s / 6.4 s / 5.6 s（`rec start ... not silenced`，无 `App op 27 missing` / FGS rejected / yield）；3.7.3 真机又抓到内置麦与眼镜麦真实人声电平，停采后 A2DP 重连、开闸、预缓冲、收包恢复。直接原因是音频流被上述状态卡死停住，不是麦克风链路坏。
+  - “点播放器卡片进不去”：3.7.2 系统日志 13:22:48.918 / 13:22:56.470 / 13:23:01.157 三次 `START ... com.apir.gemacast/.MainActivity with LAUNCH_SINGLE_TOP from uid 10363 ... realCallingUid=1000`（系统媒体面板 PendingIntent），每次都被拉起；同期其他会话 adb 自动化（`test_generic.py 淘宝` PID 7920 + uiautomator）在 13:22:53/59、13:23:03/05/09 连续把淘宝/HOME 拉到前台覆盖，造成“进不去”；13:30 后又在操作小红书/装 APK。本版未改卡片点击逻辑，`setSessionActivity` 保留。
+- **3.7.3 改动**：
+  - `GemaCastService.kt`：新增 `resumeFromNativeControl(source)` / `pauseFromNativeControl(source)`（本地 `sendUdpCommand` + 立即更新锁/MediaSession/待机计时）；`applyPlayingState()` 置 `sourceIdle=false, isRunning=true, disconnectRequested=false`，必要时加载自动麦配置，确保 MediaSession active、WakeLock、音频焦点并发布 PLAYING；`applyPausedState()` 置 `sourceIdle=false`、释放播放锁、必要时保留 multicast lock、发布 PAUSED。`onPlay/onPause/onStop/onMediaButtonEvent` 与 `onStartCommand` 的 `transition.command`（USER_PAUSE/USER_RESUME/USER_DISCONNECT）均改为本地立即执行，不再等 Rust SYNC；WebView 存活时 `SYNC_*` 仍覆盖乐观状态；`transition.cleanup` 条件改为 `if (disconnectRequested || finalStop || mediaSession == null) stopStreaming() else enterDormant()`，避免本地断开后迟到的 `SYNC_STOPPED` 复活暂停面板。
+  - `Output route check` 日志追加 `devices=[id:type,...]`；`PlaybackStateReducer.kt` 仅注释更新。版本号统一 3.7.3（`.release-please-manifest.json` / `Cargo.toml` / `Cargo.lock` / `package.json` / `tauri.conf.json` / `version.txt`）。
+- **验证**：`bun test` 355 pass；Android JVM 单测 25 tests / 0 failures；APK versionCode `3007003` / versionName `3.7`，19,822,728 B，SHA256 `D9D10463224C6D8B2E5145F61E5A4E014DFADB0F9B7C476C694777621706846D`；Windows Setup 4,800,367 B / SHA256 `CA349B755BCB4DB3C61A76D3D0FE8F38F90E33E5741C6AB64D727C563C93B3CF`；portable 11,914,752 B / SHA256 `63C39CA6CD6E8E63A77F5B136FD4647B6B51112E6CA0E633632EA7750FBE1DC6`（ProductVersion 3.7.3）；归档 `Downloads\doubao\AudioGo\3.7.3\`。
+- **真机（Xiaomi 13 Ultra / b53cde2a，13:51:00 安装 3.7.3，PID 4132）**：
+  - 用 `am stack remove` 销毁 `MainActivity` 但保留服务与 Rust（日志持续 `Failed to find main webview window` / `Activity exit requested while playback service is active`），复现无 WebView 场景；`activity_lines=0`，媒体会话 `GemaCastSession/4` 仍可控制。
+  - 13:53:02 key 127 `playing=true`→`STOP_STREAM`（Rust `no WebView` 执行），本地 `playing=false`、session `PAUSED(2)`；13:53:27 再按 `playing=false`→`RESUME executed in backend (no WebView)`、`Starting output stream`、Oboe 48000Hz 重开、首包到达，`playing=true`、session `PLAYING(3)`。13:55:27/37 复测一轮同样 STOP→RESUME 成功，AAudio `piid:1247 state:started`。
+  - 实时自动麦（用户真实 PC 语音输入触发）：13:51:29–44 内置麦 `inPeakDb=-25.76/-25.21/-29.46`，停采音量恢复 0→42 稳定；13:53:05 起眼镜麦 `Xiaomi AI Glasses 84D0`，`Bluetooth route ready 1157 ms`，`inPeakDb≈-9.0`；13:55:13 停采后 `A2DP early gate open ok=true`、`output gate OPEN ... rebuilt stream on A2DP`、`Prebuffer complete`、`A2DP profile verify ok=true`、`Media volume restore stable at 30`，AAudio 恢复。
+  - 方向锁收尾 `lock 0 / accelerometer_rotation=0 / user_rotation=0`；期间发现被某方改成 `free/1/0`（非本会话命令；疑似其他自动化），已恢复，收尾需再复查。
+- **已知限制 / 未验证**：无 WebView 时用户主动媒体键/通知操作本地生效，但 Rust 内部源空闲等自动状态仍无法回写 MediaSession；未在无其他自动化干扰下手动点播放器卡片；未做真人过夜复测；3.7.2 现场 13:32–13:33 `Output route check changed=true a2dp=true` 原因仍未确认，本版仅加 `devices=` 日志。
+- **GitHub 同步**：待 commit / PR / tag `v3.7.3` / Release 上传三资产（每版必须同步）。
+
 ## 2026-12-25（第五十轮）— 3.7.2：修复后台麦克风没声、过夜播放器消失、眼镜 HFP 抖动导致的叠字
 
 - **用户反馈（3.7.1）**：① 电脑语音输入时手机没声；② 过夜起床系统播放器里没有 AudioGo（参考 audio-share）；③ 早上电脑看视频疑似叠字。

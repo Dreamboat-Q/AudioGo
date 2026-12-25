@@ -591,7 +591,8 @@ class GemaCastService : Service() {
                 "GemaCastMic",
                 "Output route check changed=$changed force=$force a2dp=$a2dpActive " +
                     "mode=${audioManager.mode} mediaVol=$mediaVolume muted=$mediaMuted " +
-                    "lastPositive=$lastPositiveMediaVolume hold=$mediaRestoreHeld",
+                    "lastPositive=$lastPositiveMediaVolume hold=$mediaRestoreHeld " +
+                    "devices=" + descriptors.joinToString(",", "[", "]") { "${it.id}:${it.type}" },
             )
 
             // Rust owns the pending/playing-state decision. Notify it even while paused.
@@ -1549,18 +1550,17 @@ class GemaCastService : Service() {
             setSessionActivity(pendingOpenIntent)
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
-                    logMediaKey("callback onPlay")
-                    sendUdpCommand("RESUME")
+                    resumeFromNativeControl("callback onPlay")
                 }
 
                 override fun onPause() {
-                    logMediaKey("callback onPause")
-                    sendUdpCommand("STOP_STREAM")
+                    pauseFromNativeControl("callback onPause")
                 }
 
                 override fun onStop() {
-                    logMediaKey("callback onStop")
+                    logMediaKey("callback onStop -> DISCONNECT")
                     sendUdpCommand("DISCONNECT")
+                    stopStreaming()
                 }
 
                 override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
@@ -1587,11 +1587,9 @@ class GemaCastService : Service() {
                             // after an APK reinstall). Treat one press as a real
                             // play/pause toggle instead of letting PLAY no-op.
                             if (isRunning && isPlayingState) {
-                                logMediaKey("toggle -> STOP_STREAM")
-                                sendUdpCommand("STOP_STREAM")
+                                pauseFromNativeControl("toggle")
                             } else {
-                                logMediaKey("toggle -> RESUME")
-                                sendUdpCommand("RESUME")
+                                resumeFromNativeControl("toggle")
                             }
                         }
                         return true
@@ -2493,8 +2491,16 @@ class GemaCastService : Service() {
 
         transition.command?.let { command ->
             sendUdpCommand(command)
-            // Rust owns authoritative state. Keep the current MediaSession state
-            // until the frontend acknowledges the command with a SYNC action.
+            // Rust owns authoritative state when its WebView-backed sync is alive.
+            // But a background service often outlives the Activity/WebView (swiped
+            // from recents, reclaimed overnight), and then SYNC_* never arrives.
+            // Apply the deterministic local state immediately so the next toggle
+            // (glasses double-tap / notification) sees the right playing state.
+            when (intent?.action) {
+                "USER_PAUSE" -> applyPausedState()
+                "USER_RESUME" -> applyPlayingState()
+                "USER_DISCONNECT" -> stopStreaming()
+            }
             return START_NOT_STICKY
         }
 
@@ -2503,7 +2509,9 @@ class GemaCastService : Service() {
             // teardown, and an idle drop all land here; only an explicit
             // Disconnect (or the retention timer) may release the MediaSession,
             // because the glasses can only wake a session that still exists.
-            if (disconnectRequested || finalStop) {
+            // A null session means the local Disconnect path already tore it
+            // down; don't let the later Rust SYNC_STOPPED resurrect a dormant one.
+            if (disconnectRequested || finalStop || mediaSession == null) {
                 stopStreaming()
             } else {
                 enterDormant()
@@ -2513,51 +2521,78 @@ class GemaCastService : Service() {
 
         when (transition.state) {
             PlaybackState.PAUSED -> {
-                sourceIdle = false
-                // Playback stops, but discovery/link recovery must still work in
-                // the background while this session remains connected and resumable.
-                releasePlaybackLocks()
-                if (isRunning) acquireMulticastLock()
-                updatePlaybackState(false)
+                applyPausedState()
                 scheduleIdleStop()
             }
-            PlaybackState.PLAYING -> {
-                sourceIdle = false
-                isRunning = true
-                // Auto microphone must be armed by the native service itself,
-                // not only by the WebView. After boot restore the Activity is
-                // moved to the background immediately; if WebView JS has not
-                // called configureAutoMicrophone yet, PC voice input would get
-                // no response until the user manually opens AudioGo.
-                if (!microphoneAutoArmed) {
-                    val micSettings = MicrophoneAutoStore.load(this)
-                    if (micSettings.enabled && micSettings.host.isNotBlank() && hasMicrophonePermission()) {
-                        microphoneAutoEnabled = true
-                        microphoneAutoArmed = true
-                        ensureAutoMicrophoneListener()
-                        android.util.Log.i(
-                            "GemaCastMic",
-                            "Auto microphone armed by service for ${micSettings.host}:${micSettings.port}",
-                        )
-                    }
-                }
-                // Must precede `updatePlaybackState(true)` below — see the token
-                // note in `buildAndShowNotification()`.
-                ensureMediaSession().isActive = true
-                acquireWakeLock()
-                // Always hold audio focus while audio is playing. Measured on the
-                // Xiaomi 13 Ultra (Android 16): without focus the system applies
-                // AudioHardening "background playback would be muted, level:
-                // partial" and pins the session's PortVol to about -27 dB, so the
-                // stream arrives but is barely audible until the gain slider is
-                // pushed far up. Focus is released again in PAUSED/STOPPED.
-                requestAudioFocus()
-                updatePlaybackState(true)
-            }
+            PlaybackState.PLAYING -> applyPlayingState()
             PlaybackState.STOPPED -> stopStreaming()
         }
         logDebugMulticastLockState(transition.state.name)
         return START_NOT_STICKY
+    }
+
+    // User/MediaSession controls must not wait for the WebView-backed Rust ack:
+    // after the Activity is reclaimed there is no WebView to answer, which used
+    // to leave isPlayingState stuck at true and turn every double-tap into
+    // another STOP_STREAM (audible pause, no way to resume). Rust SYNC_* still
+    // overwrites this state when the WebView is alive.
+    private fun resumeFromNativeControl(source: String) {
+        logMediaKey("$source -> RESUME")
+        sendUdpCommand("RESUME")
+        cancelIdleStop()
+        applyPlayingState()
+    }
+
+    private fun pauseFromNativeControl(source: String) {
+        logMediaKey("$source -> STOP_STREAM")
+        sendUdpCommand("STOP_STREAM")
+        sourceIdle = false
+        applyPausedState()
+        scheduleIdleStop()
+    }
+
+    private fun applyPausedState() {
+        sourceIdle = false
+        // Playback stops, but discovery/link recovery must still work in
+        // the background while this session remains connected and resumable.
+        releasePlaybackLocks()
+        if (isRunning) acquireMulticastLock()
+        updatePlaybackState(false)
+    }
+
+    private fun applyPlayingState() {
+        sourceIdle = false
+        isRunning = true
+        disconnectRequested = false
+        // Auto microphone must be armed by the native service itself,
+        // not only by the WebView. After boot restore the Activity is
+        // moved to the background immediately; if WebView JS has not
+        // called configureAutoMicrophone yet, PC voice input would get
+        // no response until the user manually opens AudioGo.
+        if (!microphoneAutoArmed) {
+            val micSettings = MicrophoneAutoStore.load(this)
+            if (micSettings.enabled && micSettings.host.isNotBlank() && hasMicrophonePermission()) {
+                microphoneAutoEnabled = true
+                microphoneAutoArmed = true
+                ensureAutoMicrophoneListener()
+                android.util.Log.i(
+                    "GemaCastMic",
+                    "Auto microphone armed by service for ${micSettings.host}:${micSettings.port}",
+                )
+            }
+        }
+        // Must precede `updatePlaybackState(true)` below — see the token
+        // note in `buildAndShowNotification()`.
+        ensureMediaSession().isActive = true
+        acquireWakeLock()
+        // Always hold audio focus while audio is playing. Measured on the
+        // Xiaomi 13 Ultra (Android 16): without focus the system applies
+        // AudioHardening "background playback would be muted, level:
+        // partial" and pins the session's PortVol to about -27 dB, so the
+        // stream arrives but is barely audible until the gain slider is
+        // pushed far up. Focus is released again in PAUSED/STOPPED.
+        requestAudioFocus()
+        updatePlaybackState(true)
     }
 
     /**

@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.7.3 (2026-12-25)
+
+> 修复无 WebView（界面被系统回收）时媒体键/通知暂停后无法恢复、音频永久停住的问题；核实播放器卡片点击与麦克风采集链路。
+
+### 修复
+
+- **无 WebView 媒体键卡死**：3.7.2 媒体键/通知命令发出后等 Rust 经 WebView 回写 `SYNC_*`，界面被回收后回写报 `Failed to find main webview window`；Kotlin 侧 `isPlayingState` 停在 `true`，第一次双击 `STOP_STREAM` 暂停 AAudio 后，后续双击仍发 `STOP_STREAM` 永不 `RESUME`。现在 `onPlay` / `onPause` / `onStop` / `onMediaButtonEvent` 与 `USER_PAUSE` / `USER_RESUME` / `USER_DISCONNECT` 立即本地更新播放状态、播放锁、MediaSession 与待机计时；WebView 存活时仍由 `SYNC_*` 覆盖；本地断开后迟到的 `SYNC_STOPPED` 不再复活暂停面板。
+- **播放器卡片启动**：系统日志证明 3.7.2 现场卡片点击已通过 `PendingIntent` 三次拉起 `MainActivity`，但被同期另一套 adb 自动化打开淘宝/HOME 在 2–4 秒内覆盖；保留 `setSessionActivity`，本版未改卡片点击逻辑。
+- **音频与麦克风**：3.7.2 现场与 3.7.3 真机日志确认麦克风采集链路正常（内置麦/蓝牙眼镜麦均有真实人声电平，停采后 A2DP 重连、输出硬闸打开、预缓冲完成并恢复播放）；“都没有”的直接原因是媒体键状态卡死导致 AAudio 流永久暂停。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.7.3.md](PROJECT_MEMORY/RELEASE_NOTES_3.7.3.md)。
+
 ## 3.7.2 (2026-12-25)
 
 > 修复后台自动麦克风没声、过夜后系统播放器卡片里 AudioGo 消失、以及眼镜 HFP 通断导致的音频反复重启（听感叠字/断续）。
