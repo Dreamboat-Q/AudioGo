@@ -17,7 +17,7 @@
   - 实时自动麦（用户真实 PC 语音输入触发）：13:51:29–44 内置麦 `inPeakDb=-25.76/-25.21/-29.46`，停采音量恢复 0→42 稳定；13:53:05 起眼镜麦 `Xiaomi AI Glasses 84D0`，`Bluetooth route ready 1157 ms`，`inPeakDb≈-9.0`；13:55:13 停采后 `A2DP early gate open ok=true`、`output gate OPEN ... rebuilt stream on A2DP`、`Prebuffer complete`、`A2DP profile verify ok=true`、`Media volume restore stable at 30`，AAudio 恢复。
   - 方向锁收尾 `lock 0 / accelerometer_rotation=0 / user_rotation=0`；期间发现被某方改成 `free/1/0`（非本会话命令；疑似其他自动化），已恢复，收尾需再复查。
 - **已知限制 / 未验证**：无 WebView 时用户主动媒体键/通知操作本地生效，但 Rust 内部源空闲等自动状态仍无法回写 MediaSession；未在无其他自动化干扰下手动点播放器卡片；未做真人过夜复测；3.7.2 现场 13:32–13:33 `Output route check changed=true a2dp=true` 原因仍未确认，本版仅加 `devices=` 日志。
-- **GitHub 同步**：待 commit / PR / tag `v3.7.3` / Release 上传三资产（每版必须同步）。
+- **GitHub 同步**：PR #34 必需 CI（Frontend / Backend Android+Windows / Website / Audit 等）全部通过后 squash 合入 `main`（`60800035d73f1b252e5e7ad6ad9949f28193e21f`）；annotated tag `v3.7.3` 指向该 commit；GitHub Release `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.3` 已发布，三资产大小与 SHA256 已与本地归档核对一致（APK 19,822,728 B D9D10463…、Setup 4,800,367 B CA349B75…、portable 11,914,752 B 63C39CA6…）。收尾复查方向锁 `lock 0 / accelerometer_rotation=0 / user_rotation=0`。
 
 ## 2026-12-25（第五十轮）— 3.7.2：修复后台麦克风没声、过夜播放器消失、眼镜 HFP 抖动导致的叠字
 
