@@ -40,3 +40,10 @@
 -keepclassmembers class com.apir.gemacast.MainActivity {
     public <methods>;
 }
+
+# --- Headless background platform bridge (JNI) ---
+# Rust caches a global ref to the NativeBridge singleton and invokes `invoke`
+# by name from its worker threads when the Activity/WebView is gone. Keep the
+# native registration method name intact as well.
+-keep class com.apir.gemacast.NativeBridge { *; }
+-keep class com.apir.gemacast.PlatformBridge { *; }

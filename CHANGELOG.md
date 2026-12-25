@@ -2,6 +2,20 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.7.4 (2026-12-25)
+
+> 3.7.3 发布后的全量自检修复：音频焦点与媒体键状态机残留缺陷、媒体命令乱序、恢复失败时的虚假“正在播放”状态。
+
+### 修复
+
+- **音频焦点**：播放中真正暂停时释放 `AudioFocusRequest`，不再在暂停/待机状态占着焦点；其他 App 开始播放时不会触发 `AUDIOFOCUS_LOSS` 把 AudioGo 的待机面板整条断开。`AUDIOFOCUS_LOSS_TRANSIENT` 会先在本地暂停并记住“这是被打断造成的暂停”，只有匹配的 `AUDIOFOCUS_GAIN` 才会自动恢复；手动暂停后收到迟到的 GAIN 不会被误唤醒。源空闲/休眠/停止也同步释放焦点。
+- **命令顺序**：Android 服务所有媒体命令改由单线程 FIFO 执行器发送，Rust 后端命令改由单消费 worker 顺序执行，快速连按暂停/恢复不会后发先至。
+- **恢复失败回滚**：`RESUME` 带 epoch 发送，Rust 在后端恢复失败（断网、没有可恢复路由等）时通过同一 UDP 通道回 `RESUME_RESULT #epoch FAIL`，Android 服务回滚为暂停并刷新通知/面板；有 WebView 时前端 `start_audio_playback` 失败会调用新增的 `sync_native_playback_paused` 命令回写 `SYNC_PAUSED`。
+- **服务生命周期**：没有会话时收到迟到的 `SYNC_PAUSED`/`SYNC_SOURCE_IDLE` 直接 `stopSelf()`，不再留下空转的前台服务；`onDestroy` 关闭 `outputGateExecutor`。
+- **回归流程**：新增 `PROJECT_MEMORY/FULL_REGRESSION_CHECKLIST.md` 与本地一键全量门禁脚本 `_tools/run-full-regression.ps1`（前端、Rust fmt/clippy/test、Android 交叉 check、Gradle JVM 单测），以后每版必跑。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.7.4.md](PROJECT_MEMORY/RELEASE_NOTES_3.7.4.md)。
+
 ## 3.7.3 (2026-12-25)
 
 > 修复无 WebView（界面被系统回收）时媒体键/通知暂停后无法恢复、音频永久停住的问题；核实播放器卡片点击与麦克风采集链路。

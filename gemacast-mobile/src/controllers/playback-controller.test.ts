@@ -88,6 +88,7 @@ describe('startPlayback', () => {
     const result = await startPlayback();
     expect(result.ok).toBe(false);
     expect(useAppStore.getState().error).not.toBeNull();
+    expect(invokeCalls.some((c) => c.cmd === 'sync_native_playback_paused')).toBe(true);
   });
 });
 

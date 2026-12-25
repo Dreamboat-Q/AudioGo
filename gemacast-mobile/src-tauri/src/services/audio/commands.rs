@@ -17,6 +17,19 @@ pub async fn notify_streaming_stopped(state: State<'_, AppState>) -> Result<(), 
     Ok(())
 }
 
+/// Tells the Android playback service that a frontend-driven RESUME failed.
+///
+/// The native service applies PLAYING optimistically before asking Rust, so a
+/// failed `start_audio_playback` (PC offline, no remembered route, …) must
+/// mirror PAUSED back even though the audio layer never reached a "playing"
+/// sync of its own. No-op on platforms without a native playback service.
+#[tauri::command]
+pub fn sync_native_playback_paused(state: State<'_, AppState>) {
+    state
+        .platform
+        .sync_service(crate::traits::PlaybackState::Paused, false);
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn connect_to_streamer(

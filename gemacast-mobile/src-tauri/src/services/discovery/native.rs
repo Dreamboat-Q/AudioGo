@@ -1,53 +1,112 @@
 #![cfg(target_os = "android")]
 
+use std::sync::Mutex;
+
+use jni::objects::{GlobalRef, JObject, JString, JValue};
+use jni::{JNIEnv, JavaVM};
+
+struct BackgroundBridge {
+    vm: JavaVM,
+    bridge: GlobalRef,
+}
+
+/// Populated when GemaCastService/MainActivity registers its NativeBridge
+/// singleton. `GlobalRef` is required because background Rust worker threads
+/// use the boot class loader and cannot resolve application classes by name.
+static BACKGROUND_BRIDGE: Mutex<Option<BackgroundBridge>> = Mutex::new(None);
+
+fn call_background_bridge(method: &str, argument: Option<&str>) -> Result<String, String> {
+    let (vm, bridge) = {
+        let slot = BACKGROUND_BRIDGE
+            .lock()
+            .map_err(|_| "Android background bridge lock poisoned".to_string())?;
+        let Some(entry) = slot.as_ref() else {
+            return Err("Android background platform bridge is not registered".to_string());
+        };
+        let vm = unsafe { JavaVM::from_raw(entry.vm.get_java_vm_pointer()) }
+            .map_err(|error| format!("JavaVM handle failed: {error}"))?;
+        (vm, entry.bridge.clone())
+    };
+
+    let mut env = vm
+        .attach_current_thread_as_daemon()
+        .map_err(|error| format!("attach JVM failed: {error}"))?;
+    let method_j = env
+        .new_string(method)
+        .map_err(|error| format!("create NativeBridge method string failed: {error}"))?;
+    let argument_j = env
+        .new_string(argument.unwrap_or(""))
+        .map_err(|error| format!("create NativeBridge argument string failed: {error}"))?;
+    let result = env
+        .call_method(
+            bridge.as_obj(),
+            "invoke",
+            "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            &[JValue::Object(&method_j), JValue::Object(&argument_j)],
+        )
+        .map_err(|error| {
+            let _ = env.exception_clear();
+            format!("call NativeBridge.invoke failed: {error}")
+        })?;
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+        return Err(format!("NativeBridge.invoke threw for {method}"));
+    }
+    let value = result
+        .l()
+        .map_err(|error| format!("read NativeBridge.invoke result failed: {error}"))?;
+    if value.is_null() {
+        return Err(format!("NativeBridge.invoke returned null for {method}"));
+    }
+    let java_string = JString::from(value);
+    let value: String = env
+        .get_string(&java_string)
+        .map_err(|error| format!("decode NativeBridge result failed: {error}"))?
+        .into();
+    if let Some(error) = value.strip_prefix("ERROR:") {
+        return Err(error.trim().to_string());
+    }
+    Ok(value)
+}
+
+/// Called once from Kotlin `NativeBridge.register(context)`; keeps a global
+/// reference to the singleton so background Rust threads can call `invoke`
+/// without needing the main WebView window.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_apir_gemacast_NativeBridge_registerVm<'local>(
+    env: JNIEnv<'local>,
+    thiz: JObject<'local>,
+) {
+    let outcome =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
+            let vm = env
+                .get_java_vm()
+                .map_err(|error| format!("get JavaVM failed: {error}"))?;
+            let bridge = env
+                .new_global_ref(&thiz)
+                .map_err(|error| format!("cache NativeBridge reference failed: {error}"))?;
+            let mut slot = BACKGROUND_BRIDGE
+                .lock()
+                .map_err(|_| "Android background bridge lock poisoned".to_string())?;
+            *slot = Some(BackgroundBridge { vm, bridge });
+            Ok(())
+        }));
+    match outcome {
+        Ok(Ok(())) => {
+            tracing::info!("[NativeBridge] Android background platform bridge registered")
+        }
+        Ok(Err(error)) => {
+            tracing::warn!("[NativeBridge] Android background bridge registration failed: {error}")
+        }
+        Err(_) => tracing::warn!("[NativeBridge] Android background bridge registration panicked"),
+    }
+}
+
 /// Calls the Android Activity's `getTransportType()` method via JNI.
 ///
 /// Returns Android's active Wi-Fi frequency, hotspot state, and network handle.
 pub fn call_native_transport_check(app: &tauri::AppHandle) -> Result<String, String> {
-    use std::sync::mpsc;
-    use tauri::Manager;
-
-    let (transport_info_tx, transport_info_rx) = mpsc::channel();
-
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "Failed to find main webview window".to_string())?;
-
-    window
-        .with_webview(move |webview| {
-            let transport_info_tx = transport_info_tx.clone();
-            webview.jni_handle().exec(move |env, context, _webview| {
-                let result = (|| -> Result<String, String> {
-                    let _class = env
-                        .get_object_class(context)
-                        .map_err(|e| format!("Failed to get Activity class: {}", e))?;
-
-                    let transport_obj = env
-                        .call_method(context, "getTransportType", "()Ljava/lang/String;", &[])
-                        .map_err(|e| {
-                            format!("Failed to call getTransportType on Activity: {}", e)
-                        })?;
-
-                    let transport_jstr = transport_obj
-                        .l()
-                        .map_err(|e| format!("Failed to get transport string object: {}", e))?;
-
-                    let transport: String = env
-                        .get_string(&transport_jstr.into())
-                        .map_err(|e| format!("Failed to extract string from JNI: {}", e))?
-                        .into();
-
-                    Ok(transport)
-                })();
-
-                let _ = transport_info_tx.send(result);
-            });
-        })
-        .map_err(|e| format!("WebView JNI execution failed: {}", e))?;
-
-    transport_info_rx
-        .recv()
-        .map_err(|e| format!("Failed to receive JNI result: {}", e))?
+    call_native_string_method(app, "getTransportType", None)
 }
 
 pub(crate) fn call_native_string_method(
@@ -59,9 +118,9 @@ pub(crate) fn call_native_string_method(
     use tauri::Manager;
 
     let (result_tx, result_rx) = mpsc::channel();
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "Failed to find main webview window".to_string())?;
+    let Some(window) = app.get_webview_window("main") else {
+        return call_background_bridge(method, argument.as_deref());
+    };
     window
         .with_webview(move |webview| {
             webview.jni_handle().exec(move |env, context, _webview| {
@@ -348,9 +407,11 @@ pub fn call_native_sync_service(
 ) -> Result<(), String> {
     use tauri::Manager;
 
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "Failed to find main webview window".to_string())?;
+    let Some(window) = app.get_webview_window("main") else {
+        let argument = format!("{action}|{is_exclusive}");
+        call_background_bridge("syncServiceState", Some(&argument))?;
+        return Ok(());
+    };
 
     let action_str = action.to_string();
 
