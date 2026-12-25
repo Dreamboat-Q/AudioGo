@@ -1,5 +1,15 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-25（第五十四轮）— 3.7.6：补回 3.7.5 漏打的 libc++_shared.so（启动即崩），磁贴冷启动改用 send 不收面板
+
+- **用户反馈（3.7.5 实机）**：安装 3.7.5 后“什么都没有，音频麦克风都没有”；点通知栏磁贴时面板会闪出/收起才见播放器，要求对照 audio-share（mkckr0）的磁贴行为，并同步 GitHub。
+- **3.7.5 崩溃根因**：`logcat` 21:05:11/18/25 三次 `TILE_START` 冷启动均 `java.lang.UnsatisfiedLinkError: dlopen failed: library "libc++_shared.so" not found: needed by .../libgemacast_mobile_lib.so`，栈为 `Rust.<clinit>` ← `WryActivity.onCreate` ← `MainActivity.onCreate`。3.7.5 新写的 `build-375-android.ps1` 只复制主 `.so`，漏了旧 `build-android.ps1` 明确复制并校验的 NDK `libc++_shared.so`（1,794,776 B，SHA256 `46B51D66...`，3.7.4 APK 内有同字节文件）；进程只剩 TileService 绑定，`GemaCastService` 未起，故无界面/无音频/无麦克风。
+- **修复**：`_tools\build-376-android.ps1` 复制 `libc++_shared.so` 并强校验 APK 同时含 `assets/index.html` + `libgemacast_mobile_lib.so`（大小与 release `.so` 一致）+ `libc++_shared.so`（大小与 NDK 源一致）；`FULL_REGRESSION_CHECKLIST.md` 增加解包校验 + 真机冷启动检查。3.7.5 发布说明加更正提示。
+- **磁贴对照 audio-share**：`QsTileService.onClick()` 正常路径只用 `MediaController.play()` 启动 `PlaybackService`（Media3 `MediaSessionService`），不启动 Activity 也不调用 `startActivityAndCollapse`，所以通知栏保持展开、系统媒体播放器卡片直接出现；仅 `canStartForegroundService()` 失败才 `startActivityAndCollapse`。AudioGo 冷启动必须让 `MainActivity` 在后台初始化 Tauri/WebView：3.7.6 `AudioGoTileService.startInBackground()` 保留 `makeTaskLaunchBehind` + `NEW_DOCUMENT` + creator-side BAL opt-in，将 `startActivityAndCollapse(pending)` 改为 `pending.send()`；1.2 秒内 `MainActivity.hasInstance` 仍为 false 则自动回退 `startActivityAndCollapse` 防死按钮。热进程仍走 `.ipc_port` `TILE_START`。
+- **产物**：版本号统一 `3.7.6`（Cargo.toml/Cargo.lock/package.json/tauri.conf.json/version.txt/.release-please-manifest.json/AudioGo.nsi DisplayVersion）；APK `AudioGo-3.7.6-android-arm64.apk` 20,148,932 B / SHA256 `20F4544BD9A423977F7AC383CB84BAB96E6A13BEE2F15C2301756E7D8928648A`，`versionCode=3007006 / versionName=3.7`，解包确认 `libgemacast_mobile_lib.so` 15,635,072 B + `libc++_shared.so` 1,794,776 B + `assets/index.html`，签名 `CN=AudioGo`，已 `adb install -r` 到 Xiaomi 13 Ultra；Windows Setup 4,800,362 B / SHA256 `640A74E1...`，portable 11,914,752 B / SHA256 `3E2C3D3D...`（PE FileVersion/ProductVersion 3.7.6）。
+- **验证状态**：全量回归代码/测试项全部 PASS（提交后 -StrictClean 11/11 复核）；安装后用户一直在用拼多多，未抢前台做 `MainActivity`/磁贴点击实测，只完成安装成功 + 解包校验；待用户打开 App 或点磁贴后确认日志 `AudioGoTile cold start: send behind without collapsing shade` 且无 `falling back`，以及 App 界面/音频/麦克风恢复。
+- **GitHub 同步**：分支 `fix/3.7.6-crash-tile`；PR 合入 main 后打 annotated tag `v3.7.6`、发布 GitHub Release 三资产并 `make_latest=true`（同步后回填 hash/PR 号）。
+
 ## 2026-12-25（第五十三轮）— 3.7.5：通知铃声/永久音频焦点丢失后自动暂停并恢复，不再断连
 
 - **用户反馈**：手机来一条通知铃声后 AudioGo 音频直接断连，必须打开 App 点“连接”才恢复；要求查明原因、修好、每版全量回归并把版本发到 GitHub（不通过聊天发文件）。

@@ -1936,7 +1936,7 @@ dependencies = [
 
 [[package]]
 name = "gemacast-core"
-version = "3.7.5"
+version = "3.7.6"
 dependencies = [
  "audioadapter-buffers",
  "axum",
@@ -1973,7 +1973,7 @@ dependencies = [
 
 [[package]]
 name = "gemacast-mobile"
-version = "3.7.5"
+version = "3.7.6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1998,7 +1998,7 @@ dependencies = [
 
 [[package]]
 name = "gemacast-pc"
-version = "3.7.5"
+version = "3.7.6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

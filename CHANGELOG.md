@@ -2,6 +2,17 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.7.6 (2026-12-25)
+
+> 修复 3.7.5 Android 包漏打 `libc++_shared.so` 导致安装后启动即崩（无界面/无音频/无麦克风），并调整通知栏磁贴冷启动不再先收起面板。
+
+### 修复
+
+- **Android 启动崩溃（3.7.5 回归）**：3.7.5 的自定义构建脚本只复制了 `libgemacast_mobile_lib.so`，漏掉 NDK 的 `libc++_shared.so`，`MainActivity.onCreate` 在 `Rust.<clinit>` 即抛 `UnsatisfiedLinkError: dlopen failed: library "libc++_shared.so" not found`，所以 App 根本起不来，音频和麦克风自然全无。3.7.6 `build-376-android.ps1` 补回 `libc++_shared.so`，并在构建第 5 步强制校验 APK 同时包含 UI、主 `.so` 和 `libc++_shared.so`；全量回归清单新增 APK native 库解包校验与真机启动检查。
+- **通知栏磁贴冷启动**：对照 audio-share 的 `QsTileService`（正常路径直接启动 `MediaSessionService`，不调用 `startActivityAndCollapse`，所以通知栏保持展开、媒体播放器卡片直接出现），3.7.6 冷启动改为用 `PendingIntent.send()` 发送 launch-behind 的 `MainActivity` 启动意图，不再主动收起通知栏；若 1.2 秒内 Activity 仍未创建（ROM 拦截后台启动），自动回退 `startActivityAndCollapse`，磁贴不会失效。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.7.6.md](PROJECT_MEMORY/RELEASE_NOTES_3.7.6.md)。
+
 ## 3.7.5 (2026-12-25)
 
 > 修复手机响一声通知铃声后音频直接断连、必须打开 App 手动重连的问题。

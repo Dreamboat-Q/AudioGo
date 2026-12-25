@@ -1,5 +1,12 @@
 # Project memory changelog
 
+## 2026-12-25 — 3.7.6：补回 3.7.5 Android 漏打的 libc++_shared.so（启动即崩），磁贴冷启动不再先收面板
+
+- **现场/根因**：3.7.5 安装后 `MainActivity.onCreate` 在 `Rust.<clinit>` 抛 `UnsatisfiedLinkError: dlopen failed: library "libc++_shared.so" not found: needed by .../libgemacast_mobile_lib.so`（21:05:11/18/25 三次磁贴冷启动全崩）。3.7.5 的 `build-375-android.ps1` 只复制主 `.so`，漏了旧 `build-android.ps1` 原本会复制并校验的 NDK `libc++_shared.so`（1,794,776 B，SHA256 `46B51D66...`）；进程只剩 TileService 绑定，GemaCastService 未起，故无界面/无音频/无麦克风。
+- **修复**：`build-376-android.ps1` 复制 `libc++_shared.so` 并强校验 APK 同时含 `assets/index.html` + `libgemacast_mobile_lib.so` + `libc++_shared.so`；`FULL_REGRESSION_CHECKLIST.md` 新增解包校验 + 真机冷启动检查。
+- **磁贴**：参考 audio-share `QsTileService`（正常路径只启动 Media3 服务，不调用 `startActivityAndCollapse`）；`AudioGoTileService.startInBackground()` 改用 `pending.send()` 发送 launch-behind 的 `MainActivity` 启动意图（保留 creator-side BAL opt-in、`FLAG_ACTIVITY_NEW_DOCUMENT` + `makeTaskLaunchBehind`），1.2 秒内 `MainActivity.hasInstance` 仍为 false 则回退 `startActivityAndCollapse`；热进程继续走 `.ipc_port` `TILE_START`，不启动 Activity。
+- **产物**：APK `versionCode=3007006 / versionName=3.7`，20,148,932 B，SHA256 `20F4544BD9A423977F7AC383CB84BAB96E6A13BEE2F15C2301756E7D8928648A`，含 `libgemacast_mobile_lib.so` 15,635,072 B + `libc++_shared.so` 1,794,776 B，签名 `CN=AudioGo`；已 `adb install -r` 到 Xiaomi 13 Ultra。
+
 ## 2026-12-25 — 3.7.5：通知铃声/永久音频焦点丢失后自动暂停并恢复，不再断连
 
 - **根因**：19:44:35.191 MIUI 主题/铃声管理器以 `USAGE_NOTIFICATION_RINGTONE + AUDIOFOCUS_GAIN(req=1)` 抢焦点，19:44:35.192 AudioGo 收到 `onAudioFocusChange(-1)`；旧逻辑把永久 `AUDIOFOCUS_LOSS` 当另一播放器抢占，发 `DISCONNECT` 并 300ms 后 `stopStreaming()`，用户只能打开 App 重连。3.7.4 的 `AudioFocusGuard` 只覆盖了 `LOSS_TRANSIENT`。
