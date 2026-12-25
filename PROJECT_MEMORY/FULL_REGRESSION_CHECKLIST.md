@@ -16,7 +16,7 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
 | --- | --- |
 | 前端 | Prettier（容忍本地 CRLF）、ESLint、tsc、`bun test`（当前 355）、Vite 生产构建 |
 | Rust | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` |
-| Android | `cargo check -p gemacast-mobile --lib --target aarch64-linux-android`、Gradle `:app:testUniversalDebugUnitTest`（含 AudioFocusGuard/PlaybackStateReducer/OutputDeviceChangeTracker 等） |
+| Android | `cargo check -p gemacast-mobile --lib --target aarch64-linux-android`、Gradle `:app:testUniversalDebugUnitTest`（含 AudioFocusGuard/PlaybackStateReducer/OutputDeviceChangeTracker 等）、构建脚本解包 APK 校验必须同时含 `libgemacast_mobile_lib.so` + `libc++_shared.so` + `assets/index.html`（3.7.5 因漏 `libc++_shared.so` 启动必崩） |
 | 版本 | 三处版本号一致（`.release-please-manifest.json` / `Cargo.toml` / `package.json` / `tauri.conf.json` / `version.txt`），发布前检查 GitHub main/tag/Release 与本地一致 |
 
 ## 2. 真机全量回归（Xiaomi 13 Ultra `b53cde2a`，只读/不抢前台）
@@ -25,7 +25,9 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
 
 1. **安装与启动**
    - `adb install -r` 新 APK；确认 versionCode 递增、签名 `CN=AudioGo`、无 debug 签名。
-   - 首页状态正常、自动连上 PC（192.168.0.31）；`AudioReceive`/AAudio `state:started`。
+   - 解包 APK 确认 `lib/arm64-v8a/libgemacast_mobile_lib.so` 与 `libc++_shared.so` 同时存在（3.7.5 曾因缺 `libc++_shared.so` 启动即 `Rust.<clinit>` 崩溃，表现为无界面/无音频/无麦克风）。
+   - 冷启动一次确认 `MainActivity` 与 `GemaCastService` 均能创建，`AndroidRuntime` 无 `UnsatisfiedLinkError` / 无 `FATAL EXCEPTION`；首页状态正常、自动连上 PC（192.168.0.31）；`AudioReceive`/AAudio `state:started`。
+   - 磁贴冷启动（进程被杀后点快捷设置磁贴）：通知栏不应闪退/收起，连接后媒体播放器卡片出现；日志出现 `cold start: send behind without collapsing shade` 且 `MainActivity.hasInstance=true`；若出现 `falling back to startActivityAndCollapse` 说明 ROM 拦了后台启动。
 2. **无 WebView 媒体键（每次必测两轮）**
    - 用 `adb shell am stack remove` 移除 MainActivity 任务根，确认 `dumpsys activity` 无 AudioGo Activity、进程仍活。
    - `input keyevent 127`（眼镜/耳机播放暂停键）→ PAUSED（日志 `toggle -> STOP_STREAM`、`Rust [IPC] STOP_STREAM executed in backend (no WebView)`、`AAudio paused`、MediaSession PAUSED）。

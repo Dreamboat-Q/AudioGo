@@ -136,8 +136,35 @@ class AudioGoTileService : TileService() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 activityOptions.toBundle()
             )
-            android.util.Log.i("AudioGoTile", "cold start: startActivityAndCollapse behind")
-            startActivityAndCollapse(pending)
+            // Send without startActivityAndCollapse: that API always collapses
+            // the shade before the behind-task activity can start, which made
+            // the panel flash shut and reopen just to connect. The creator-side
+            // BAL opt-in above plus the user's tile tap allow the background
+            // activity start while leaving Quick Settings open (audio-share
+            // keeps its panel open because its tile starts the service directly).
+            android.util.Log.i("AudioGoTile", "cold start: send behind without collapsing shade")
+            try {
+                pending.send()
+            } catch (e: PendingIntent.CanceledException) {
+                android.util.Log.w("AudioGoTile", "cold start PendingIntent canceled: ${e.message}")
+            }
+            // Some ROMs refuse background activity starts from a tile even
+            // with the BAL opt-in. Fall back to the API that always launches
+            // (and collapses the shade) if the hidden MainActivity did not come
+            // up; without this a blocked send would leave the tile dead.
+            mainHandler.postDelayed({
+                if (!MainActivity.hasInstance) {
+                    android.util.Log.w(
+                        "AudioGoTile",
+                        "cold start send did not reach MainActivity; falling back to startActivityAndCollapse"
+                    )
+                    try {
+                        startActivityAndCollapse(pending)
+                    } catch (e: Exception) {
+                        android.util.Log.w("AudioGoTile", "cold start fallback failed: ${e.message}")
+                    }
+                }
+            }, 1200)
         } else {
             @Suppress("DEPRECATION")
             startActivityAndCollapse(launch)
