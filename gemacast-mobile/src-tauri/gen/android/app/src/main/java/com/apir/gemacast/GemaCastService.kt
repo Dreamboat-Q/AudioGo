@@ -239,6 +239,7 @@ class GemaCastService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        NativeBridge.register(applicationContext)
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         lastPositiveMediaVolume = getSharedPreferences("gemacast_volume", MODE_PRIVATE)
             .getInt("last_media_volume", 0)

@@ -407,6 +407,14 @@ pub mod mocks {
             self
         }
 
+        #[allow(dead_code)]
+        pub fn set_connect_error(&self, err: Option<String>) {
+            *self.connect_result.lock().unwrap() = match err {
+                Some(err) => Err(err),
+                None => Ok(()),
+            };
+        }
+
         pub fn with_change_bitrate_error(self, err: String) -> Self {
             *self.change_bitrate_result.lock().unwrap() = Err(err);
             self

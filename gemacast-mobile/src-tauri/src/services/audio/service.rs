@@ -508,9 +508,10 @@ impl AudioService {
                 .map(|seen| now.saturating_duration_since(seen) >= PEER_RETURN_GAP)
                 .unwrap_or(false);
             let should = !same_ip || gap;
-            if !should {
-                *last = Some(now);
-            }
+            // Consume every frame, including the gap-closing one. Leaving the old
+            // timestamp in place made each subsequent 1 Hz Presence frame look
+            // like yet another 12s gap, so a failed rebind retried without pause.
+            *last = Some(now);
             (gap, should)
         };
 
@@ -1738,6 +1739,76 @@ mod tests {
                 .take_calls()
                 .iter()
                 .any(|call| matches!(call, SessionCall::StartSession { .. }))
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_presence_gap_rebind_is_not_retried_on_every_1hz_frame() {
+        let info = SessionInfo {
+            exclusive_mode: false,
+            exclusive_granted: false,
+            is_playing: true,
+            bitrate: None,
+            jitter_config: JitterConfig::default(),
+            target_ip: Some("192.168.1.5".parse().unwrap()),
+            device_id: "phone-1".into(),
+            network_link: gemacast_core::domain::types::NetworkLink::Wifi5Ghz,
+        };
+        let session = Arc::new(MockSessionManager::new().with_session_info(info));
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session.clone(), client.clone(), platform));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.1.5".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: None,
+                phone_network_link: None,
+            })
+            .await
+            .unwrap();
+        client.take_calls();
+        session.take_calls();
+
+        client.set_connect_error(Some("temporary rejection".into()));
+        *service.last_peer_presence.lock().unwrap() =
+            Some(std::time::Instant::now() - std::time::Duration::from_secs(13));
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.1.5".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        assert_eq!(
+            client.take_calls().len(),
+            1,
+            "the return-after-gap frame should trigger exactly one attempt"
+        );
+        let last = service.last_peer_presence.lock().unwrap().unwrap();
+        assert!(
+            last.elapsed() < std::time::Duration::from_secs(5),
+            "the gap-closing frame must refresh last_peer_presence even if rebind fails"
+        );
+
+        // 1 Hz presence frames after a failed rebind must be no-ops, not treated
+        // as another 12s gap each time.
+        for _ in 0..3 {
+            service.on_peer_presence(
+                &DeviceId("pc-1".into()),
+                "192.168.1.5".parse().unwrap(),
+                "My PC",
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(
+            client.take_calls().is_empty(),
+            "failed gap rebind must not retry on every subsequent presence frame"
         );
     }
 

@@ -31,6 +31,7 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
    - `input keyevent 127`（眼镜/耳机播放暂停键）→ PAUSED（日志 `toggle -> STOP_STREAM`、`Rust [IPC] STOP_STREAM executed in backend (no WebView)`、`AAudio paused`、MediaSession PAUSED）。
    - 再按 → PLAYING（`RESUME #...`、`RESUME_RESULT ... OK`、AAudio started、MediaSession PLAYING、`First audio packet received`）。
    - 再重复一轮 STOP → RESUME，确认不是“只能恢复一次”。
+   - 无 WebView 断网重连（3.7.4 新增）：`svc wifi disable` 14 秒再 `enable`，等待一次 `Presence returned ... rebuilding session` → `Connect`；日志不得再出现 `Failed to find main webview window` 或每秒重复的 `Background streamer rebind failed`；恢复后 STOP→RESUME 仍正常。
 3. **前台/后台/通知按钮**
    - 前台通知栏暂停/继续、锁屏媒体卡片播放/暂停、App 内暂停/继续，各测一次，状态与真实声音一致。
    - 后台切到别的 App（保留 AudioGo 界面在后台、WebView 仍在）时同样测暂停/继续。
@@ -40,7 +41,7 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
    - 播放中被永久抢焦点（其他音乐 App 播放）→ 走 DISCONNECT；确认不是延迟 300ms 误杀刚恢复的新播放。
 5. **命令顺序 / 失败回滚**
    - 连续快速按 3 次播放暂停键（间隔 <300ms），最终状态与最后一次按键一致，不出现“显示暂停但还有声”或反向。
-   - 断网/关 PC 后，在无 WebView 状态双击眼镜尝试恢复：应看到 `RESUME #...` → Rust `ACCEPTED` → backend `RESUME failed` → Kotlin `rollback PAUSED`，通知/面板回到暂停；PC 恢复后可正常再点播放。若走前台 JS 失败，应触发 `SYNC_PAUSED` 回写。
+   - 断网/关 PC 后，在无 WebView 状态双击眼镜尝试恢复：后端能启动本地等待流时会返回 `OK`，网络恢复后由后台重连接管；只有后端明确返回 `FAIL` 或 20 秒无最终回执时，Kotlin 才回滚 `PAUSED`，通知/面板不能停在虚假的“正在播放”。若走前台 JS 失败，应触发 `SYNC_PAUSED` 回写。
    - 回执健壮性：若本机 Rust 后端是旧版/未重启而不认带序号 `RESUME`，350 ms 无 `ACCEPTED` 应自动回退普通 `RESUME` 并恢复；新版后端正常路径应依次出现 `ACCEPTED` 与 `OK/FAIL`。
 6. **过夜/过时播放器卡片**
    - 暂停后等数分钟、锁屏再解锁，通知栏/锁屏播放器卡片仍在，点击卡片能进入 MainActivity；`dumpsys media_session` 中 `GemaCastSession` 仍 active 且带 `launchIntent`。
@@ -62,3 +63,4 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
 - 命令乱序：Kotlin 并发协程发 UDP、Rust 每条命令独立 `spawn`，快速暂停/恢复可能后发先至。
 - 失败回滚：无 WebView 时后端 `RESUME` 失败仍乐观显示 PLAYING；有 WebView 时前端失败不回写 Kotlin 服务；新增 `RESUME #epoch` / `RESUME_RESULT #epoch OK|FAIL|FORWARDED` UDP 回执和 `sync_native_playback_paused` Tauri 命令。
 - 空服务驻留：旧 `SYNC_PAUSED` 在服务未运行时启动空服务不退出；`onDestroy` 未关闭 `outputGateExecutor` 线程。
+- 无 WebView 后台重连（本轮真机回归时新发现）：Activity/WebView 被移除后，Rust 调 Android 平台方法仍只走 `main` WebView，断网重连时报 `Failed to find main webview window`；且 `on_peer_presence` 在触发重连时没刷新 `last_peer_presence`，失败后每秒 Presence 都重复触发。已新增 `NativeBridge`/`PlatformBridge` JNI 后台桥（无 WebView 时用应用 Context 读设备密钥、受信电脑指纹、传输类型并同步服务状态），并让 Presence 帧无论重连成败都消费掉时间戳，附回归单测。
