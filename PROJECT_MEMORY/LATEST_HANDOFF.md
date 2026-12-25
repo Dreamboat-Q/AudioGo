@@ -11,7 +11,7 @@
   - 探针未建立真实 PC 会话，`RESUME` 后端回执未在探针中覆盖（与 3.7.4 媒体键恢复同链路）；最终 release APK 已 `install -r` 手机（`versionCode=3007005 / versionName=3.7`，签名 `CN=AudioGo`），测试服务已 `force-stop`，未改前台页面；收尾 `accelerometer_rotation=0 / user_rotation=0`。
 - **全量回归**：`_tools\run-full-regression.ps1 -StrictClean` 11/11 PASS：Prettier、ESLint 0 error、tsc、bun 355 tests/777 expects、Vite build、cargo fmt、clippy -D warnings、cargo test 704 pass/0 fail/3 ignored（core 509 + mobile 108 + Audio-Go 87）、Android aarch64 cargo check 0 warning、Gradle JVM 33/33（含 AudioFocusGuardTest 8）。
 - **产物与版本**：版本号 `Cargo.toml`/`Cargo.lock`/`gemacast-mobile/package.json`/`src-tauri/tauri.conf.json`/`version.txt`/`.release-please-manifest.json` 统一 `3.7.5`，`wix\nsis\AudioGo.nsi` `DisplayVersion=3.7.5`；APK 归档 `Downloads\doubao\AudioGo\3.7.5\AudioGo-3.7.5-android-arm64.apk` 18,346,452 B / `339FB06D4D7AAB792F1B199D7F206B3C009EA7A3519FC97872171BC0DE2BFDA3`；Setup 4,800,150 B / `0BF702EC6661F7B58E6B5993658AB571D604AAE55F8B49F9F2B72CEFA11A2280`；portable 11,914,752 B / `EC93ADC420843EC3ABBC45CEEE29931402F332383409C37F9C628EF24716D338`（PE FileVersion/ProductVersion `3.7.5`）。
-- **GitHub 同步**：分支 `fix/3.7.5-focus-loss-recovery`（含 3.7.4 文档回填 `3b4657a` + 修复 `f01294e` + 文档）经 PR 合入 `main` 后打 annotated tag `v3.7.5`、创建 GitHub Release 并上传三资产、核对远端大小与 SHA256；旧 PR #37 由本 PR 取代。
+- **GitHub 同步**：分支 `fix/3.7.5-focus-loss-recovery`（含 3.7.4 文档回填 `3b4657a` + 修复 `f01294e` + 文档）经 PR #38 合入 `main` 后打 annotated tag `v3.7.5`、创建 GitHub Release 并上传三资产、核对远端大小与 SHA256；旧 PR #37 已关闭，由 PR #38 取代。
 - **待用户实机确认**：手机真实播放中接收系统通知铃声/预览铃声时不中断、响完自动继续；正常播放中手动暂停仍不会被迟到焦点事件唤醒；若仍有异常抓 `AudioGoMediaKey` 日志。发布脚本 `_tools\release-3.7.4.ps1` 复制为 `release-3.7.5.ps1` 使用（需 `pwsh` 运行）。
 
 ## 2026-12-25（第五十二轮）— 3.7.4：全量自检修复 + 无 WebView 后台平台桥 + 全量回归门禁

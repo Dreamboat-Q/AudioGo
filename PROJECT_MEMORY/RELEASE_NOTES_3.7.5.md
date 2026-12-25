@@ -68,4 +68,4 @@ GitHub Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.5`。
 
 ## GitHub 同步记录
 
-- 分支 `fix/3.7.5-focus-loss-recovery`（从 3.7.4 文档回填 commit `3b4657a` 切出），PR 合入 `main` 后再打 annotated tag `v3.7.5` 并创建 GitHub Release 上传三资产；旧 PR #37 的 3.7.4 文档回填已包含在本分支中，将以本 PR 为准。
+- 分支 `fix/3.7.5-focus-loss-recovery`（从 3.7.4 文档回填 commit `3b4657a` 切出），PR #38 合入 `main` 后打 annotated tag `v3.7.5` 并创建 GitHub Release 上传三资产；旧 PR #37 的 3.7.4 文档回填已包含在本分支中，PR #37 已关闭并由 PR #38 取代。
