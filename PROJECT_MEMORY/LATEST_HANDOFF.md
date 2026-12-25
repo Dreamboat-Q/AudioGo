@@ -1,5 +1,19 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-25（第五十三轮）— 3.7.5：通知铃声/永久音频焦点丢失后自动暂停并恢复，不再断连
+
+- **用户反馈**：手机来一条通知铃声后 AudioGo 音频直接断连，必须打开 App 点“连接”才恢复；要求查明原因、修好、每版全量回归并把版本发到 GitHub（不通过聊天发文件）。
+- **现场与根因**：`adb logcat` + `dumpsys audio` 抓到 19:44:35.191 `com.android.thememanager` 以 `USAGE_NOTIFICATION_RINGTONE / AUDIOFOCUS_GAIN(req=1)` 申请焦点；19:44:35.192 Android 向 AudioGo 派发 `onAudioFocusChange(-1)`（永久 `AUDIOFOCUS_LOSS`）；19:44:37.356 铃声释放（约 2.164 秒）。3.7.4 及以前把永久 LOSS 一律当作“其他音乐播放器抢焦点”，立即 `DISCONNECT` 并 300 ms 后 `stopStreaming()`，会话被拆掉；19:44:56 用户打开 App、19:44:57 日志 `Kill playback (forced teardown, resume_on_return=false)`、`SYNC_STOPPED`，随后手动点连接才恢复。3.7.4 的 `AudioFocusGuard` 只处理 `LOSS_TRANSIENT`，未覆盖这种短铃声却申请永久焦点的 LOSS。
+- **修复**：`AudioFocusGuard.kt` 暂停原因细分为 `NONE/TRANSIENT/PERMANENT`，新增 `onPermanentLoss(isRunning,isPlaying)`（支持瞬断升级为永久恢复）、`recoveringFromPermanentLoss`、`onPermanentRecoveryTimeout()`；任何手动暂停/停止/确认播放/GAIN 清状态。`GemaCastService.kt` 的 `AUDIOFOCUS_LOSS` 不再 `DISCONNECT`/`stopStreaming()`：正在播放时只发 `STOP_STREAM` 暂停并保留会话/MediaSession/通知/播放锁，启动 250 ms 轮询（最小稳定 400 ms、总超时 12 s）；`hasOtherActivePlayback()` 用通话模式 + `isMusicActive` + `activePlaybackConfigurations` 中非 `USAGE_MEDIA/USAGE_UNKNOWN` 的活跃播放等待铃声结束（真机日志 `usages=[6]`）；其他声音结束后重新 `requestAudioFocus()`，`GRANTED` 自动 `RESUME`，`DELAYED` 等剩余超时，12 s 仍被持续占用则放弃恢复、释放焦点与锁并保持暂停；`requestAudioFocus()` 改为返回结果码，恢复/播放/暂停/休眠/源空闲/断开/销毁各路径清理恢复定时器，`SYNC_PAUSED` 在恢复窗口内不提前释放播放锁。`AudioFocusGuardTest` 扩到 8 项。
+- **真机验证（Xiaomi 13 Ultra `b53cde2a`，Android 16/HyperOS 4）**：为避免抢用户前台，用带临时探针的测试包（已有临时 hook 已全部移除，最终 APK 内确认无探针字符串）置 `PLAYING` + 静音 `USAGE_NOTIFICATION_RINGTONE` 焦点请求：
+  - 2 秒铃声：`20:21:26.157` 探针申请永久焦点 → `26.209` 主监听收到 `-1` → `26.217` `audio focus LOSS -> pause/recover playing=true` + `STOP_STREAM`（无 DISCONNECT）→ `26.725` `recovery waiting ... usages=[6]` → `28.211` 铃声释放 → `28.236 other audio ended after 2014ms` → `28.238 recovery granted after 2014ms` → `28.238 audio focus recovered -> RESUME`（失焦到重新恢复约 2.02 秒）。
+  - 15 秒持续抢占：`20:21:46.275` LOSS/STOP_STREAM → `46.780 waiting usages=[6]` → `20:21:58.356 aborted: timeout after 12076ms` → 15 s 抢占释放后未再抢回焦点，保持暂停。
+  - 探针未建立真实 PC 会话，`RESUME` 后端回执未在探针中覆盖（与 3.7.4 媒体键恢复同链路）；最终 release APK 已 `install -r` 手机（`versionCode=3007005 / versionName=3.7`，签名 `CN=AudioGo`），测试服务已 `force-stop`，未改前台页面；收尾 `accelerometer_rotation=0 / user_rotation=0`。
+- **全量回归**：`_tools\run-full-regression.ps1 -StrictClean` 11/11 PASS：Prettier、ESLint 0 error、tsc、bun 355 tests/777 expects、Vite build、cargo fmt、clippy -D warnings、cargo test 704 pass/0 fail/3 ignored（core 509 + mobile 108 + Audio-Go 87）、Android aarch64 cargo check 0 warning、Gradle JVM 33/33（含 AudioFocusGuardTest 8）。
+- **产物与版本**：版本号 `Cargo.toml`/`Cargo.lock`/`gemacast-mobile/package.json`/`src-tauri/tauri.conf.json`/`version.txt`/`.release-please-manifest.json` 统一 `3.7.5`，`wix\nsis\AudioGo.nsi` `DisplayVersion=3.7.5`；APK 归档 `Downloads\doubao\AudioGo\3.7.5\AudioGo-3.7.5-android-arm64.apk` 18,346,452 B / `339FB06D4D7AAB792F1B199D7F206B3C009EA7A3519FC97872171BC0DE2BFDA3`；Setup 4,800,150 B / `0BF702EC6661F7B58E6B5993658AB571D604AAE55F8B49F9F2B72CEFA11A2280`；portable 11,914,752 B / `EC93ADC420843EC3ABBC45CEEE29931402F332383409C37F9C628EF24716D338`（PE FileVersion/ProductVersion `3.7.5`）。
+- **GitHub 同步**：分支 `fix/3.7.5-focus-loss-recovery`（含 3.7.4 文档回填 `3b4657a` + 修复 `f01294e` + 文档）经 PR 合入 `main` 后打 annotated tag `v3.7.5`、创建 GitHub Release 并上传三资产、核对远端大小与 SHA256；旧 PR #37 由本 PR 取代。
+- **待用户实机确认**：手机真实播放中接收系统通知铃声/预览铃声时不中断、响完自动继续；正常播放中手动暂停仍不会被迟到焦点事件唤醒；若仍有异常抓 `AudioGoMediaKey` 日志。发布脚本 `_tools\release-3.7.4.ps1` 复制为 `release-3.7.5.ps1` 使用（需 `pwsh` 运行）。
+
 ## 2026-12-25（第五十二轮）— 3.7.4：全量自检修复 + 无 WebView 后台平台桥 + 全量回归门禁
 
 - **用户反馈**：质询 3.7.2/3.7.3 为何反复“修一个出另一个（丢芝麻捡西瓜）”，要求自检原因、以后每版完成后全量重跑回归，并重新通读全项目找隐藏 bug/可优化项。

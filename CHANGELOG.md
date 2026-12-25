@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.7.5 (2026-12-25)
+
+> 修复手机响一声通知铃声后音频直接断连、必须打开 App 手动重连的问题。
+
+### 修复
+
+- **通知铃声/短系统声音不再断开会话**：MIUI 主题/铃声管理器预览或通知铃声会以 `USAGE_NOTIFICATION_RINGTONE` + `AUDIOFOCUS_GAIN` 申请焦点，Android 向 AudioGo 下发永久 `AUDIOFOCUS_LOSS`。旧逻辑误判为“另一音乐播放器抢焦点”，直接 `DISCONNECT` 并 `stopStreaming()`。现在改为只发 `STOP_STREAM` 暂停输出，保留会话、MediaSession、通知与短时播放锁，**不再断开连接**。
+- **自动等待并恢复**：`AudioFocusGuard` 增加 `PERMANENT` 暂停状态与瞬断升级；服务每 250 ms 轮询，通过 `activePlaybackConfigurations`（检测到通知铃声 `usages=[6]`）/`isMusicActive`/通话模式等待其他声音真正结束，至少 400 ms 稳定后重新申请焦点并自动发 `RESUME`。真机 2 秒铃声实测失焦到重新恢复约 2.02 秒。
+- **持续抢占不互抢**：真正的音乐/视频 App 持续占用焦点超过 12 秒时，恢复定时器放弃等待、释放焦点与播放锁并保持暂停，不会反复抢回焦点；手动暂停/停止/确认真实播放都会清除恢复状态，迟到的 `GAIN` 不会误唤醒。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.7.5.md](PROJECT_MEMORY/RELEASE_NOTES_3.7.5.md)。
+
 ## 3.7.4 (2026-12-25)
 
 > 3.7.3 发布后的全量自检修复：音频焦点与媒体键状态机残留缺陷、媒体命令乱序、恢复失败时的虚假“正在播放”状态。

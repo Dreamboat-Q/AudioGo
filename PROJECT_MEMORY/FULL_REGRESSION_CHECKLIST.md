@@ -35,10 +35,11 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
 3. **前台/后台/通知按钮**
    - 前台通知栏暂停/继续、锁屏媒体卡片播放/暂停、App 内暂停/继续，各测一次，状态与真实声音一致。
    - 后台切到别的 App（保留 AudioGo 界面在后台、WebView 仍在）时同样测暂停/继续。
-4. **音频焦点（3.7.4 新增重点）**
+4. **音频焦点（3.7.4 新增，3.7.5 扩展重点）**
    - 播放中手动暂停 → 启动其他音乐/视频 App 播放 → 回到 AudioGo：应仍是暂停、面板仍在，未被自动断开；再点播放能恢复且抢回焦点。
    - 播放中被短时打断（来电/提示音/其他 App 抢焦点）→ 打断结束：仅在 AudioGo 是因打断而暂停时才自动恢复；用户自己暂停的不自动恢复。
-   - 播放中被永久抢焦点（其他音乐 App 播放）→ 走 DISCONNECT；确认不是延迟 300ms 误杀刚恢复的新播放。
+   - 播放中响一声通知铃声/在系统设置试听铃声（3.7.5 重点）：日志应见 `audio focus LOSS -> pause/recover` + `STOP_STREAM`、`recovery waiting ... usages=[6]`，铃声结束后 `other audio ended` → `recovery granted` → `audio focus recovered -> RESUME`；全程不得出现 `DISCONNECT` / `stopStreaming`，不需要打开 App 点“连接”，响完约 2 秒自动续播。
+   - 播放中启动真正持续播放的音乐/视频 App：AudioGo 应暂停并等待，约 12 秒后 `audio focus recovery aborted: timeout`，释放焦点与播放锁保持暂停，不与对方反复抢焦点；切回 AudioGo 点播放可恢复。
 5. **命令顺序 / 失败回滚**
    - 连续快速按 3 次播放暂停键（间隔 <300ms），最终状态与最后一次按键一致，不出现“显示暂停但还有声”或反向。
    - 断网/关 PC 后，在无 WebView 状态双击眼镜尝试恢复：后端能启动本地等待流时会返回 `OK`，网络恢复后由后台重连接管；只有后端明确返回 `FAIL` 或 20 秒无最终回执时，Kotlin 才回滚 `PAUSED`，通知/面板不能停在虚假的“正在播放”。若走前台 JS 失败，应触发 `SYNC_PAUSED` 回写。
