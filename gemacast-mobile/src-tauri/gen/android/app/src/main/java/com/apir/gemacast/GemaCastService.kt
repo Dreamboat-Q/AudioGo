@@ -122,6 +122,17 @@ class GemaCastService : Service() {
          */
         private const val RESUME_REPLY_TIMEOUT_MS = 20_000
         private const val RESUME_ACK_TIMEOUT_MS = 350
+        /** Poll cadence while waiting for a short system sound to release focus. */
+        private const val FOCUS_RECOVERY_POLL_MS = 250L
+        /** Let the interrupting app's audio track register/stop before judging it gone. */
+        private const val FOCUS_RECOVERY_MIN_SETTLE_MS = 400L
+        /**
+         * How long an AUDIOFOCUS_LOSS pause may wait to re-acquire focus.
+         * Short notification/ringtone sounds release focus in 1-3 s; a real
+         * music app keeps playing and AudioGo stays paused instead of stealing
+         * focus back in a loop.
+         */
+        private const val FOCUS_RECOVERY_TIMEOUT_MS = 12_000L
     }
 
     inner class LocalBinder : Binder() {
@@ -197,6 +208,10 @@ class GemaCastService : Service() {
     private val audioFocusGuard = AudioFocusGuard()
     /** True while this service owns an AudioFocusRequest. */
     private var audioFocusHeld = false
+    /** Pending re-acquisition of focus after an AUDIOFOCUS_LOSS pause. */
+    private var focusRecoveryRunnable: Runnable? = null
+    private var focusRecoveryStartedAt = 0L
+    private var focusRecoveryWaitingLogged = false
     /**
      * Monotonic token for native playback commands. A backend RESUME result is
      * only allowed to roll the optimistic PLAYING state back when it still
@@ -1781,19 +1796,28 @@ class GemaCastService : Service() {
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
-                audioFocusGuard.onPermanentLoss()
+                // A permanent LOSS is not always "another music player took
+                // over". MIUI's theme/ringtone preview requests AUDIOFOCUS_GAIN
+                // for a short notification sound and Android delivers LOSS to
+                // us. Pause output but keep the session and re-acquire focus
+                // once the other sound ends; never disconnect here.
+                val shouldRecover = audioFocusGuard.onPermanentLoss(isRunning, isPlayingState)
                 abandonAudioFocus()
-                if (isRunning && isPlayingState) {
-                    // A permanent loss of audio focus (e.g. another music player was manually started).
-                    logMediaKey("audio focus LOSS -> DISCONNECT")
-                    mediaControlEpoch += 1
-                    disconnectRequested = true
-                    sendUdpCommand("DISCONNECT")
-                    val token = mediaControlEpoch
-                    outputRouteHandler.postDelayed({
-                        // A resume/state sync inside the grace window wins.
-                        if (disconnectRequested && mediaControlEpoch == token) stopStreaming()
-                    }, 300L)
+                if (shouldRecover) {
+                    logMediaKey(
+                        "audio focus LOSS -> pause/recover playing=$isPlayingState " +
+                            "mode=${audioManager.mode} musicActive=${audioManager.isMusicActive}"
+                    )
+                    if (isPlayingState) {
+                        // Keep playback locks for the short recovery window so
+                        // the retry timer still runs with the screen off.
+                        pauseForNativeControl(
+                            "audio focus loss",
+                            abandonFocus = true,
+                            keepPlaybackLocks = true,
+                        )
+                    }
+                    schedulePermanentFocusRecovery()
                 } else {
                     // A queued LOSS can arrive just after the user paused and we
                     // abandoned focus. It must not tear down the dormant session.
@@ -1813,7 +1837,7 @@ class GemaCastService : Service() {
                 // Notification sound. Do nothing, just mix over it.
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                // Resume ONLY if the transient-loss callback is what paused us.
+                // Resume ONLY if a focus-loss callback is what paused us.
                 // A manually paused user must never be woken by a stray GAIN.
                 if (audioFocusGuard.onGain(isRunning, isPlayingState)) {
                     resumeFromNativeControl("audio focus gain")
@@ -1822,8 +1846,117 @@ class GemaCastService : Service() {
         }
     }
 
-    private fun requestAudioFocus() {
-        if (audioFocusHeld) return
+    /**
+     * Starts the bounded poll that re-acquires focus after an AUDIOFOCUS_LOSS
+     * pause. Waiting for other active playback to disappear avoids cutting off
+     * a ringtone/notification preview and avoids stealing focus from a real
+     * music app that was just started by the user.
+     */
+    private fun schedulePermanentFocusRecovery() {
+        cancelFocusRecovery()
+        focusRecoveryStartedAt = SystemClock.elapsedRealtime()
+        scheduleFocusRecoveryTick(FOCUS_RECOVERY_POLL_MS)
+    }
+
+    private fun scheduleFocusRecoveryTick(delayMs: Long) {
+        val runnable = object : Runnable {
+            override fun run() {
+                focusRecoveryRunnable = null
+                if (!audioFocusGuard.recoveringFromPermanentLoss) return
+                if (!isRunning || isPlayingState) {
+                    if (isPlayingState) audioFocusGuard.onPlayingConfirmed()
+                    return
+                }
+                val elapsed = SystemClock.elapsedRealtime() - focusRecoveryStartedAt
+                if (elapsed >= FOCUS_RECOVERY_TIMEOUT_MS) {
+                    abortPermanentFocusRecovery("timeout after ${elapsed}ms")
+                    return
+                }
+                val busy = elapsed < FOCUS_RECOVERY_MIN_SETTLE_MS || hasOtherActivePlayback()
+                if (busy) {
+                    if (elapsed >= FOCUS_RECOVERY_MIN_SETTLE_MS && !focusRecoveryWaitingLogged) {
+                        focusRecoveryWaitingLogged = true
+                        logMediaKey(
+                            "audio focus recovery waiting: mode=${audioManager.mode} " +
+                                "musicActive=${audioManager.isMusicActive} " +
+                                "usages=${activePlaybackUsages()}"
+                        )
+                    }
+                    scheduleFocusRecoveryTick(FOCUS_RECOVERY_POLL_MS)
+                    return
+                }
+                if (focusRecoveryWaitingLogged) {
+                    focusRecoveryWaitingLogged = false
+                    logMediaKey("audio focus recovery: other audio ended after ${elapsed}ms")
+                }
+                when (requestAudioFocus()) {
+                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                        logMediaKey("audio focus recovery granted after ${elapsed}ms")
+                        resumeFromNativeControl("audio focus recovered")
+                    }
+                    AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+                        logMediaKey("audio focus recovery delayed after ${elapsed}ms")
+                        val remaining = (FOCUS_RECOVERY_TIMEOUT_MS - elapsed).coerceAtLeast(1L)
+                        val timeoutRunnable = Runnable {
+                            focusRecoveryRunnable = null
+                            abortPermanentFocusRecovery("delayed focus not granted in ${remaining}ms")
+                        }
+                        focusRecoveryRunnable = timeoutRunnable
+                        outputRouteHandler.postDelayed(timeoutRunnable, remaining)
+                    }
+                    else -> scheduleFocusRecoveryTick(FOCUS_RECOVERY_POLL_MS)
+                }
+            }
+        }
+        focusRecoveryRunnable = runnable
+        outputRouteHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun cancelFocusRecovery() {
+        focusRecoveryRunnable?.let(outputRouteHandler::removeCallbacks)
+        focusRecoveryRunnable = null
+        focusRecoveryWaitingLogged = false
+    }
+
+    private fun abortPermanentFocusRecovery(reason: String) {
+        cancelFocusRecovery()
+        if (!audioFocusGuard.recoveringFromPermanentLoss) return
+        audioFocusGuard.onPermanentRecoveryTimeout()
+        abandonAudioFocus()
+        // The focus-loss pause kept playback locks for a short recovery
+        // window; a real music app won, so return to a normal dormant pause.
+        releasePlaybackLocks()
+        logMediaKey("audio focus recovery aborted: $reason")
+    }
+
+    private fun hasOtherActivePlayback(): Boolean {
+        val mode = audioManager.mode
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
+            return true
+        }
+        if (audioManager.isMusicActive) return true
+        return try {
+            audioManager.activePlaybackConfigurations.any { config ->
+                val usage = config.audioAttributes?.usage
+                usage != null &&
+                    usage != AudioAttributes.USAGE_MEDIA &&
+                    usage != AudioAttributes.USAGE_UNKNOWN
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun activePlaybackUsages(): String = try {
+        audioManager.activePlaybackConfigurations.joinToString(prefix = "[", postfix = "]") { config ->
+            config.audioAttributes?.usage?.toString() ?: "?"
+        }
+    } catch (_: Exception) {
+        "error"
+    }
+
+    private fun requestAudioFocus(): Int {
+        if (audioFocusHeld) return AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -1838,6 +1971,7 @@ class GemaCastService : Service() {
             val result = audioManager.requestAudioFocus(request)
             audioFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ||
                 result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED
+            return result
         } else {
             @Suppress("DEPRECATION")
             val result = audioManager.requestAudioFocus(
@@ -1846,6 +1980,7 @@ class GemaCastService : Service() {
                 AudioManager.AUDIOFOCUS_GAIN
             )
             audioFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            return result
         }
     }
 
@@ -2665,6 +2800,7 @@ class GemaCastService : Service() {
             if (isRunning) {
                 sourceIdle = true
                 mediaControlEpoch += 1
+                cancelFocusRecovery()
                 audioFocusGuard.onStopped()
                 abandonAudioFocus()
                 // Keep wake/WiFi/multicast locks and the foreground service
@@ -2716,6 +2852,7 @@ class GemaCastService : Service() {
             // (glasses double-tap / notification) sees the right playing state.
             when (intent?.action) {
                 "USER_PAUSE" -> {
+                    cancelFocusRecovery()
                     audioFocusGuard.onManualPause()
                     applyPausedState()
                 }
@@ -2748,10 +2885,17 @@ class GemaCastService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                // A transient focus loss keeps its AudioFocusRequest so Android
-                // can deliver the matching GAIN; every other pause releases it.
-                val keepFocusForTransientLoss = audioFocusGuard.pausedForTransientLoss
-                applyPausedState(abandonFocus = !keepFocusForTransientLoss)
+                // A transient loss keeps its AudioFocusRequest so Android can deliver the
+                // matching GAIN. A permanent-loss pause (notification/ringtone
+                // recovery) already abandoned focus and owns its own retry timer,
+                // so neither case abandons again here; its short recovery window
+                // also keeps the playback locks so the retry timer survives screen-off.
+                val keepFocusForFocusLoss = audioFocusGuard.pausedForFocusLoss
+                val keepLocksForFocusRecovery = audioFocusGuard.recoveringFromPermanentLoss
+                applyPausedState(
+                    abandonFocus = !keepFocusForFocusLoss,
+                    releaseLocks = !keepLocksForFocusRecovery,
+                )
                 scheduleIdleStop()
             }
             PlaybackState.PLAYING -> applyPlayingState()
@@ -2769,35 +2913,44 @@ class GemaCastService : Service() {
     private fun resumeFromNativeControl(source: String) {
         logMediaKey("$source -> RESUME")
         cancelIdleStop()
+        cancelFocusRecovery()
         applyPlayingState()
         sendResumeCommand(mediaControlEpoch)
     }
 
     private fun pauseFromNativeControl(source: String) {
+        cancelFocusRecovery()
         audioFocusGuard.onManualPause()
         pauseForNativeControl(source, abandonFocus = true)
     }
 
-    private fun pauseForNativeControl(source: String, abandonFocus: Boolean) {
+    private fun pauseForNativeControl(
+        source: String,
+        abandonFocus: Boolean,
+        keepPlaybackLocks: Boolean = false,
+    ) {
         logMediaKey("$source -> STOP_STREAM")
         sendUdpCommand("STOP_STREAM")
         sourceIdle = false
-        applyPausedState(abandonFocus)
+        applyPausedState(abandonFocus, releaseLocks = !keepPlaybackLocks)
         scheduleIdleStop()
     }
 
-    private fun applyPausedState(abandonFocus: Boolean = true) {
+    private fun applyPausedState(abandonFocus: Boolean = true, releaseLocks: Boolean = true) {
         mediaControlEpoch += 1
         sourceIdle = false
         if (abandonFocus) abandonAudioFocus()
-        // Playback stops, but discovery/link recovery must still work in
-        // the background while this session remains connected and resumable.
-        releasePlaybackLocks()
-        if (isRunning) acquireMulticastLock()
+        if (releaseLocks) {
+            // Playback stops, but discovery/link recovery must still work in
+            // the background while this session remains connected and resumable.
+            releasePlaybackLocks()
+            if (isRunning) acquireMulticastLock()
+        }
         updatePlaybackState(false)
     }
 
     private fun applyPlayingState() {
+        cancelFocusRecovery()
         mediaControlEpoch += 1
         audioFocusGuard.onPlayingConfirmed()
         sourceIdle = false
@@ -2850,6 +3003,7 @@ class GemaCastService : Service() {
             return
         }
         mediaControlEpoch += 1
+        cancelFocusRecovery()
         audioFocusGuard.onStopped()
         abandonAudioFocus()
         isRunning = false
@@ -2888,6 +3042,7 @@ class GemaCastService : Service() {
 
     private fun stopStreaming() {
         mediaControlEpoch += 1
+        cancelFocusRecovery()
         audioFocusGuard.onStopped()
         cancelIdleStop()
         releaseMediaRestoreHoldNow("stopStreaming")
@@ -3018,6 +3173,7 @@ class GemaCastService : Service() {
         }
         super.onDestroy()
         isRunning = false
+        cancelFocusRecovery()
         audioFocusGuard.onStopped()
         abandonAudioFocus()
         releasePlaybackLocks()

@@ -76,3 +76,10 @@
 | `AudioGo-3.7.4-android-arm64.apk` | 19,830,728 B | `98000AC3ABD02D48C7A21A56B71634C89D00BD260A157B13802BD967131DE081` |
 
 GitHub Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.4`。
+
+## GitHub 同步记录
+
+- PR #36（`fix/3.7.4-full-audit`，head `e70e0fa`）12 项 CI 全部 success，squash 合入 `main`：`13098f6c322afb31a82a2674b29634a2ff1ec1b2`。
+- annotated tag `v3.7.4` 指向 `13098f6c322afb31a82a2674b29634a2ff1ec1b2`；GitHub Release id `497116115`，`draft=false / prerelease=false`。
+- 三资产远端已核对：`AudioGo-3.7.4-Setup.exe` 4,800,209 B、`AudioGo-3.7.4-portable.exe` 11,914,240 B、`AudioGo-3.7.4-android-arm64.apk` 19,830,728 B，SHA256 摘要与本地归档完全一致。
+- 发布前 `_tools/run-full-regression.ps1 -StrictClean`（HEAD `e70e0fa`，working tree clean）11/11 PASS；发布说明、交接记录与版本产物已同步。

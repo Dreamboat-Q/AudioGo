@@ -1,5 +1,12 @@
 # Project memory changelog
 
+## 2026-12-25 — 3.7.5：通知铃声/永久音频焦点丢失后自动暂停并恢复，不再断连
+
+- **根因**：19:44:35.191 MIUI 主题/铃声管理器以 `USAGE_NOTIFICATION_RINGTONE + AUDIOFOCUS_GAIN(req=1)` 抢焦点，19:44:35.192 AudioGo 收到 `onAudioFocusChange(-1)`；旧逻辑把永久 `AUDIOFOCUS_LOSS` 当另一播放器抢占，发 `DISCONNECT` 并 300ms 后 `stopStreaming()`，用户只能打开 App 重连。3.7.4 的 `AudioFocusGuard` 只覆盖了 `LOSS_TRANSIENT`。
+- **修复**：`AudioFocusGuard` 新增 `PERMANENT` 恢复状态与瞬断升级；`GemaCastService` 收到永久 `LOSS` 不再断开，只 `STOP_STREAM` 暂停并保留会话/MediaSession/通知/播放锁，250ms 轮询（最小 400ms、超时 12s），用通话模式 + `isMusicActive` + `activePlaybackConfigurations`（铃声 `usages=[6]`）等待其他声音结束，再 `requestAudioFocus()` → `GRANTED` 自动 `RESUME`；持续 12s 的真正音乐抢占则放弃并保持暂停；手动暂停/停止/确认播放清状态。
+- **真机探针**：2s 静音铃声抢占 → 26.217 暂停/`STOP_STREAM` → 28.236 铃声结束（2014ms）→ 28.238 重获焦点 → `RESUME`；15s 抢占 → 12.076s 超时放弃，释放后未抢回焦点。最终 APK 无探针残留并按 release 签名安装（versionCode 3007005 / versionName 3.7）。
+- **回归/产物**：全量回归 11/11 PASS（Gradle 33/33，Rust 704 pass）；APK 18,346,452 B `339FB06D...`、Setup 4,800,150 B `0BF702EC...`、portable 11,914,752 B `EC93ADC4...`；GitHub PR/tag v3.7.5/Release 同步。
+
 ## 2026-12-25（第四十九轮）— 3.3 → 3.7.1：停麦输出硬闸根治手机外放 + 停麦恢复提速 + 首次同步 GitHub 正式版
 
 - **3.3–3.5（失败尝试，已废弃）**：停麦清理时先保持静音/把系统媒体音量压低，试图盖住旧轨切到扬声器；真机日志证明 HyperOS 4 按输出设备分开保存 `STREAM_MUSIC`（扬声器桶 70、A2DP 桶 30），`setStreamVolume(0)` 只清 A2DP 桶；`ADJUST_MUTE` 在设备切换后会被系统自动解除（mediaVol 变 20、muted=false），并误静音其他 App。全程未解决漏声，方案弃用。
