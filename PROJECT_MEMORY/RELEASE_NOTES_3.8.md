@@ -38,7 +38,7 @@
 - 日志确认 `AudioGoBoot: boot restore skipped: app already launched by user`，恢复逻辑没有再把界面移到后台；`AudioReceive` 正常收流。
 - APK 校验：`versionName=3.8 / versionCode=3008000`，签名 `CN=AudioGo, OU=Release`；解包含 `assets/index.html`、`assets/assets/index-BNlmSRuh.js`、`lib/arm64-v8a/libgemacast_mobile_lib.so`、`lib/arm64-v8a/libc++_shared.so`。
 - Windows 端构建成功，`Audio-Go.exe` 文件版本 `3.8.0`，NSIS `DisplayVersion=3.8`。
-- 全量回归 `_tools\run-full-regression.ps1 -StrictClean` 结果见提交后记录。
+- 全量回归 `_tools\run-full-regression.ps1 -StrictClean`：**11/11 PASS**（Prettier、ESLint 0 error/1 warning、tsc、bun 355 tests/777 expects、Vite 生产构建、cargo fmt、clippy `-D warnings`、cargo test 704 passed/3 ignored、Android aarch64 check、Gradle JVM 单测 33 passed/0 failed）；日志 `_tools\full-regression-38-strict.log`。
 
 ## 发布资产
 
