@@ -3,9 +3,10 @@ package com.apir.gemacast
 /**
  * Pure model for the service's authoritative playback state.
  *
- * USER actions are commands only: Android must wait for Rust to acknowledge
- * the operation before changing the MediaSession state. SYNC actions are the
- * authoritative state updates emitted after that acknowledgement.
+ * USER actions are commands plus an immediate deterministic local state
+ * transition (the WebView/Rust ack may never arrive after the Activity is
+ * reclaimed in the background). SYNC actions are authoritative updates from
+ * Rust when its WebView is alive and overwrite the optimistic state.
  */
 enum class PlaybackState {
     STOPPED,
