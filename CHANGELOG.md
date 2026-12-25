@@ -2,7 +2,22 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.8 (2026-12-25)
+
+> 修复 3.7.6 安装后点开只显示 `Failed to request http://localhost:1420/` 白屏（WebView 走了 devUrl），以及点开图标后界面闪一下就被 `BootReceiver` 恢复逻辑切回桌面/上一个 App 的启动问题，恢复真正的离线内置界面；此后对外版本号只保留两位 `x.y`。
+
+### 修复
+
+- **3.7.6 白屏根因**：3.7.6 的自定义构建脚本漏了 `--features custom-protocol`，且 Gradle 没有 `-x rustBuildArm64Release`，`rustBuildArm64Release` 用默认特性重编了主 `.so`；Tauri 判定为 dev 模式，WebView 去加载不存在的开发服务器 `http://localhost:1420/`，所以 App 点开只有白屏错误，没有图标、音频和麦克风。3.8 改回使用仓库已知可用的 `_tools\build-android.ps1`：`cargo build ... --features custom-protocol`、Gradle 跳过 Rust 任务、`RUSTFLAGS` 16 KB 对齐、复制并校验 `libc++_shared.so`。
+- **版本号规则**：对外版本号只用两位 `x.y`：3.8；Android `versionName=3.8` / `versionCode=3008000`，GitHub tag `v3.8`、Release 标题和资产文件名均用 `3.8`。内部 `Cargo.toml` / `tauri.conf.json` 为满足 semver 工具链保留 `3.8.0`。
+- **保留 3.7.6 修复**：`libc++_shared.so` 打包校验与磁贴冷启动 `pending.send()` 不收起通知栏的改动继续保留。
+- **点开立刻退回桌面**：`BootReceiver` 原来同时监听 `BOOT_COMPLETED` 与 `MY_PACKAGE_REPLACED`，收到广播后立刻以 `EXTRA_BOOT_RESTORE` 启动后台 `MainActivity`，其 `onResume` 调用 `moveTaskToBack(true)`。覆盖安装后的 `MY_PACKAGE_REPLACED`、或重启后处于 stopped 状态的包第一次被点开时才补发的 `BOOT_COMPLETED`，会正好把用户刚打开的界面切回后台。3.8 起移除 `MY_PACKAGE_REPLACED`，`BOOT_COMPLETED` 先等 1.5 秒再检查 `MainActivity.hasInstance/isUiVisible`，用户已打开就跳过恢复；图标/桌面启动还会取消尚未执行的 `moveTaskToBack`。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.8.md](PROJECT_MEMORY/RELEASE_NOTES_3.8.md)。
+
 ## 3.7.6 (2026-12-25)
+
+> ⚠️ 此版本 Android 包存在白屏缺陷（WebView 加载 `http://localhost:1420/`），请勿安装，直接使用 3.8。以下为当时修复记录。
 
 > 修复 3.7.5 Android 包漏打 `libc++_shared.so` 导致安装后启动即崩（无界面/无音频/无麦克风），并调整通知栏磁贴冷启动不再先收起面板。
 

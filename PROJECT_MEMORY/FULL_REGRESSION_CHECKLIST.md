@@ -16,8 +16,8 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
 | --- | --- |
 | 前端 | Prettier（容忍本地 CRLF）、ESLint、tsc、`bun test`（当前 355）、Vite 生产构建 |
 | Rust | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` |
-| Android | `cargo check -p gemacast-mobile --lib --target aarch64-linux-android`、Gradle `:app:testUniversalDebugUnitTest`（含 AudioFocusGuard/PlaybackStateReducer/OutputDeviceChangeTracker 等）、构建脚本解包 APK 校验必须同时含 `libgemacast_mobile_lib.so` + `libc++_shared.so` + `assets/index.html`（3.7.5 因漏 `libc++_shared.so` 启动必崩） |
-| 版本 | 三处版本号一致（`.release-please-manifest.json` / `Cargo.toml` / `package.json` / `tauri.conf.json` / `version.txt`），发布前检查 GitHub main/tag/Release 与本地一致 |
+| Android | `cargo check -p gemacast-mobile --lib --target aarch64-linux-android`、Gradle `:app:testUniversalDebugUnitTest`（含 AudioFocusGuard/PlaybackStateReducer/OutputDeviceChangeTracker 等）、构建脚本解包 APK 校验必须同时含 `libgemacast_mobile_lib.so` + `libc++_shared.so` + `assets/index.html`（3.7.5 因漏 `libc++_shared.so` 启动必崩）；必须用 `_tools\build-android.ps1` 或含同等参数的脚本：`--features custom-protocol` + Gradle `-x rustBuildArm64Release` + `RUSTFLAGS` 16 KB 对齐（3.7.6 漏掉后 WebView 去连 `localhost:1420` 白屏） |
+| 版本 | 对外版本号只用两位 `x.y`（如 `3.8`），APK `versionName=x.y`、tag `vx.y`、Release 标题与资产文件名都用两位；内部 semver 三处一致（`.release-please-manifest.json` / `Cargo.toml` / `package.json` / `tauri.conf.json` / `version.txt`，如 `3.8.0`）；发布前检查 GitHub main/tag/Release 与本地一致 |
 
 ## 2. 真机全量回归（Xiaomi 13 Ultra `b53cde2a`，只读/不抢前台）
 
@@ -26,7 +26,8 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
 1. **安装与启动**
    - `adb install -r` 新 APK；确认 versionCode 递增、签名 `CN=AudioGo`、无 debug 签名。
    - 解包 APK 确认 `lib/arm64-v8a/libgemacast_mobile_lib.so` 与 `libc++_shared.so` 同时存在（3.7.5 曾因缺 `libc++_shared.so` 启动即 `Rust.<clinit>` 崩溃，表现为无界面/无音频/无麦克风）。
-   - 冷启动一次确认 `MainActivity` 与 `GemaCastService` 均能创建，`AndroidRuntime` 无 `UnsatisfiedLinkError` / 无 `FATAL EXCEPTION`；首页状态正常、自动连上 PC（192.168.0.31）；`AudioReceive`/AAudio `state:started`。
+   - 冷启动一次确认 `MainActivity` 与 `GemaCastService` 均能创建，`AndroidRuntime` 无 `UnsatisfiedLinkError` / 无 `FATAL EXCEPTION`；**真机屏幕必须实际显示 AudioGo 界面（截图确认），不能只显示 `Failed to request http://localhost:1420/` 白屏**（3.7.6 就是漏了 `custom-protocol`）；首页状态正常、自动连上 PC（192.168.0.31）；`AudioReceive`/AAudio `state:started`。
+   - **启动后必须留在前台**：启动等 5 秒查 `dumpsys window | grep mCurrentFocus` 仍须是 `com.apir.gemacast/.MainActivity`，并核对日志：`MY_PACKAGE_REPLACED` 不得触发恢复；若出现 `BOOT_COMPLETED received`，必须紧跟 `boot restore skipped: app already launched by user`，不得出现 `moving task to back after boot restore`（3.8 前 `BootReceiver` 会在这个时机把刚打开的界面切到后台，表现为点开闪一下/啥也没有）。
    - 磁贴冷启动（进程被杀后点快捷设置磁贴）：通知栏不应闪退/收起，连接后媒体播放器卡片出现；日志出现 `cold start: send behind without collapsing shade` 且 `MainActivity.hasInstance=true`；若出现 `falling back to startActivityAndCollapse` 说明 ROM 拦了后台启动。
 2. **无 WebView 媒体键（每次必测两轮）**
    - 用 `adb shell am stack remove` 移除 MainActivity 任务根，确认 `dumpsys activity` 无 AudioGo Activity、进程仍活。
