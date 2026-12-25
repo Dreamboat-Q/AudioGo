@@ -25,7 +25,7 @@
 ### 3. 恢复失败仍显示“正在播放”
 
 - 无 WebView 且后端 `RESUME` 失败（PC 断网、没有可恢复路由等）时，3.7.3 的乐观 `PLAYING` 不会回滚，通知/媒体面板继续显示“正在播放”，下一次双击又被当成暂停。
-- 修复：`RESUME` 带 `#epoch` 发送，Rust 在后端执行后通过同一 UDP 回 `RESUME_RESULT #epoch OK|FAIL`（有 WebView 转发前端时回 `FORWARDED`）；Android 异步等待回执，只有 epoch 仍是最新且当前为 PLAYING 时，`FAIL` 才回滚为暂停并刷新通知。前端 `start_audio_playback` 失败则调用新增的 `sync_native_playback_paused` Tauri 命令回写 `SYNC_PAUSED`，两条路径都能让面板与真实状态一致。
+- 修复：`RESUME` 带 `#epoch` 发送，Rust 在后端执行后通过同一 UDP 回 `RESUME_RESULT #epoch OK|FAIL`（有 WebView 转发前端时回 `FORWARDED`）；Android 异步等待回执，只有 epoch 仍是最新且当前为 PLAYING 时，`FAIL` 才回滚为暂停并刷新通知。前端 `start_audio_playback` 失败则调用新增的 `sync_native_playback_paused` Tauri 命令回写 `SYNC_PAUSED`，两条路径都能让面板与真实状态一致。Rust 收到带序号 `RESUME` 后先回 `ACCEPTED`，执行完再回 `OK/FAIL`；Android 在 350 ms 内收不到 `ACCEPTED` 时自动回退发送普通 `RESUME`（防止升级后残留旧后端进程不认带序号命令），收到 `ACCEPTED` 后若 20 秒内没有最终结果或回执通道异常，也会回滚为暂停，不再停在虚假的“正在播放”。
 
 ### 4. 生命周期清理
 
@@ -39,10 +39,23 @@
 
 ## 验证
 
-（构建与真机验证完成后回填）
+### 自动化全量回归（`_tools\run-full-regression.ps1`，11/11 PASS）
+
+- 前端：Prettier 格式检查、ESLint（0 error）、`tsc --noEmit`、`bun test` 355 通过 / 777 断言、Vite 生产构建全部通过（新增 `PlaybackController` 失败回写 `sync_native_playback_paused` 断言）。
+- Rust：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全部通过（core 509、mobile 107、另有 87 等，总计 703 通过、0 失败、3 ignored；IPC 新增 `parse_service_command` / `format_resume_result` 用例）。
+- Android：`cargo check -p gemacast-mobile --lib --target aarch64-linux-android` 通过；Gradle `:app:testUniversalDebugUnitTest` 29 个 JVM 单测全部通过（含新增 `AudioFocusGuardTest` 4 个用例）。
+- 构建：APK `versionCode=3007004`、`versionName=3.7`，含 `assets/index.html` + 前端 bundle + arm64 release `.so`（与编译产物逐字节一致）+ `libc++_shared.so`，签名 `CN=AudioGo` 非调试签名；Windows PE 文件版本 `3.7.4.0`。
+
+### 真机回归（Xiaomi 13 Ultra `b53cde2a`）
+
+（真机验证完成后回填）
 
 ## 发布资产
 
-（构建完成后回填）
+| 文件 | 大小 | SHA256 |
+| --- | --- | --- |
+| `AudioGo-3.7.4-Setup.exe` | 4,800,209 B | `88F8AA8FBD5A9EFC100BE88785D6597EDA9E487A0ABC6188049EF6545F8045AD` |
+| `AudioGo-3.7.4-portable.exe` | 11,914,240 B | `DB1F6FA8B0B6E9D0E6528D4A1AA536B91FAE354CE485F5C6F9D4CA8B2EBC6A2C` |
+| `AudioGo-3.7.4-android-arm64.apk` | 19,823,480 B | `8C2FBACEC8C58EFCB901884AAD0BD67ED770143C3BC6242CA06AA4ECF727D985` |
 
 GitHub Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.4`。

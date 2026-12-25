@@ -121,6 +121,7 @@ class GemaCastService : Service() {
          * the FIFO send worker so later commands are never blocked by it.
          */
         private const val RESUME_REPLY_TIMEOUT_MS = 20_000
+        private const val RESUME_ACK_TIMEOUT_MS = 350
     }
 
     inner class LocalBinder : Binder() {
@@ -1902,20 +1903,23 @@ class GemaCastService : Service() {
     private fun sendResumeCommand(epoch: Long) {
         try {
             mediaCommandExecutor.execute {
-                val port = resolveIpcPort() ?: run {
+                val port = resolveIpcPort()
+                if (port == null) {
                     Log.w("GemaCastMic", "RESUME #$epoch not sent: IPC port unavailable")
+                    rollbackResumeFailure(epoch, "RESUME not sent: IPC port unavailable")
                     return@execute
                 }
                 val socket = try {
                     DatagramSocket(null).apply {
                         bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
-                        soTimeout = RESUME_REPLY_TIMEOUT_MS
+                        soTimeout = RESUME_ACK_TIMEOUT_MS
                     }
                 } catch (e: Exception) {
                     Log.w(
                         "GemaCastMic",
                         "RESUME #$epoch reply socket failed: ${e.javaClass.simpleName}: ${e.message}",
                     )
+                    rollbackResumeFailure(epoch, "RESUME reply socket failed")
                     return@execute
                 }
                 val message = "RESUME #$epoch"
@@ -1925,28 +1929,70 @@ class GemaCastService : Service() {
                 } catch (e: Exception) {
                     Log.w("GemaCastMic", "$message send failed: ${e.javaClass.simpleName}: ${e.message}")
                     try { socket.close() } catch (_: Exception) {}
+                    rollbackResumeFailure(epoch, "RESUME send failed")
                     return@execute
                 }
-                scope.launch {
-                    try {
-                        val buffer = ByteArray(128)
-                        val packet = DatagramPacket(buffer, buffer.size)
-                        socket.receive(packet)
-                        handleCommandReply(String(packet.data, 0, packet.length).trim())
-                    } catch (_: java.net.SocketTimeoutException) {
-                        // No reply (older PC backend): trust the local optimistic state.
-                    } catch (e: Exception) {
-                        Log.w(
-                            "GemaCastMic",
-                            "RESUME #$epoch reply failed: ${e.javaClass.simpleName}: ${e.message}",
-                        )
-                    } finally {
+                val buffer = ByteArray(128)
+                val packet = DatagramPacket(buffer, buffer.size)
+                try {
+                    socket.receive(packet)
+                    val reply = String(packet.data, 0, packet.length).trim()
+                    handleCommandReply(reply)
+                    if (reply == "RESUME_RESULT #$epoch ACCEPTED") {
+                        // New backend acknowledged; wait for the final OK/FAIL.
+                        scope.launch {
+                            try {
+                                socket.soTimeout = RESUME_REPLY_TIMEOUT_MS
+                                val finalPacket = DatagramPacket(ByteArray(128), 128)
+                                socket.receive(finalPacket)
+                                handleCommandReply(String(finalPacket.data, 0, finalPacket.length).trim())
+                            } catch (_: java.net.SocketTimeoutException) {
+                                Log.w("GemaCastMic", "RESUME #$epoch final reply timeout")
+                                rollbackResumeFailure(epoch, "backend RESUME reply timeout")
+                            } catch (e: Exception) {
+                                Log.w(
+                                    "GemaCastMic",
+                                    "RESUME #$epoch final reply failed: ${e.javaClass.simpleName}: ${e.message}",
+                                )
+                                rollbackResumeFailure(epoch, "RESUME reply failed")
+                            } finally {
+                                try { socket.close() } catch (_: Exception) {}
+                            }
+                        }
+                    } else {
                         try { socket.close() } catch (_: Exception) {}
                     }
+                } catch (_: java.net.SocketTimeoutException) {
+                    // Legacy backend only understands the plain RESUME string
+                    // and never replies. Fall back instead of leaving the key
+                    // dead if an older backend process is still serving IPC.
+                    try { socket.close() } catch (_: Exception) {}
+                    val sent = sendUdpCommandNow("RESUME")
+                    Log.i(
+                        "GemaCastMic",
+                        "RESUME #$epoch no ACK -> legacy plain RESUME sent=$sent; trusting optimistic state",
+                    )
+                    if (!sent) rollbackResumeFailure(epoch, "legacy RESUME send failed")
+                } catch (e: Exception) {
+                    try { socket.close() } catch (_: Exception) {}
+                    Log.w(
+                        "GemaCastMic",
+                        "RESUME #$epoch reply failed: ${e.javaClass.simpleName}: ${e.message}",
+                    )
+                    rollbackResumeFailure(epoch, "RESUME reply failed")
                 }
             }
         } catch (e: java.util.concurrent.RejectedExecutionException) {
             Log.w("GemaCastMic", "RESUME #$epoch dropped: service executor stopped")
+        }
+    }
+
+    private fun rollbackResumeFailure(epoch: Long, reason: String) {
+        outputRouteHandler.post {
+            if (epoch != mediaControlEpoch || !isPlayingState || !isRunning) return@post
+            logMediaKey("$reason -> rollback PAUSED (seq=$epoch)")
+            applyPausedState()
+            scheduleIdleStop()
         }
     }
 
@@ -1966,7 +2012,7 @@ class GemaCastService : Service() {
                     applyPausedState()
                     scheduleIdleStop()
                 }
-                "OK", "FORWARDED" -> logMediaKey("backend RESUME $outcome (seq=$seq)")
+                "ACCEPTED", "OK", "FORWARDED" -> logMediaKey("backend RESUME $outcome (seq=$seq)")
             }
         }
     }
@@ -1980,6 +2026,9 @@ class GemaCastService : Service() {
                 cachedIpcPort = ipcPortFile.readText().trim().toIntOrNull()
                 lastIpcPortFileTime = lastModified
             }
+        } else {
+            cachedIpcPort = null
+            lastIpcPortFileTime = 0L
         }
         return cachedIpcPort
     }

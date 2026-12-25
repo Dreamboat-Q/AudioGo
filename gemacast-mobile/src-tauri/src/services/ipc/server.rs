@@ -191,6 +191,16 @@ impl ServiceCommandListener {
                 }
                 CommandRoute::Backend => {
                     tracing::info!("[IPC] {command} queued in backend (no WebView)");
+                    if let Some(seq) = resume_seq {
+                        // Acknowledge immediately so the Android service can
+                        // distinguish a new backend (which will follow up with
+                        // OK/FAIL) from a legacy PC backend that only accepts
+                        // the plain RESUME string.
+                        let ack = format_resume_result(seq, "ACCEPTED");
+                        if let Err(error) = socket.send_to(ack.as_bytes(), src_addr).await {
+                            tracing::warn!("[IPC] failed to acknowledge RESUME #{seq}: {error}");
+                        }
+                    }
                     if backend_tx
                         .send(BackendJob {
                             command: command.to_string(),
@@ -307,6 +317,10 @@ mod tests {
     fn resume_results_use_the_reply_format_the_android_service_expects() {
         assert_eq!(format_resume_result(7, "FAIL"), "RESUME_RESULT #7 FAIL");
         assert_eq!(format_resume_result(7, "OK"), "RESUME_RESULT #7 OK");
+        assert_eq!(
+            format_resume_result(9, "ACCEPTED"),
+            "RESUME_RESULT #9 ACCEPTED"
+        );
         assert_eq!(
             format_resume_result(8, "FORWARDED"),
             "RESUME_RESULT #8 FORWARDED"

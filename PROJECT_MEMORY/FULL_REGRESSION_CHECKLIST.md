@@ -40,7 +40,8 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
    - 播放中被永久抢焦点（其他音乐 App 播放）→ 走 DISCONNECT；确认不是延迟 300ms 误杀刚恢复的新播放。
 5. **命令顺序 / 失败回滚**
    - 连续快速按 3 次播放暂停键（间隔 <300ms），最终状态与最后一次按键一致，不出现“显示暂停但还有声”或反向。
-   - 断网/关 PC 后，在无 WebView 状态双击眼镜尝试恢复：应看到 backend `RESUME failed` → Kotlin `rollback PAUSED`，通知/面板回到暂停；PC 恢复后可正常再点播放。若走前台 JS 失败，应触发 `SYNC_PAUSED` 回写。
+   - 断网/关 PC 后，在无 WebView 状态双击眼镜尝试恢复：应看到 `RESUME #...` → Rust `ACCEPTED` → backend `RESUME failed` → Kotlin `rollback PAUSED`，通知/面板回到暂停；PC 恢复后可正常再点播放。若走前台 JS 失败，应触发 `SYNC_PAUSED` 回写。
+   - 回执健壮性：若本机 Rust 后端是旧版/未重启而不认带序号 `RESUME`，350 ms 无 `ACCEPTED` 应自动回退普通 `RESUME` 并恢复；新版后端正常路径应依次出现 `ACCEPTED` 与 `OK/FAIL`。
 6. **过夜/过时播放器卡片**
    - 暂停后等数分钟、锁屏再解锁，通知栏/锁屏播放器卡片仍在，点击卡片能进入 MainActivity；`dumpsys media_session` 中 `GemaCastSession` 仍 active 且带 `launchIntent`。
    - 查看 `AudioGoMediaKey` 日志 `panel reclaim` 正常，不被其他 App 的 session 永久顶掉。
