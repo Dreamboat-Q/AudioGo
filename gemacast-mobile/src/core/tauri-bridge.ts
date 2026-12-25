@@ -81,6 +81,8 @@ export const tauriBridge = {
   stopAudioPlayback: (args: Omit<PlaybackArgs, 'deviceName'>) =>
     invoke('stop_audio_playback', args),
 
+  syncNativePlaybackPaused: () => invoke('sync_native_playback_paused'),
+
   killPlayback: () => invoke('kill_playback'),
 
   notifyStreamingStopped: () => invoke('notify_streaming_stopped'),

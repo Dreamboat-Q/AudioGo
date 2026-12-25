@@ -114,6 +114,13 @@ class GemaCastService : Service() {
         private const val MEDIA_KEY_TAG = "AudioGoMediaKey"
         private const val ACTION_RECLAIM_MEDIA_PANEL = "RECLAIM_MEDIA_PANEL"
         private const val MEDIA_PANEL_WATCH_MS = 15_000L
+        /**
+         * How long a RESUME sender waits for the backend's FAIL/OK/FORWARDED
+         * reply. Usually arrives within milliseconds; a slow failed reconnect
+         * can legitimately take several seconds, and the reply is handled off
+         * the FIFO send worker so later commands are never blocked by it.
+         */
+        private const val RESUME_REPLY_TIMEOUT_MS = 20_000
     }
 
     inner class LocalBinder : Binder() {
@@ -163,6 +170,15 @@ class GemaCastService : Service() {
     private val outputGateExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "AudioGoOutputGate").apply { isDaemon = true }
     }
+    /**
+     * Single FIFO worker for native media commands (pause/resume/disconnect/route).
+     * Rapid glasses double-taps used to launch concurrent coroutines on the IO
+     * pool, so RESUME could reach Rust before the STOP_STREAM it was meant to
+     * follow. One thread keeps submission order; UDP sends are non-blocking.
+     */
+    private val mediaCommandExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "AudioGoMediaCommand").apply { isDaemon = true }
+    }
     /** Elapsed-realtime when the current post-mic A2DP protection started. */
     private var a2dpHoldStartedAt = 0L
     private var mediaButtonReclaimRunnable: Runnable? = null
@@ -176,6 +192,16 @@ class GemaCastService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO)
 
     private var isPlayingState = true
+    /** Pure focus-interruption guard; see AudioFocusGuard. */
+    private val audioFocusGuard = AudioFocusGuard()
+    /** True while this service owns an AudioFocusRequest. */
+    private var audioFocusHeld = false
+    /**
+     * Monotonic token for native playback commands. A backend RESUME result is
+     * only allowed to roll the optimistic PLAYING state back when it still
+     * belongs to the latest transition (a newer pause/resume/stop wins).
+     */
+    private var mediaControlEpoch = 0L
 
     /**
      * True while the PC is only sending silence and Rust suspended the output
@@ -1753,44 +1779,83 @@ class GemaCastService : Service() {
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
-                // A permanent loss of audio focus (e.g. another music player was manually started).
-                sendUdpCommand("DISCONNECT")
-                scope.launch {
-                    kotlinx.coroutines.delay(300)
-                    stopStreaming()
+                audioFocusGuard.onPermanentLoss()
+                abandonAudioFocus()
+                if (isRunning && isPlayingState) {
+                    // A permanent loss of audio focus (e.g. another music player was manually started).
+                    logMediaKey("audio focus LOSS -> DISCONNECT")
+                    mediaControlEpoch += 1
+                    disconnectRequested = true
+                    sendUdpCommand("DISCONNECT")
+                    val token = mediaControlEpoch
+                    outputRouteHandler.postDelayed({
+                        // A resume/state sync inside the grace window wins.
+                        if (disconnectRequested && mediaControlEpoch == token) stopStreaming()
+                    }, 300L)
+                } else {
+                    // A queued LOSS can arrive just after the user paused and we
+                    // abandoned focus. It must not tear down the dormant session.
+                    logMediaKey("audio focus LOSS ignored running=$isRunning playing=$isPlayingState")
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                // A phone call or strong interruption started, pause the stream safely.
-                sendUdpCommand("STOP_STREAM")
+                // A phone call or strong interruption started: pause locally and
+                // remember that WE paused so the matching GAIN can resume it. Do
+                // not abandon focus here: Android delivers GAIN to the request we
+                // already hold when the interruption finishes.
+                if (audioFocusGuard.onTransientLoss(isRunning, isPlayingState)) {
+                    pauseForNativeControl("audio focus transient loss", abandonFocus = false)
+                }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 // Notification sound. Do nothing, just mix over it.
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                // The phone call ended or interruption finished. Resume streaming.
-                if (isRunning && !isPlayingState) {
-                    sendUdpCommand("RESUME")
+                // Resume ONLY if the transient-loss callback is what paused us.
+                // A manually paused user must never be woken by a stray GAIN.
+                if (audioFocusGuard.onGain(isRunning, isPlayingState)) {
+                    resumeFromNativeControl("audio focus gain")
                 }
             }
         }
     }
 
     private fun requestAudioFocus() {
+        if (audioFocusHeld) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
-            audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(attrs)
                 .setAcceptsDelayedFocusGain(true)
                 .setOnAudioFocusChangeListener(audioFocusChangeListener)
                 .build()
-            audioManager.requestAudioFocus(audioFocusRequest!!)
+            audioFocusRequest = request
+            val result = audioManager.requestAudioFocus(request)
+            audioFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ||
+                result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED
         } else {
             @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(audioFocusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            val result = audioManager.requestAudioFocus(
+                audioFocusChangeListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+            audioFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val request = audioFocusRequest
+        audioFocusRequest = null
+        audioFocusHeld = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            request?.let { audioManager.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(audioFocusChangeListener)
         }
     }
 
@@ -1813,28 +1878,116 @@ class GemaCastService : Service() {
     private var lastIpcPortFileTime: Long = 0L
 
     private fun sendUdpCommand(command: String) {
-        scope.launch {
-            try {
-                sendUdpCommandNow(command)
-            } catch (e: Exception) {
-                e.printStackTrace()
+        try {
+            mediaCommandExecutor.execute {
+                try {
+                    sendUdpCommandNow(command)
+                } catch (e: Exception) {
+                    Log.w("GemaCastMic", "UDP command $command failed: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            Log.w("GemaCastMic", "UDP command $command dropped: service executor stopped")
+        }
+    }
+
+    /**
+     * Sends RESUME with [epoch] from an ephemeral loopback socket and waits
+     * asynchronously for Rust's result. Without a WebView, a backend RESUME
+     * failure answers FAIL so the optimistic PLAYING state can roll back to
+     * PAUSED instead of leaving the panel "playing" with no audio. With a live
+     * WebView Rust answers FORWARDED; a frontend failure syncs SYNC_PAUSED back
+     * through the normal native sync path instead.
+     */
+    private fun sendResumeCommand(epoch: Long) {
+        try {
+            mediaCommandExecutor.execute {
+                val port = resolveIpcPort() ?: run {
+                    Log.w("GemaCastMic", "RESUME #$epoch not sent: IPC port unavailable")
+                    return@execute
+                }
+                val socket = try {
+                    DatagramSocket(null).apply {
+                        bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
+                        soTimeout = RESUME_REPLY_TIMEOUT_MS
+                    }
+                } catch (e: Exception) {
+                    Log.w(
+                        "GemaCastMic",
+                        "RESUME #$epoch reply socket failed: ${e.javaClass.simpleName}: ${e.message}",
+                    )
+                    return@execute
+                }
+                val message = "RESUME #$epoch"
+                try {
+                    val data = message.toByteArray()
+                    socket.send(DatagramPacket(data, data.size, InetAddress.getByName("127.0.0.1"), port))
+                } catch (e: Exception) {
+                    Log.w("GemaCastMic", "$message send failed: ${e.javaClass.simpleName}: ${e.message}")
+                    try { socket.close() } catch (_: Exception) {}
+                    return@execute
+                }
+                scope.launch {
+                    try {
+                        val buffer = ByteArray(128)
+                        val packet = DatagramPacket(buffer, buffer.size)
+                        socket.receive(packet)
+                        handleCommandReply(String(packet.data, 0, packet.length).trim())
+                    } catch (_: java.net.SocketTimeoutException) {
+                        // No reply (older PC backend): trust the local optimistic state.
+                    } catch (e: Exception) {
+                        Log.w(
+                            "GemaCastMic",
+                            "RESUME #$epoch reply failed: ${e.javaClass.simpleName}: ${e.message}",
+                        )
+                    } finally {
+                        try { socket.close() } catch (_: Exception) {}
+                    }
+                }
+            }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            Log.w("GemaCastMic", "RESUME #$epoch dropped: service executor stopped")
+        }
+    }
+
+    private fun handleCommandReply(reply: String) {
+        val prefix = "RESUME_RESULT #"
+        if (!reply.startsWith(prefix)) return
+        val rest = reply.substring(prefix.length)
+        val separator = rest.indexOf(' ')
+        if (separator <= 0) return
+        val seq = rest.substring(0, separator).toLongOrNull() ?: return
+        val outcome = rest.substring(separator + 1).trim().uppercase()
+        outputRouteHandler.post {
+            if (seq != mediaControlEpoch || !isPlayingState || !isRunning) return@post
+            when (outcome) {
+                "FAIL" -> {
+                    logMediaKey("backend RESUME failed -> rollback PAUSED (seq=$seq)")
+                    applyPausedState()
+                    scheduleIdleStop()
+                }
+                "OK", "FORWARDED" -> logMediaKey("backend RESUME $outcome (seq=$seq)")
             }
         }
     }
 
     @Synchronized
+    private fun resolveIpcPort(): Int? {
+        val ipcPortFile = java.io.File(cacheDir, ".ipc_port")
+        if (ipcPortFile.exists()) {
+            val lastModified = ipcPortFile.lastModified()
+            if (cachedIpcPort == null || lastModified > lastIpcPortFileTime) {
+                cachedIpcPort = ipcPortFile.readText().trim().toIntOrNull()
+                lastIpcPortFileTime = lastModified
+            }
+        }
+        return cachedIpcPort
+    }
+
+    @Synchronized
     private fun sendUdpCommandNow(command: String): Boolean {
         return try {
-            val ipcPortFile = java.io.File(cacheDir, ".ipc_port")
-            if (ipcPortFile.exists()) {
-                val lastModified = ipcPortFile.lastModified()
-                if (cachedIpcPort == null || lastModified > lastIpcPortFileTime) {
-                    cachedIpcPort = ipcPortFile.readText().trim().toIntOrNull()
-                    lastIpcPortFileTime = lastModified
-                }
-            }
-            val port = cachedIpcPort ?: return false
-
+            val port = resolveIpcPort() ?: return false
             DatagramSocket().use { socket ->
                 val data = command.toByteArray()
                 val packet = DatagramPacket(data, data.size, InetAddress.getByName("127.0.0.1"), port)
@@ -2461,12 +2614,18 @@ class GemaCastService : Service() {
         if (intent?.action == "SYNC_SOURCE_IDLE") {
             if (isRunning) {
                 sourceIdle = true
+                mediaControlEpoch += 1
+                audioFocusGuard.onStopped()
+                abandonAudioFocus()
                 // Keep wake/WiFi/multicast locks and the foreground service
                 // alive; only mirror PAUSED to MediaSession/notification so the
                 // glasses send PLAY on the next double-tap.
                 updatePlaybackState(false)
+                android.util.Log.i("AudioGoLockTest", "SERVICE event=source-idle running=$isRunning")
+            } else {
+                android.util.Log.i("AudioGoLockTest", "SERVICE event=source-idle ignored: not running")
+                stopSelf()
             }
-            android.util.Log.i("AudioGoLockTest", "SERVICE event=source-idle running=$isRunning")
             return START_NOT_STICKY
         }
 
@@ -2490,6 +2649,15 @@ class GemaCastService : Service() {
         }
 
         transition.command?.let { command ->
+            if (command == "RESUME") {
+                // Notification / mini-player play uses the same epoch-tagged
+                // RESUME as the glasses so a backend failure can roll back.
+                logMediaKey("${intent?.action} -> RESUME")
+                cancelIdleStop()
+                applyPlayingState()
+                sendResumeCommand(mediaControlEpoch)
+                return START_NOT_STICKY
+            }
             sendUdpCommand(command)
             // Rust owns authoritative state when its WebView-backed sync is alive.
             // But a background service often outlives the Activity/WebView (swiped
@@ -2497,7 +2665,10 @@ class GemaCastService : Service() {
             // Apply the deterministic local state immediately so the next toggle
             // (glasses double-tap / notification) sees the right playing state.
             when (intent?.action) {
-                "USER_PAUSE" -> applyPausedState()
+                "USER_PAUSE" -> {
+                    audioFocusGuard.onManualPause()
+                    applyPausedState()
+                }
                 "USER_RESUME" -> applyPlayingState()
                 "USER_DISCONNECT" -> stopStreaming()
             }
@@ -2521,7 +2692,16 @@ class GemaCastService : Service() {
 
         when (transition.state) {
             PlaybackState.PAUSED -> {
-                applyPausedState()
+                if (mediaSession == null && !isRunning) {
+                    // Stale SYNC_PAUSED (or a failed start from a stopped state)
+                    // must not leave an empty started service alive with no session.
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                // A transient focus loss keeps its AudioFocusRequest so Android
+                // can deliver the matching GAIN; every other pause releases it.
+                val keepFocusForTransientLoss = audioFocusGuard.pausedForTransientLoss
+                applyPausedState(abandonFocus = !keepFocusForTransientLoss)
                 scheduleIdleStop()
             }
             PlaybackState.PLAYING -> applyPlayingState()
@@ -2538,21 +2718,28 @@ class GemaCastService : Service() {
     // overwrites this state when the WebView is alive.
     private fun resumeFromNativeControl(source: String) {
         logMediaKey("$source -> RESUME")
-        sendUdpCommand("RESUME")
         cancelIdleStop()
         applyPlayingState()
+        sendResumeCommand(mediaControlEpoch)
     }
 
     private fun pauseFromNativeControl(source: String) {
+        audioFocusGuard.onManualPause()
+        pauseForNativeControl(source, abandonFocus = true)
+    }
+
+    private fun pauseForNativeControl(source: String, abandonFocus: Boolean) {
         logMediaKey("$source -> STOP_STREAM")
         sendUdpCommand("STOP_STREAM")
         sourceIdle = false
-        applyPausedState()
+        applyPausedState(abandonFocus)
         scheduleIdleStop()
     }
 
-    private fun applyPausedState() {
+    private fun applyPausedState(abandonFocus: Boolean = true) {
+        mediaControlEpoch += 1
         sourceIdle = false
+        if (abandonFocus) abandonAudioFocus()
         // Playback stops, but discovery/link recovery must still work in
         // the background while this session remains connected and resumable.
         releasePlaybackLocks()
@@ -2561,6 +2748,8 @@ class GemaCastService : Service() {
     }
 
     private fun applyPlayingState() {
+        mediaControlEpoch += 1
+        audioFocusGuard.onPlayingConfirmed()
         sourceIdle = false
         isRunning = true
         disconnectRequested = false
@@ -2610,6 +2799,9 @@ class GemaCastService : Service() {
             stopStreaming()
             return
         }
+        mediaControlEpoch += 1
+        audioFocusGuard.onStopped()
+        abandonAudioFocus()
         isRunning = false
         sourceIdle = false
         releasePlaybackLocks()
@@ -2645,6 +2837,8 @@ class GemaCastService : Service() {
     }
 
     private fun stopStreaming() {
+        mediaControlEpoch += 1
+        audioFocusGuard.onStopped()
         cancelIdleStop()
         releaseMediaRestoreHoldNow("stopStreaming")
         // Explicit disconnect / final teardown ends both directions. Merely pausing
@@ -2672,12 +2866,7 @@ class GemaCastService : Service() {
         releasePlaybackLocks()
         releaseMulticastLock()
         logDebugMulticastLockState("STOPPED")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(audioFocusChangeListener)
-        }
+        abandonAudioFocus()
         if (microphoneAutoArmed && microphoneAutoEnabled) {
             // Audio streaming ended, but automatic microphone mode still needs
             // the foreground service (and its held microphone type) to listen for
@@ -2779,9 +2968,13 @@ class GemaCastService : Service() {
         }
         super.onDestroy()
         isRunning = false
+        audioFocusGuard.onStopped()
+        abandonAudioFocus()
         releasePlaybackLocks()
         releaseMulticastLock()
         releaseMediaSession()
+        outputGateExecutor.shutdown()
+        mediaCommandExecutor.shutdownNow()
         scope.cancel()
     }
 }

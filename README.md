@@ -18,7 +18,7 @@ AudioGo 通过同一个 Wi-Fi 或局域网，把 Windows 电脑的桌面音频�
 
 ### 项目状态
 
-**当前正式版本为 [v3.7.3](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.3)。** 每个 GitHub Release 提供 Windows 安装程序、Windows 便携版和 Android ARM64 APK。
+**当前正式版本为 [v3.7.4](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.4)。** 每个 GitHub Release 提供 Windows 安装程序、Windows 便携版和 Android ARM64 APK。
 
 ### 支持的平台
 
@@ -34,7 +34,7 @@ macOS、Linux、iOS 和其他平台不属于本项目交付范围。
 - 采集 Windows 桌面混音，或单独采集某个应用程序的音频，通过 Wi-Fi / 局域网 UDP 串流到一台或多台 Android 手机。**v1.4.3 起桌面回环采集每 500 ms 跟踪系统默认播放设备；默认输出切换或临时虚拟音频设备消失时自动重绑到新设备，不踢掉已连接的手机。**
 - 每台手机有独立的播放、音源、码率和缓冲设置；支持 Opus 或未压缩 PCM、自适应抖动缓冲、丢包隐藏、断线/重启/换 Wi-Fi 自动恢复、音量匹配与手机独立增益（-20..+20 dB）。
 - 首次配对使用六位数验证码，控制通道使用经过身份验证的 TLS 连接；通过 mDNS + UDP 自动发现局域网电脑并自动重连。手动输入 IP 只是备用方式。
-- 通知栏磁贴后台启动/停止、锁屏媒体键与眼镜双击播放/暂停、离开 Wi-Fi 自动休眠与回来续播。v3.7.3 起界面退到后台、WebView 被系统回收时，媒体键与通知栏的播放/暂停/断开也在服务内立即生效并可再次恢复。
+- 通知栏磁贴后台启动/停止、锁屏媒体键与眼镜双击播放/暂停、离开 Wi-Fi 自动休眠与回来续播。v3.7.3 起界面退到后台、WebView 被系统回收时，媒体键与通知栏的播放/暂停/断开也在服务内立即生效并可再次恢复；v3.7.4 补齐音频焦点状态机（手动暂停不误恢复、瞬断结束只恢复自己暂停的播放、暂停即释放焦点不被其他 App 误断开）、媒体命令严格按顺序执行，以及后端恢复失败时自动回滚暂停面板。
 - **手机麦克风 → 电脑**（v1.4.0 新增，v1.4.2 无感自动模式，v1.4.7 全自动眼镜麦优先，v3.0 收敛电平控制，v3.7.1 停麦输出硬闸与快速恢复，v3.7.2 后台麦克风前台类型保持、过夜播放器卡片夺回与眼镜 HFP 抖动过滤）：48 kHz 单声道 PCM16，经 TCP `17878` 发到电脑，写入 VB-CABLE 的 `CABLE Input`。手机端不显示增益/降噪/输入源等开关；固定清晰度 EQ 加单级慢速电平控制（目标 -22 dBFS、-3 dBFS 限幅），不再依赖会漂移的持久化增益学习。**默认优先使用蓝牙眼镜/耳机麦克风**；摘掉眼镜或蓝牙断开时自动回退到手机内置麦克风。蓝牙 HFP 与 A2DP 高清播放不能同时工作，所以开麦期间系统会切到通话通道；停麦后主动重连 A2DP 并重建输出，路由切换期间由播放链路硬闸把音频静音，确认 A2DP 恢复后才放行，所以不会从手机扬声器漏出约半秒声音。开始/结束有轻提示音，提示音在录音开始前播放，不会被当成说话内容发给电脑。首次蓝牙握手实测约 1–1.6 秒。电脑端虚拟麦克风保持打开，并在 CABLE Input 失效时自动重开。
 - **麦克风自动/无感模式**：始终全自动，不需要设置。电脑上的微信、QQ、输入法语音输入或会议软件开始占用 `CABLE Output` 时，电脑每 50 ms 检测一次并通过局域网 UDP 信标通知手机，手机立即启动采集；电脑释放麦克风后立即发送停止信标（重复三次防丢包）并自动停止，手机端另有 450 ms 兜底超时。自动待命服务常驻，平时不打开录音。
 
@@ -48,8 +48,8 @@ macOS、Linux、iOS 和其他平台不属于本项目交付范围。
 
 ### 安装与使用
 
-- Windows：下载 `AudioGo-3.7.3-Setup.exe` 覆盖安装，或使用 `AudioGo-3.7.3-portable.exe` 绿色版。
-- Android：下载 `AudioGo-3.7.3-android-arm64.apk` 覆盖安装（同一发布签名）。
+- Windows：下载 `AudioGo-3.7.4-Setup.exe` 覆盖安装，或使用 `AudioGo-3.7.4-portable.exe` 绿色版。
+- Android：下载 `AudioGo-3.7.4-android-arm64.apk` 覆盖安装（同一发布签名）。
 - 使用手机麦克风功能前，先在 Windows 上安装免费的 VB-CABLE 虚拟声卡，并在需要麦克风的软件里选择 `CABLE Output (VB-Audio Virtual Cable)` 作为输入设备。
 - 自动麦克风模式下，手机端会保留一条“自动待命”通知；电脑上的软件真正打开 `CABLE Output` 时才开始录音，用完自动停止。
 
@@ -86,7 +86,7 @@ AudioGo streams Windows desktop audio to an Android phone over a shared Wi-Fi or
 
 ### Project status
 
-**The current public release is [v3.7.3](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.3).** Each GitHub Release provides a Windows installer, a Windows portable executable and an Android ARM64 APK.
+**The current public release is [v3.7.4](https://github.com/Dreamboat-Q/AudioGo/releases/tag/v3.7.4).** Each GitHub Release provides a Windows installer, a Windows portable executable and an Android ARM64 APK.
 
 ### Supported platforms
 
@@ -102,7 +102,7 @@ macOS, Linux, iOS and other platforms are not delivery targets.
 - Capture the Windows desktop mix or an individual application and stream it to one or more Android phones over Wi-Fi / LAN UDP.
 - Per-phone playback, source, bitrate and buffer settings; Opus or uncompressed PCM, adaptive jitter buffering, packet-loss concealment, automatic recovery after disconnects/reboots/Wi-Fi changes, volume matching and independent phone gain.
 - Six-digit initial pairing, authenticated TLS control traffic, mDNS + UDP LAN discovery and silent reconnection. Manual IP entry is only a fallback.
-- Quick-settings tile start/stop in the background, lockscreen/glasses media keys, Wi-Fi leave sleep and automatic resume on return. Since v3.7.3, media-key and notification play/pause/disconnect actions also apply immediately inside the service and can resume again when the UI has been reclaimed and no WebView is available.
+- Quick-settings tile start/stop in the background, lockscreen/glasses media keys, Wi-Fi leave sleep and automatic resume on return. Since v3.7.3, media-key and notification play/pause/disconnect actions also apply immediately inside the service and can resume again when the UI has been reclaimed and no WebView is available. v3.7.4 adds a proper audio-focus state machine (a manual pause is never auto-resumed, transient interruptions only resume streams they paused, pausing releases focus so another app cannot disconnect the dormant session), strictly ordered media commands, and automatic rollback of the panel when a backend resume fails.
 - **Phone microphone to PC** (v1.4.0; automatic mode in v1.4.2; glasses-mic-first in v1.4.7; fixed single-level control in v3.0; output hard gate and faster recovery in v3.7.1; background microphone FGS hold, overnight media-panel reclaim and glasses HFP route-jitter filtering in v3.7.2): 48 kHz mono PCM16 over TCP `17878`, written to VB-CABLE `CABLE Input`. There are no gain/noise/source knobs on the phone; a fixed clarity EQ and a single slow level controller (target -22 dBFS, -3 dBFS limiter) replace drifting learned gains. It prefers the **Bluetooth glasses/headset microphone** and falls back to the phone's built-in mic when the glasses are off or disconnected. Because HFP and high-quality A2DP cannot run together, capture switches the system to the call route; after stopping, AudioGo reconnects A2DP and rebuilds output while a playback-side hard gate silences the stream until A2DP is verified, so no half-second leak comes out of the phone speaker. Short start/stop cue tones play around capture and are never sent to the PC. The first Bluetooth handshake takes ~1–1.6 s. The Windows virtual mic stays open and automatically reopens if the CABLE Input stream becomes unavailable.
 
 #### Connection requirements
@@ -115,8 +115,8 @@ Guest networks, client isolation, VPN routing or firewall rules may block discov
 
 ### Install and use
 
-- Windows: download `AudioGo-3.7.3-Setup.exe` and install over the previous version, or use `AudioGo-3.7.3-portable.exe`.
-- Android: download `AudioGo-3.7.3-android-arm64.apk` and install over the previous version (same release signing key).
+- Windows: download `AudioGo-3.7.4-Setup.exe` and install over the previous version, or use `AudioGo-3.7.4-portable.exe`.
+- Android: download `AudioGo-3.7.4-android-arm64.apk` and install over the previous version (same release signing key).
 - Before using the phone microphone feature, install the free VB-CABLE virtual audio cable on Windows and select `CABLE Output (VB-Audio Virtual Cable)` as the microphone in the target application.
 
 ### Audio and latency

@@ -45,6 +45,15 @@ export class PlaybackController {
       return ok(true);
     } catch (cause) {
       const error = GemaCastError.failedToStartPlayback(cause);
+      // The Android service may have optimistically flipped its MediaSession
+      // and notification to PLAYING before this invocation (glasses double-tap
+      // / notification play). Mirror the failure back so the panel returns to
+      // PAUSED and the next toggle sends RESUME instead of another STOP.
+      try {
+        await tauriBridge.syncNativePlaybackPaused();
+      } catch (syncCause) {
+        console.warn('Failed to sync native paused state:', syncCause);
+      }
       useAppStore.getState().patch({ error, isLoading: false });
       return err(error);
     }
