@@ -6,8 +6,24 @@ use gemacast_core::domain::types::{DeviceId, JitterConfig};
 use gemacast_core::stream::player::PlaybackControl;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+
+/// Grace period after an existing output stream closes before opening a replacement.
+///
+/// AudioFlinger notifies AudioPolicyService about `stopOutput` asynchronously; on the
+/// Xiaomi 13 Ultra / HyperOS 4 test device that callback lands ~320 ms after
+/// `AAudioStream_close`. If the replacement track starts first, the output never leaves
+/// the active state, AudioPolicy never tears down/recreates the Bluetooth A2DP audio
+/// patch, and the new track stays inaudible while still consuming non-zero PCM.
+const REPLACED_OUTPUT_RELEASE_GRACE: Duration = Duration::from_millis(450);
+
+async fn wait_for_replaced_output_release(replaced_existing_session: bool) {
+    if replaced_existing_session {
+        tokio::time::sleep(REPLACED_OUTPUT_RELEASE_GRACE).await;
+    }
+}
 
 /// Internal session state, analogous to the old `state::ActiveSession`.
 struct ActiveSession {
@@ -55,7 +71,9 @@ impl TokioSessionManager {
 impl SessionManager for TokioSessionManager {
     async fn start_session(&self, params: SessionParams) -> Result<(), String> {
         // Tear down any existing session first
+        let replaced_existing_session = self.session.lock().await.is_some();
         self.stop_session().await;
+        wait_for_replaced_output_release(replaced_existing_session).await;
 
         let player = crate::services::audio::SessionPlayer::new(self.notifier.clone()).spawn(
             crate::services::audio::SessionPlayerRequest {
@@ -293,5 +311,30 @@ mod tests {
             }] if device_id == "phone-1"
         ));
         task.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn replacing_a_session_waits_for_android_output_release() {
+        let started = tokio::time::Instant::now();
+        let replacement = tokio::spawn(wait_for_replaced_output_release(true));
+        tokio::task::yield_now().await;
+        assert!(
+            !replacement.is_finished(),
+            "a replacement track must not open while the old output is still active"
+        );
+        tokio::time::advance(REPLACED_OUTPUT_RELEASE_GRACE - Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert!(!replacement.is_finished());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        replacement.await.unwrap();
+        assert_eq!(started.elapsed(), REPLACED_OUTPUT_RELEASE_GRACE);
+
+        let started_fresh = tokio::time::Instant::now();
+        wait_for_replaced_output_release(false).await;
+        assert_eq!(
+            started_fresh.elapsed(),
+            Duration::ZERO,
+            "a first connect has no previous output to release"
+        );
     }
 }

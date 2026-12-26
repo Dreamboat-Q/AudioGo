@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.9 (2026-12-27)
+
+> 修复停麦清理/输出路由重启时新音频轨抢在旧轨异步 `stopOutput` 之前启动，导致 A2DP 输出补丁不重建、PCM 正常但蓝牙眼镜无声的问题；把 App 拉到前台会触发旧轨彻底关闭并重建补丁，所以听起来像“拉前台就有声”。
+
+### 修复
+
+- **旧输出未释放就开新轨**：`TokioSessionManager::start_session()` 替换旧会话时，旧 AAudio/AudioTrack 关闭后 AudioFlinger 向 AudioPolicy 上报 `stopOutput` 是异步的（Xiaomi 13 Ultra 实测晚 316–328 ms）。3.8 及之前立即打开新轨，输出从未进入 inactive，AudioPolicy 不执行 `setOutputDevices` / `createAudioPatch`，A2DP 补丁停留在旧连接，新轨持续写非零 PCM 但眼镜端没有声音。
+- **等待旧输出释放**：新增 `REPLACED_OUTPUT_RELEASE_GRACE = 450 ms`，只有确实存在旧会话被替换时才在 `stop_session()` 后等待旧轨释放完成，再打开新轨；首次连接和旧会话已断开的自动恢复不等待。
+- **真机时序**：3.8 合成 `OUTPUT_ROUTE_CHANGED` 复现“新轨先 open、旧轨 96 ms 后才 stopOutput”；3.9 实测 `stopOutput portId 3102`（13.589）→ 新轨创建（13.725）→ `startOutput portId 3103`（13.738）→ `setOutputDevices ... changing device to A2DP`（13.739）→ `createAudioPatch returned 0 patchHandle 10788`（13.774），补丁正常重建。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.9.md](PROJECT_MEMORY/RELEASE_NOTES_3.9.md)。
+
 ## 3.8 (2026-12-25)
 
 > 修复 3.7.6 安装后点开只显示 `Failed to request http://localhost:1420/` 白屏（WebView 走了 devUrl），以及点开图标后界面闪一下就被 `BootReceiver` 恢复逻辑切回桌面/上一个 App 的启动问题，恢复真正的离线内置界面；此后对外版本号只保留两位 `x.y`。
