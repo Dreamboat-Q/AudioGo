@@ -38,7 +38,7 @@
   - 之后进程保持运行，`JitterMgr` / `AudioReceive` 持续接收（后台正常）。
 - 安装的 APK 校验：`versionName=3.9`、`versionCode=3009000`，签名 `CN=AudioGo, OU=Release`；包含 `assets/index.html`、`lib/arm64-v8a/libgemacast_mobile_lib.so`、`lib/arm64-v8a/libc++_shared.so`。
 - Windows 端构建成功，`AudioGo-3.9-portable.exe` 文件版本 `3.9.0`，NSIS `DisplayVersion=3.9`。
-- 全量回归 `_tools\run-full-regression.ps1 -StrictClean`：PENDING_REGRESSION。
+- 全量回归 `_tools\run-full-regression.ps1 -StrictClean`：**11/11 PASS**（Prettier、ESLint 0 error/1 warning、tsc、bun 355 tests/777 expects、Vite 生产构建、cargo fmt、clippy `-D warnings`、cargo test 705 passed/3 ignored、Android aarch64 check、Gradle JVM 单测 33 passed/0 failed）；日志 `_tools\full-regression-39-strict.log`。
 
 ## 发布资产
 
