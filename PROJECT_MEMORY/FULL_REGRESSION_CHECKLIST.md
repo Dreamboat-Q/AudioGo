@@ -17,7 +17,7 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
 | 前端 | Prettier（容忍本地 CRLF）、ESLint、tsc、`bun test`（当前 355）、Vite 生产构建 |
 | Rust | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` |
 | Android | `cargo check -p gemacast-mobile --lib --target aarch64-linux-android`、Gradle `:app:testUniversalDebugUnitTest`（含 AudioFocusGuard/PlaybackStateReducer/OutputDeviceChangeTracker 等）、构建脚本解包 APK 校验必须同时含 `libgemacast_mobile_lib.so` + `libc++_shared.so` + `assets/index.html`（3.7.5 因漏 `libc++_shared.so` 启动必崩）；必须用 `_tools\build-android.ps1` 或含同等参数的脚本：`--features custom-protocol` + Gradle `-x rustBuildArm64Release` + `RUSTFLAGS` 16 KB 对齐（3.7.6 漏掉后 WebView 去连 `localhost:1420` 白屏） |
-| 版本 | 对外版本号只用两位 `x.y`（如 `3.8`），APK `versionName=x.y`、tag `vx.y`、Release 标题与资产文件名都用两位；内部 semver 三处一致（`.release-please-manifest.json` / `Cargo.toml` / `package.json` / `tauri.conf.json` / `version.txt`，如 `3.8.0`）；发布前检查 GitHub main/tag/Release 与本地一致 |
+| 版本 | 对外版本号只用两位 `x.y`（如 `3.9`），APK `versionName=x.y`、tag `vx.y`、Release 标题与资产文件名都用两位；内部 semver 三处一致（`.release-please-manifest.json` / `Cargo.toml` / `package.json` / `tauri.conf.json` / `version.txt`，如 `3.9.0`）；发布前检查 GitHub main/tag/Release 与本地一致 |
 
 ## 2. 真机全量回归（Xiaomi 13 Ultra `b53cde2a`，只读/不抢前台）
 
@@ -54,6 +54,7 @@ pwsh -NoProfile -File C:\Users\Administrator\Downloads\doubao\AudioGo\_tools\run
    - 自动麦（内置麦）：PC 语音输入触发 `PC microphone demand -> auto capture started`，`Mic level` 有真实人声；停采后 A2DP 恢复、输出硬闸 OPEN、`Prebuffer complete`、收包恢复。
    - 蓝牙眼镜麦：确认路由 `VOICE_COMMUNICATION -> 蓝牙眼镜/耳机`、`Mic level` 正常、停采后 A2DP 重建/开闸/预缓冲恢复。
    - 开关麦期间无“手机外放半秒”、无提示音循环、无麦克风静音（检查 `not silenced` / `Microphone FGS type held`）。
+   - **输出会话替换时序（3.9 新增）**：路由重启 / 停麦清理 / 自动重连只要替换旧会话，日志必须按 `AAudioStream_close(s#旧) returned 0` → `APM ... stopOutput portId <旧>` → 新 `AudioTrack` 创建/open → `startOutput() output <io>, portId <新>` → `setOutputDevices caller startSource ... changing device to {AUDIO_DEVICE_OUT_BLUETOOTH_A2DP}` → `createAudioPatch returned 0` 顺序出现；新轨不得早于旧轨 `stopOutput`（2026-12-27 01:31 现场旧轨 `stopOutput` 比旧轨关闭晚 ~320 ms，新轨抢先启动使输出从未进入 inactive，A2DP patch 不重建，眼镜端持续无声）。替换旧会话会等待 450 ms 输出释放，首次连接/旧会话已断开后的自动恢复不等待。可用 IPC UDP `OUTPUT_ROUTE_CHANGED` 做确定性触发验证。
 8. **播放链路**
    - 播放/暂停多次、切换内置/A2DP/眼镜输出、看视频叠字（SCO 无周期性伪路由重建）。
    - 电脑端/手机端版本号一致，Windows Setup/portable 能正常安装启动。
