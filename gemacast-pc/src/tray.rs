@@ -27,7 +27,7 @@ const TRAY_ICON_BYTES: usize = (TRAY_ICON_SIZE * TRAY_ICON_SIZE * 4) as usize;
 
 /// Public AudioGo versions use two parts (`4.0`) even though Cargo and the
 /// release workflow keep a semantic `4.0.0` internally for tooling.
-fn display_version(version: &str) -> &str {
+pub(crate) fn display_version(version: &str) -> &str {
     version.strip_suffix(".0").unwrap_or(version)
 }
 
@@ -79,7 +79,7 @@ fn fallback_icon() -> Result<Icon, Box<dyn std::error::Error>> {
 /// The menu layout is:
 /// ```text
 /// ┌──────────────────────┐
-/// │ AudioGo 3.x · 后台运行 │  ← about item
+/// │ AudioGo 4.x · 后台运行 │  ← about item
 /// │ ──────────────────── │
 /// │ Stop Stream          │  ← broadcast_toggle_item
 /// │ ──────────────────── │
