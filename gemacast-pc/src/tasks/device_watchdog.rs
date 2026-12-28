@@ -15,11 +15,16 @@ use crate::traits::{AudioController, DeviceRegistry, TrayNotifier};
 /// How often the watchdog checks for stale devices.
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 
-/// How long a device can go without a probe before being evicted.
+/// How long a device can go without a heartbeat before being evicted.
 ///
-/// Set to 15s to allow for 2 missed consecutive 5s probes plus WiFi
-/// jitter headroom, while still detecting genuinely dead connections.
-const STALE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Automatic microphone capture switches a 2.4 GHz Wi-Fi phone into Bluetooth
+/// SCO for several seconds; during that window both the 5 s WebSocket
+/// heartbeat and the HTTPS probe fallback can fail. 15 s was short enough that
+/// an 8 s voice session plus cleanup evicted the phone, revoked its session and
+/// turned reconnects into 401s until a new probe/connect cycle finished.
+/// 30 s rides out a SCO capture and its A2DP recovery while still cleaning up a
+/// genuinely gone device.
+const STALE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Evict devices whose `last_seen` exceeds `timeout` and notify the tray + audio engine.
 ///

@@ -1725,6 +1725,7 @@ internal class MicrophoneCapture(
                 }
             }
             val stages = longArrayOf(0, 150, 400, 800, 1300, 2000, 3000, 4500, 6500, 9000, 12000, 15000, 18000, 20000)
+            val restoreStartedAt = SystemClock.elapsedRealtime()
             var lastDelay = 0L
             var confirmedAt = 0L
             var scoWaitLogged = false
@@ -1750,12 +1751,37 @@ internal class MicrophoneCapture(
                 }
                 try {
                     val before = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val now = SystemClock.elapsedRealtime()
+                    val maxVolume = try {
+                        audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    } catch (_: Exception) {
+                        0
+                    }
                     if (confirmedAt > 0L && before != original && before != 0) {
-                        // The user changed volume after we restored it: respect it.
-                        mediaRestorePendingUntil = 0L
-                        persistVolumeState(before, false)
-                        Log.i(TAG, "Media volume changed by user to $before; stopping restore")
-                        return@Thread
+                        if (MediaVolumeRestorePolicy.looksLikeVoiceExitReset(
+                                before,
+                                original,
+                                maxVolume,
+                                now - restoreStartedAt,
+                            )
+                        ) {
+                            // HyperOS resets STREAM_MUSIC to index 30 after the
+                            // Bluetooth voice cue's "voice activity inactive"
+                            // event. That packet can arrive after our first
+                            // restore; keep fighting it inside the short grace
+                            // window instead of treating it as a user change.
+                            confirmedAt = 0L
+                            Log.i(
+                                TAG,
+                                "Media volume reset by voice-exit to $before; restoring $original again",
+                            )
+                        } else {
+                            // The user changed volume after we restored it: respect it.
+                            mediaRestorePendingUntil = 0L
+                            persistVolumeState(before, false)
+                            Log.i(TAG, "Media volume changed by user to $before; stopping restore")
+                            return@Thread
+                        }
                     }
                     if (before != original) {
                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0)
@@ -1764,7 +1790,6 @@ internal class MicrophoneCapture(
                     if (before != original || delay == 0L) {
                         Log.i(TAG, "Media volume restore[+${delay}ms]: $before -> $after (target $original)")
                     }
-                    val now = SystemClock.elapsedRealtime()
                     if (after == original) {
                         persistVolumeState(original, false)
                         if (confirmedAt == 0L) {
