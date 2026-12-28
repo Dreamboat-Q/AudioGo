@@ -47,4 +47,6 @@
 
 `AudioGo-4.2-portable.exe` 与已安装的 `C:\Program Files\Audio-Go\Audio-Go.exe` SHA256 完全一致。
 
-GitHub Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.2`
+GitHub PR：#51（head `7d9cd1e6c281d545ef2a2264a5ff79ff75eb7b0d`，CI Validation + Test Builds 共 11 项检查全部 success，含 Windows desktop test build、Android arm64 test APK、Android API 31/36 x86_64 emulator install/launch/uninstall），squash 合入 main `d65a81ad8fab343aeffea178dba81d0841f3b868`；annotated tag `v4.2` 指向该 commit。
+
+GitHub Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.2`（id `501006150`，latest，draft=false，prerelease=false，三资产 API digest 与本地 SHA256 一致）
