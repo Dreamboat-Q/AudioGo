@@ -1,21 +1,8 @@
 name: Create Audio-Go release tag
 
+# Automatic main-branch tagging is disabled: the repository publishes two-part
+# versions (for example v4.0) from the local release pipeline, never vX.Y.0.
 on:
-  push:
-    branches: [main]
-    paths:
-      - version.txt
-      - Cargo.toml
-      - Cargo.lock
-      - gemacast-mobile/package.json
-      - gemacast-mobile/src-tauri/tauri.conf.json
-      - .release-please-manifest.json
-      # Retain the one-shot first-release marker for recovery/compatibility.
-      - .github/release/first-production-release.ready
-      # One-time, exact-tag-object authorization for the known unpublished v1.1.0 recovery.
-      - .github/release/v1.1.0-retarget-authorization.txt
-      # Retry authorization after a failed Draft rollback deletes the recovered tag.
-      - .github/release/v1.1.0-retry-authorization.txt
   workflow_dispatch:
     inputs:
       retarget_unpublished:

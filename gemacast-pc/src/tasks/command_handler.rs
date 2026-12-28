@@ -12,7 +12,6 @@ use gemacast_core::control::SessionAuthorizer;
 use gemacast_core::control::messages::ControlMessage;
 use gemacast_core::discovery::PresenceBroadcaster;
 use gemacast_core::domain::types::DeviceId;
-use gemacast_core::updater::{UpdateChecker, UpdateDownloader};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
@@ -74,9 +73,6 @@ impl CommandHandler {
             }
             AppCommand::ExitApp => {
                 self.handle_stop_all_streams(broadcaster).await;
-            }
-            AppCommand::CheckForUpdates => {
-                self.handle_check_for_updates();
             }
         }
     }
@@ -182,74 +178,6 @@ impl CommandHandler {
                 .await;
         }
         let _ = self.audio.shutdown().await;
-    }
-
-    fn handle_check_for_updates(&self) {
-        tracing::info!("Executing manual CheckForUpdates command");
-        let tray = self.tray.clone();
-        tokio::spawn(async move {
-            tray.notify_update_checking();
-
-            let current_version = env!("CARGO_PKG_VERSION");
-            let key = match crate::updater::platform_key() {
-                Some(k) => k,
-                None => {
-                    tray.notify_update_failed(
-                        "Auto-updates are not supported on this platform".to_string(),
-                    );
-                    return;
-                }
-            };
-
-            let info = match UpdateChecker::latest_release()
-                .find_available_update(current_version, key)
-                .await
-            {
-                Ok(Some(info)) => info,
-                Ok(None) => {
-                    tracing::info!("Manual update check: already up to date.");
-                    tray.notify_update_up_to_date();
-                    return;
-                }
-                Err(error) => {
-                    tracing::warn!("Manual update check failed: {}", error);
-                    tray.notify_update_failed(error.to_string());
-                    return;
-                }
-            };
-
-            let filename = info
-                .download_url
-                .rsplit('/')
-                .next()
-                .unwrap_or("gemacast-update");
-
-            let dir = std::env::temp_dir().join("gemacast-update");
-            if let Err(e) = std::fs::create_dir_all(&dir) {
-                tray.notify_update_failed(format!("Failed to create update directory: {e}"));
-                return;
-            }
-            let file_path = dir.join(filename);
-
-            if file_path.exists() {
-                tray.notify_update_ready(info.version, file_path);
-                return;
-            }
-
-            let artifact = info.artifact();
-            match UpdateDownloader::default()
-                .download(&artifact, &file_path, None)
-                .await
-            {
-                Ok(()) => {
-                    tray.notify_update_ready(info.version, file_path);
-                }
-                Err(error) => {
-                    tracing::warn!("Manual update download failed: {}", error);
-                    tray.notify_update_failed(error.to_string());
-                }
-            }
-        });
     }
 }
 

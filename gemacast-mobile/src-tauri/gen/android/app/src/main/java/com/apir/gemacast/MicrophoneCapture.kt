@@ -24,6 +24,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.io.DataInputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -77,6 +78,7 @@ internal class MicrophoneCapture(
     private val host: String,
     private val port: Int,
     private val config: MicrophoneConfig,
+    private val authTokenProvider: () -> String,
     private val onError: (String) -> Unit,
     private val onLevel: (Float, Float) -> Unit,
     private val onEffects: (MicrophoneEffectsState) -> Unit,
@@ -783,7 +785,21 @@ internal class MicrophoneCapture(
                         if (socket === next) socket = null
                         break
                     }
-                    output = next.getOutputStream()
+                    // 4.0: prove possession of the live control-session token before
+                    // any PCM reaches the PC virtual microphone.
+                    val handshake = MicrophoneHandshake.build(authTokenProvider())
+                        ?: throw java.io.IOException("microphone session token unavailable")
+                    val stream = next.getOutputStream()
+                    next.soTimeout = 3_000
+                    stream.write(handshake)
+                    stream.flush()
+                    val ack = ByteArray(MicrophoneHandshake.ACK.size)
+                    DataInputStream(next.getInputStream()).readFully(ack)
+                    if (!ack.contentEquals(MicrophoneHandshake.ACK)) {
+                        throw java.io.IOException("microphone authentication rejected")
+                    }
+                    next.soTimeout = 0
+                    output = stream
                     connected = next
                     connectionFailureReported = false
                     onConnectionState(true)

@@ -407,6 +407,20 @@ impl AudioService {
         self.is_streaming.store(true, Ordering::Relaxed);
         self.platform.set_streaming_flag(true);
 
+        // 4.0: the PC authenticates phone -> PC microphone connections with the
+        // live control-session token. Save it into Android SharedPreferences so
+        // manual and background auto-mic can complete the 17878 handshake.
+        if let Some(credentials) = self
+            .client_factory
+            .session_credentials(ip_addr, &params.device_id)
+        {
+            self.platform.set_microphone_session_token(
+                &credentials.pc_device_id,
+                &ip_addr.to_string(),
+                &credentials.token,
+            );
+        }
+
         let streamer_device_id = params.streamer_device_id.unwrap_or_default();
         let streamer_device_name = params
             .streamer_device_name

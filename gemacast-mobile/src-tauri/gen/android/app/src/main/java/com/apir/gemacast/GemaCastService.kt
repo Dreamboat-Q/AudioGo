@@ -2488,6 +2488,7 @@ class GemaCastService : Service() {
             host,
             port,
             config,
+            authTokenProvider = { MicrophoneAutoStore.sessionToken(applicationContext) },
             onError = { message ->
                 if (microphoneCapture === captureHolder[0]) {
                     microphoneActive = false
@@ -3121,6 +3122,7 @@ class GemaCastService : Service() {
         sourceIdle = false
         releasePlaybackLocks()
         releaseMulticastLock()
+        logDebugMulticastLockState("STOPPED")
         isPlayingState = false
         session.isActive = true
         publishPlaybackState(session, playing = false)

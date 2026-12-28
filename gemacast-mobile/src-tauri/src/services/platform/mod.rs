@@ -81,6 +81,15 @@ impl PlatformFacade {
         self.platform.finish_and_remove_task()
     }
 
+    pub fn save_microphone_token(
+        &self,
+        pc_id: &DeviceId,
+        host: &str,
+        token: &str,
+    ) -> ServiceResult<()> {
+        self.platform.save_microphone_token(pc_id, host, token)
+    }
+
     pub fn set_streaming_flag(&self, active: bool) -> ServiceResult<()> {
         let cache_dir = self
             .app_handle

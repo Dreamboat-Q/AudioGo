@@ -25,8 +25,11 @@ InstallDirRegKey HKLM "Software\Audio-Go" "InstallDir"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 Section "AudioGo" SEC_MAIN
   SectionIn RO
+  ; AudioGo is installed for the signed-in user; keep the Start Menu shortcut in
+  ; that user's Programs folder so an existing Start pin keeps pointing at it.
+  SetShellVarContext current
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" w
-  FileWrite $9 "NSIS started. WINDIR=$WINDIR SYSDIR=$SYSDIR INSTDIR=$INSTDIR$\r$\n"
+  FileWrite $9 "NSIS started. WINDIR=$WINDIR SYSDIR=$SYSDIR INSTDIR=$INSTDIR SMPROGRAMS=$SMPROGRAMS$\r$\n"
   FileClose $9
   ; A running Audio-Go.exe locks the binary: `File` below cannot overwrite it and
   ; in silent mode the install would finish "successfully" while keeping the old
@@ -75,7 +78,15 @@ Section "AudioGo" SEC_MAIN
   Delete "$INSTDIR\remove-legacy-msi.ps1"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\AudioGo"
-  CreateShortcut "$SMPROGRAMS\AudioGo\AudioGo.lnk" "$INSTDIR\Audio-Go.exe"
+  ; Windows Start pins are keyed to the shortcut identity. Do not overwrite an
+  ; existing AudioGo.lnk on upgrade (same fixed InstallDir), otherwise the Start
+  ; tile can disappear after an in-place install.
+  IfFileExists "$SMPROGRAMS\AudioGo\AudioGo.lnk" audio_go_shortcut_ready
+    CreateShortcut "$SMPROGRAMS\AudioGo\AudioGo.lnk" "$INSTDIR\Audio-Go.exe" "" "$INSTDIR\Audio-Go.exe" 0
+  audio_go_shortcut_ready:
+  FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a
+  FileWrite $9 "Start menu shortcut ready: $SMPROGRAMS\AudioGo\AudioGo.lnk$\r$\n"
+  FileClose $9
   ; Desktop is intentionally left clean (shortcut is available from Start Menu).
   ; Windows keeps a per-user icon cache: without this the desktop shortcut can keep
   ; showing the old low-res icon even after the exe was replaced.
@@ -92,7 +103,7 @@ Section "AudioGo" SEC_MAIN
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Audio-Go" '"$INSTDIR\Audio-Go.exe"'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gemacast"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayName" "AudioGo"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "3.11"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayVersion" "4.0"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "Publisher" "AudioGo Project"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "DisplayIcon" "$INSTDIR\Audio-Go.exe"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audio-Go" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -108,6 +119,7 @@ Section "AudioGo" SEC_MAIN
   FileClose $9
 SectionEnd
 Section "Uninstall"
+  SetShellVarContext current
   ExecWait '"$WINDIR\Sysnative\taskkill.exe" /IM Audio-Go.exe /T /F' $0
   ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\manage-firewall.ps1" -Action Remove -ProgramPath "$INSTDIR\Audio-Go.exe"' $0
   FileOpen $9 "$TEMP\Audio-Go-Setup-Diagnostic.log" a

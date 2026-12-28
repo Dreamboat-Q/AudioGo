@@ -159,20 +159,24 @@ sleep 5
 assert_foreground_service "screen-off paused session"
 assert_lock_log "ACTIVITY phase=onPause held=false serviceHeld=true bound=true"
 
-# Wake, then use the same app-owned path to stop the session and release the lock.
+# Wake, then use the same app-owned path to stop playback. Since 1.4.0 a stop
+# with a retained MediaSession enters dormant state (so the glasses can still
+# wake/resume it): the multicast lock must be released while the service and
+# session intentionally stay available. The final adb uninstall below tears
+# down the whole app.
 adb shell input keyevent 224 # KEYCODE_WAKEUP
 sleep 2
 send_debug_service_action "SYNC_STOPPED" >/dev/null
 sleep 3
 
-dump="$(service_dump)"
-if printf '%s\n' "$dump" | grep -q "isForeground=true"; then
-  echo "FAIL: playback FGS remained active after stop"
-  printf '%s\n' "$dump" | tail -100
+if ! adb logcat -d -s AudioGoLockTest:I 2>/dev/null | grep -Fq "SERVICE event=dormant"; then
+  echo "FAIL: stopping playback did not enter the dormant media-session state"
+  adb logcat -d -s AudioGoLockTest:I 2>/dev/null | tail -80
+  dump_debug_logs
   exit 1
 fi
 assert_lock_log "SERVICE phase=STOPPED held=false"
-echo "PASS: FGS and multicast lock stopped cleanly"
+echo "PASS: playback stopped into dormant session and multicast lock was released"
 
 adb shell pm uninstall "$PACKAGE"
 echo "PASS: APK uninstalled"

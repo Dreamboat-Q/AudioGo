@@ -25,6 +25,12 @@ const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray-128.rgba");
 
 const TRAY_ICON_BYTES: usize = (TRAY_ICON_SIZE * TRAY_ICON_SIZE * 4) as usize;
 
+/// Public AudioGo versions use two parts (`4.0`) even though Cargo and the
+/// release workflow keep a semantic `4.0.0` internally for tooling.
+fn display_version(version: &str) -> &str {
+    version.strip_suffix(".0").unwrap_or(version)
+}
+
 /// Load the tray icon from the embedded raw RGBA buffer.
 fn load_icon() -> Result<Icon, Box<dyn std::error::Error>> {
     match load_icon_from_raw() {
@@ -73,7 +79,7 @@ fn fallback_icon() -> Result<Icon, Box<dyn std::error::Error>> {
 /// The menu layout is:
 /// ```text
 /// ┌──────────────────────┐
-/// │ Install Update (v…)  │  ← update_menu_item (only when ready)
+/// │ AudioGo 3.x · 后台运行 │  ← about item
 /// │ ──────────────────── │
 /// │ Stop Stream          │  ← broadcast_toggle_item
 /// │ ──────────────────── │
@@ -81,13 +87,16 @@ fn fallback_icon() -> Result<Icon, Box<dyn std::error::Error>> {
 /// │   Phone 1 (IP) [WIFI]│    ← device_menu_items entries
 /// │   Phone 2 (IP) [Wi-Fi] │
 /// │ ──────────────────── │
-/// │ Check for Updates    │  ← check_update_menu_item
-/// │ quit                 │  ← quit_menu_item
+/// │ 开机启动              │  ← launch_on_startup_item
+/// │ 退出                 │  ← quit_menu_item
 /// └──────────────────────┘
 /// ```
 pub struct TrayManager {
     _tray_icon: TrayIcon,
-    tray_menu: Menu,
+    /// Keeps the menu handle owned for the lifetime of the tray. The tray icon
+    /// builder already clones it; nothing else reads this field after the
+    /// update menu item was removed.
+    _tray_menu: Menu,
     pub device_menu_items: HashMap<DeviceId, CheckMenuItem>,
     pub connected_devices_submenu: Submenu,
     pub no_devices_placeholder: MenuItem,
@@ -96,27 +105,8 @@ pub struct TrayManager {
     /// Disabled header row: app name, version, and how to reach the controls.
     /// Kept as a field so the handle outlives `new()`.
     _about_item: MenuItem,
-    /// Legacy "检查更新" handle. No longer appended to the menu (the updater is
-    /// gone), but still constructed because `app.rs` matches on its id.
-    pub check_update_menu_item: MenuItem,
     /// Toggle for launching the app automatically on system startup.
     pub launch_on_startup_item: CheckMenuItem,
-    /// The "Install Update" menu item, shown only when a download is ready.
-    pub update_menu_item: Option<MenuItem>,
-    /// Separator placed after the update item (removed together with it).
-    update_separator: Option<PredefinedMenuItem>,
-    /// "Update check failed — click to retry" item (shown on failure).
-    pub update_failed_menu_item: Option<MenuItem>,
-    /// Separator placed after the failed item.
-    update_failed_separator: Option<PredefinedMenuItem>,
-    /// "正在检查更新…" item (shown while a manual check is running).
-    update_checking_menu_item: Option<MenuItem>,
-    /// Separator after the checking item.
-    update_checking_separator: Option<PredefinedMenuItem>,
-    /// "✓ 已是最新版本" item (shown temporarily after a manual check).
-    update_up_to_date_menu_item: Option<MenuItem>,
-    /// Separator after the up-to-date item.
-    update_up_to_date_separator: Option<PredefinedMenuItem>,
 }
 
 impl TrayManager {
@@ -130,7 +120,7 @@ impl TrayManager {
         let about_item = MenuItem::new(
             format!(
                 "AudioGo {} · 后台运行（右键此图标）",
-                env!("CARGO_PKG_VERSION")
+                display_version(env!("CARGO_PKG_VERSION"))
             ),
             false,
             None,
@@ -138,7 +128,6 @@ impl TrayManager {
         let broadcast_toggle_item = MenuItem::new("停止音频传输", true, None);
         let connected_devices_submenu = Submenu::new("已连接的手机", true);
         let no_devices_placeholder = MenuItem::new("尚未连接设备", false, None);
-        let check_update_menu_item = MenuItem::new("检查更新", true, None);
         let launch_on_startup_item = CheckMenuItem::new(
             "开机启动",
             true,
@@ -155,10 +144,6 @@ impl TrayManager {
         let _ = tray_menu.append(&PredefinedMenuItem::separator());
         let _ = tray_menu.append(&connected_devices_submenu);
         let _ = tray_menu.append(&PredefinedMenuItem::separator());
-        // No "检查更新" entry: the app no longer ships an updater, and leaving a
-        // dead menu item that silently does nothing is worse than no item. The
-        // handle is still created because `TrayManager` owns the field, but it is
-        // never appended, so it never renders and never receives a click.
         let _ = tray_menu.append(&launch_on_startup_item);
         let _ = tray_menu.append(&quit_menu_item);
 
@@ -175,23 +160,14 @@ impl TrayManager {
 
         Ok(Self {
             _tray_icon: tray_icon,
-            tray_menu,
+            _tray_menu: tray_menu,
             device_menu_items: HashMap::new(),
             no_devices_placeholder,
             connected_devices_submenu,
             broadcast_toggle_item,
             quit_menu_item,
             _about_item: about_item,
-            check_update_menu_item,
             launch_on_startup_item,
-            update_menu_item: None,
-            update_separator: None,
-            update_failed_menu_item: None,
-            update_failed_separator: None,
-            update_checking_menu_item: None,
-            update_checking_separator: None,
-            update_up_to_date_menu_item: None,
-            update_up_to_date_separator: None,
         })
     }
 
@@ -257,120 +233,18 @@ impl TrayManager {
         }
         None
     }
-
-    /// Show the "Install Update" menu item at the very top of the tray menu.
-    pub fn show_update_ready(&mut self, version: &str) {
-        // Remove any previous update or failure items first.
-        self.remove_update_item();
-        self.remove_update_failed_item();
-        self.remove_update_checking_item();
-        self.remove_update_up_to_date_item();
-
-        let item = MenuItem::new(format!("安装更新 (v{version})"), true, None);
-        let sep = PredefinedMenuItem::separator();
-
-        let _ = self.tray_menu.prepend(&sep);
-        let _ = self.tray_menu.prepend(&item);
-
-        self.update_menu_item = Some(item);
-        self.update_separator = Some(sep);
-    }
-
-    /// Remove the update menu item and its separator.
-    pub fn remove_update_item(&mut self) {
-        if let Some(item) = self.update_menu_item.take() {
-            let _ = self.tray_menu.remove(&item);
-        }
-        if let Some(sep) = self.update_separator.take() {
-            let _ = self.tray_menu.remove(&sep);
-        }
-    }
-
-    /// Show an "更新失败 — 点击重试" item at the top of the menu.
-    pub fn show_update_failed(&mut self) {
-        self.remove_update_item();
-        self.remove_update_failed_item();
-        self.remove_update_checking_item();
-        self.remove_update_up_to_date_item();
-
-        let item = MenuItem::new("更新失败 — 点击重试", true, None);
-        let sep = PredefinedMenuItem::separator();
-
-        let _ = self.tray_menu.prepend(&sep);
-        let _ = self.tray_menu.prepend(&item);
-
-        self.update_failed_menu_item = Some(item);
-        self.update_failed_separator = Some(sep);
-    }
-
-    /// Remove the update-failed menu item and its separator.
-    pub fn remove_update_failed_item(&mut self) {
-        if let Some(item) = self.update_failed_menu_item.take() {
-            let _ = self.tray_menu.remove(&item);
-        }
-        if let Some(sep) = self.update_failed_separator.take() {
-            let _ = self.tray_menu.remove(&sep);
-        }
-    }
-
-    /// Show a disabled "正在检查更新…" item at the top of the menu.
-    pub fn show_update_checking(&mut self) {
-        self.remove_update_item();
-        self.remove_update_failed_item();
-        self.remove_update_checking_item();
-        self.remove_update_up_to_date_item();
-
-        let item = MenuItem::new("正在检查更新…", false, None);
-        let sep = PredefinedMenuItem::separator();
-
-        let _ = self.tray_menu.prepend(&sep);
-        let _ = self.tray_menu.prepend(&item);
-
-        self.update_checking_menu_item = Some(item);
-        self.update_checking_separator = Some(sep);
-    }
-
-    /// Remove the "正在检查更新…" item and its separator.
-    pub fn remove_update_checking_item(&mut self) {
-        if let Some(item) = self.update_checking_menu_item.take() {
-            let _ = self.tray_menu.remove(&item);
-        }
-        if let Some(sep) = self.update_checking_separator.take() {
-            let _ = self.tray_menu.remove(&sep);
-        }
-    }
-
-    /// Show a "✓ 已是最新版本" item at the top of the menu.
-    pub fn show_update_up_to_date(&mut self) {
-        self.remove_update_item();
-        self.remove_update_failed_item();
-        self.remove_update_checking_item();
-        self.remove_update_up_to_date_item();
-
-        let item = MenuItem::new("✓ 已是最新版本", false, None);
-        let sep = PredefinedMenuItem::separator();
-
-        let _ = self.tray_menu.prepend(&sep);
-        let _ = self.tray_menu.prepend(&item);
-
-        self.update_up_to_date_menu_item = Some(item);
-        self.update_up_to_date_separator = Some(sep);
-    }
-
-    /// Remove the "✓ 已是最新版本" item and its separator.
-    pub fn remove_update_up_to_date_item(&mut self) {
-        if let Some(item) = self.update_up_to_date_menu_item.take() {
-            let _ = self.tray_menu.remove(&item);
-        }
-        if let Some(sep) = self.update_up_to_date_separator.take() {
-            let _ = self.tray_menu.remove(&sep);
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_version_strips_only_the_internal_patch_zero() {
+        assert_eq!(display_version("4.0.0"), "4.0");
+        assert_eq!(display_version("4.2.0"), "4.2");
+        assert_eq!(display_version("4.2.1"), "4.2.1");
+    }
 
     #[test]
     fn embedded_tray_icon_has_exact_rgba_length() {

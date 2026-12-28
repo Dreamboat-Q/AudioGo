@@ -345,7 +345,7 @@ impl EngineReady {
         // Phone -> PC microphone: receives 48 kHz mono PCM16 over TCP 17878 and
         // renders it to VB-Audio Virtual Cable's "CABLE Input" playback endpoint.
         #[cfg(target_os = "windows")]
-        crate::tasks::reverse_mic_server::spawn(&mut set);
+        crate::tasks::reverse_mic_server::spawn(&mut set, self.authorizer.clone());
 
         // PC -> phone automatic microphone demand: watches active capture
         // sessions on CABLE Output and beacons the paired phone when a voice app

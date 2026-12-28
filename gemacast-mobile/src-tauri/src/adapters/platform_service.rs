@@ -84,6 +84,12 @@ impl PlatformService for NativePlatformService {
             tracing::warn!("could not update the streaming state: {error}");
         }
     }
+
+    fn set_microphone_session_token(&self, pc_id: &DeviceId, host: &str, token: &str) {
+        if let Err(error) = self.platform.save_microphone_token(pc_id, host, token) {
+            tracing::warn!("could not persist the microphone session token: {error}");
+        }
+    }
 }
 
 pub struct PlatformDeviceAuthSigner {

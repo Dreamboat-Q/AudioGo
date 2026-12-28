@@ -32,7 +32,6 @@ pub mod tasks;
 pub mod traits;
 mod tray;
 mod trusted_devices;
-mod updater;
 
 #[cfg(test)]
 pub mod testing;

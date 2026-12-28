@@ -7,10 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import java.io.File
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 
 /**
  * Restores the background playback session after a reboot.
@@ -61,35 +57,6 @@ class BootReceiver : BroadcastReceiver() {
                         return@postDelayed
                     }
                     lastRestoreElapsed = now
-                }
-
-                // If the app is already alive (for example when testing the receiver),
-                // use the same warm path as the Quick Settings tile instead of stacking
-                // another Activity instance on top.
-                val portFile = File(appContext.cacheDir, ".ipc_port")
-                if (MainActivity.hasInstance && portFile.exists()) {
-                    val port = portFile.readText().trim().toIntOrNull()
-                    if (port != null && port in 1..65535) {
-                        Thread {
-                            try {
-                                DatagramSocket().use { socket ->
-                                    val data = "TILE_START".toByteArray()
-                                    socket.send(
-                                        DatagramPacket(
-                                            data,
-                                            data.size,
-                                            InetAddress.getByName("127.0.0.1"),
-                                            port
-                                        )
-                                    )
-                                    Log.i("AudioGoBoot", "warm boot restore: TILE_START sent port=$port")
-                                }
-                            } catch (e: Exception) {
-                                Log.w("AudioGoBoot", "warm boot restore IPC failed: $e")
-                            }
-                        }.start()
-                        return@postDelayed
-                    }
                 }
 
                 val launch = Intent(appContext, MainActivity::class.java).apply {

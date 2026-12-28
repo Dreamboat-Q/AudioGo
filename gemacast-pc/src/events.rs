@@ -26,19 +26,6 @@ pub enum TrayEvent {
         response_tx: tokio::sync::oneshot::Sender<bool>,
         approved: bool,
     },
-    /// A new version has been downloaded and is ready to install.
-    UpdateReady {
-        version: String,
-        installer_path: std::path::PathBuf,
-    },
-    /// An update check or download failed.
-    UpdateFailed(String),
-    /// A manual update check is in progress.
-    UpdateChecking,
-    /// The app is already up to date (response to a manual check).
-    UpdateUpToDate,
-    /// Timer-driven: remove any temporary update status item from the tray.
-    ClearUpdateStatus,
     /// A new device connected or an existing device changed its IP.
     DiscoveredDevice {
         device_id: DeviceId,
@@ -76,6 +63,4 @@ pub enum AppCommand {
     StopBroadcasting,
     /// Trigger a complete shutdown of the background engine.
     ExitApp,
-    /// Manually trigger an update check from the tray menu.
-    CheckForUpdates,
 }

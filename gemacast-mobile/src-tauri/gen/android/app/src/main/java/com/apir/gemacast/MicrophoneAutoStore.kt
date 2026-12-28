@@ -26,6 +26,7 @@ internal object MicrophoneAutoStore {
     private const val KEY_HOST = "host"
     private const val KEY_PORT = "port"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_SESSION_TOKEN = "session_token"
 
     val FIXED_CONFIG = MicrophoneConfig(
         gainDb = 0f,
@@ -99,5 +100,21 @@ internal object MicrophoneAutoStore {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getString(KEY_HOST, "") == host && prefs.getInt(KEY_PORT, 17878) == port) return
         prefs.edit().putString(KEY_HOST, host).putInt(KEY_PORT, port).apply()
+    }
+
+    /**
+     * Persist the live control-session token supplied by Rust after a
+     * certificate-pinned PC connection. It authenticates the microphone TCP
+     * handshake and is overwritten whenever the PC rotates the session.
+     */
+    fun saveSessionToken(context: Context, token: String): Boolean {
+        if (MicrophoneHandshake.build(token) == null) return false
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.edit().putString(KEY_SESSION_TOKEN, token).commit()
+    }
+
+    fun sessionToken(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_SESSION_TOKEN, "").orEmpty().trim()
     }
 }
