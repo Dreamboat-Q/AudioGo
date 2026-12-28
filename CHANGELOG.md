@@ -2,6 +2,20 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.10 (2026-12-28)
+
+> 修复自动麦克风采集蓝牙眼镜时，Android 把正在播放的 AudioGo 声音改路由到通话窄带 SCO，导致整段麦克风使用期间声音断断续续、像被过度降噪掩盖的问题。
+
+### 修复
+
+- **开麦期间播放被改走通话通道**：2026-12-28 夜间和中午现场日志显示，PC 打开 AudioGo 虚拟麦克风触发手机自动麦后，AudioGo 立刻设 `MODE_IN_COMMUNICATION` 并握手 SCO；系统把已有的播放 AudioTrack 从 A2DP 改路由到 `EARPIECE`，再到 `BLUETOOTH_SCO_HEADSET`，而不是暂停它。3.9 只在停麦清理阶段才关闭原生输出硬闸，采集期间没有静音，于是用户听到 SCO 通话路径的窄带、强降噪、断续声音；停麦清理重建 A2DP 又额外静音约 2–3.5 秒。
+- **蓝牙握手前先关输出硬闸**：`MicrophoneCapture.kt` 在 `activateBluetoothRoute()` / `setMode(MODE_IN_COMMUNICATION)` 之前新增 `onBluetoothCaptureStarting` 回调；`GemaCastService.kt` 新增 `silenceOutputForBluetoothMic()`，在采集线程上等待 `OUTPUT_SILENCE_FOR_MIC` 真正发出（最多 80 ms）后才继续进入通信模式，保证硬闸先于任何 A2DP→EARPIECE→SCO 改路由关闭。
+- **失败/中止路径补齐开闸**：`MicrophoneCapture.kt` 记录 `bluetoothGateRequested`；蓝牙握手失败、握手期间停止或回退内置麦且未真正激活蓝牙路由时，由 `onBluetoothCaptureAborted` 通知服务调用 `restoreMediaAfterA2dpRebuild()` 开闸，避免硬闸永久关闭；真实蓝牙采集结束仍走原有 A2DP 重连与 verify 后开闸。
+- **排除网络与“降噪”**：夜间和中午 `AudioReceive` 均约 200 datagrams/s、`observed_sequence_loss_percent=0.0`、missing/reordered/queue drops 全 0，最大交付间隔 11–14 ms；PC `AudioSend` 零发送错误。`makeup_gain.rs` 只是 boost-only 增益，没有噪声门；Windows 通信自动闪避也已关闭（`UserDuckingPreference=3`）。
+- **真机时序（3.10，Xiaomi 13 Ultra）**：`13:30:21.888` 自动麦启动 → `21.890` 原生输出硬闸 `OUTPUT_SILENCE_FOR_MIC` 发出 → `21.894` `setMode(mode=3)` → `22.454` AudioTrack 改到 `EARPIECE` → `22.835` 改到 `SCO_HEADSET`；`24.887` 停麦清理 → `27.072` `Restart session` → `27.230` 开闸 → `27.607` 新流收到首包 → `28.524` A2DP verify ok。采集 3 秒期间 `AudioReceive` 200–202 datagrams/s、0 丢包、0 队列丢弃。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.10.md](PROJECT_MEMORY/RELEASE_NOTES_3.10.md)。
+
 ## 3.9 (2026-12-27)
 
 > 修复停麦清理/输出路由重启时新音频轨抢在旧轨异步 `stopOutput` 之前启动，导致 A2DP 输出补丁不重建、PCM 正常但蓝牙眼镜无声的问题；把 App 拉到前台会触发旧轨彻底关闭并重建补丁，所以听起来像“拉前台就有声”。

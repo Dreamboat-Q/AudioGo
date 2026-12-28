@@ -790,6 +790,44 @@ class GemaCastService : Service() {
         }
     }
 
+    /**
+     * Close the native output gate as soon as Bluetooth capture is about to
+     * start, before AudioGo enters MODE_IN_COMMUNICATION. Android reroutes the
+     * already-playing AudioTrack A2DP -> EARPIECE -> SCO, so gating at cleanup
+     * time alone left the whole mic session audible through the narrowband
+     * call path (heard as garbled / over-denoised intermittent audio).
+     */
+    private fun silenceOutputForBluetoothMic(generation: Long, reason: String = "bluetooth capture starting") {
+        if (generation != microphoneCaptureGeneration) return
+        val changed = !outputGateClosedForMic
+        outputGateClosedForMic = true
+        // Block the capture thread briefly until the gate command has actually
+        // been sent, so MODE_IN_COMMUNICATION (set right after this callback)
+        // cannot race ahead of the hard mute on devices that reroute faster.
+        val sentDone = java.util.concurrent.CountDownLatch(1)
+        outputGateExecutor.execute {
+            try {
+                val sent = sendUdpCommandNow("OUTPUT_SILENCE_FOR_MIC")
+                if (changed) {
+                    Log.i(
+                        "GemaCastMic",
+                        "AudioGo output gate CLOSED before Bluetooth SCO handshake " +
+                            "(sent=$sent): $reason",
+                    )
+                }
+            } finally {
+                sentDone.countDown()
+            }
+        }
+        try {
+            if (!sentDone.await(80, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                Log.w("GemaCastMic", "Output gate command timed out before Bluetooth SCO handshake")
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
     private fun restoreMediaAfterA2dpRebuild(reason: String) {
         a2dpRebuildMuteRunnable?.let(outputRouteHandler::removeCallbacks)
         a2dpRebuildMuteRunnable = null
@@ -2480,6 +2518,14 @@ class GemaCastService : Service() {
                     if (!bluetooth) {
                         outputRouteHandler.post { restoreA2dpAfterBuiltinFallback() }
                     }
+                }
+            },
+            onBluetoothCaptureStarting = {
+                silenceOutputForBluetoothMic(captureGeneration, "bluetooth capture starting")
+            },
+            onBluetoothCaptureAborted = {
+                if (captureGeneration == microphoneCaptureGeneration) {
+                    restoreMediaAfterA2dpRebuild("Bluetooth route not active at capture end")
                 }
             },
             onBluetoothCleanupStarting = {

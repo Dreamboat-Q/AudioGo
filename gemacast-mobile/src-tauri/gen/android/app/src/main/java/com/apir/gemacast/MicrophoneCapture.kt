@@ -83,6 +83,8 @@ internal class MicrophoneCapture(
     private val onConnectionState: (Boolean) -> Unit,
     private val onYield: (Boolean, String?) -> Unit,
     private val onInputDevice: (String, Boolean) -> Unit,
+    private val onBluetoothCaptureStarting: () -> Unit = {},
+    private val onBluetoothCaptureAborted: () -> Unit = {},
     private val onBluetoothCleanupStarting: () -> Unit = {},
     private val onBluetoothRouteReleased: () -> Unit = {},
 ) {
@@ -279,6 +281,7 @@ internal class MicrophoneCapture(
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         registerCallbacks()
         postCaptureCleanupNotified = false
+        var bluetoothGateRequested = false
         var activeCueStarted = false
         var stopCuePlayed = false
         var attemptStartedAt = 0L
@@ -369,7 +372,7 @@ internal class MicrophoneCapture(
                     // built-in "pre-roll" while SCO came up only produced a false ready cue
                     // followed by ~1 s of swallowed speech. Instead:
                     //   1) press -> immediate short rising "bloop" on A2DP (press acknowledged)
-                    //   2) mute media and start the SCO handshake immediately
+                    //   2) gate AudioGo's playback samples and start the SCO handshake immediately
                     //   3) when SCO is ready, start the glasses recorder and play the short
                     //      1568 Hz ping ("ding") on SCO in parallel. The ping has trailing
                     //      silence so stop()/release cannot cut it before it leaves the
@@ -388,6 +391,14 @@ internal class MicrophoneCapture(
                             bluetoothLabel(bluetoothDevice),
                             true,
                         )
+                        // Gate AudioGo playback BEFORE entering communication mode:
+                        // setPhoneState reroutes the already-playing AudioTrack from
+                        // A2DP to EARPIECE and then BLUETOOTH_SCO_HEADSET instead of
+                        // suspending it. Without this the user hears narrowband,
+                        // noise-suppressed fragments through the call path for the
+                        // entire mic session (2026-12-28 field logs).
+                        bluetoothGateRequested = true
+                        onBluetoothCaptureStarting()
                         val prebuildAbandoned = AtomicBoolean(false)
                         // Build (but do NOT start) the VOICE_COMMUNICATION
                         // AudioRecord while SCO is still negotiating. Building it
@@ -498,8 +509,10 @@ internal class MicrophoneCapture(
                         // SCO is active MIUI's getStreamVolume reads the SCO bucket
                         // (often 0) and a later setStreamVolume can leave the real
                         // A2DP bucket stuck at 0. Leaving the volume untouched
-                        // keeps the user's level intact; A2DP playback is suspended
-                        // by the system during SCO anyway.
+                        // keeps the user's level intact; the native output gate
+                        // was closed before the SCO handshake so the system's
+                        // A2DP -> EARPIECE/SCO reroute of the existing AudioTrack
+                        // only ever carries zeros until A2DP is rebuilt.
                     } else {
                         muteMediaForCapture()
                     }
@@ -726,6 +739,13 @@ internal class MicrophoneCapture(
                 if (!supersededByNewerCapture()) {
                     playCue(start = false, viaBluetoothCall = false, abortIfSuperseded = true)
                 }
+            }
+            // A failed Bluetooth handshake / stop during handshake restores the
+            // route and clears hadBluetoothRoute without running Bluetooth
+            // cleanup. Release the gate closed above so playback cannot stay
+            // silent forever. Cleanup paths open the gate after A2DP verify.
+            if (bluetoothGateRequested && !hadBluetoothRoute && !supersededByNewerCapture()) {
+                onBluetoothCaptureAborted()
             }
             if (currentActiveCapture === this) currentActiveCapture = null
         }
