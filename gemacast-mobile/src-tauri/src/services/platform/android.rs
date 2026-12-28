@@ -108,4 +108,25 @@ impl AndroidPlatform {
         crate::services::discovery::native::call_native_finish_and_remove_task(&self.app_handle)
             .map_err(ServiceError::PlatformBridge)
     }
+
+    pub(super) fn save_microphone_token(
+        &self,
+        pc_id: &DeviceId,
+        host: &str,
+        token: &str,
+    ) -> ServiceResult<()> {
+        let payload = serde_json::json!({
+            "pcId": pc_id.as_ref(),
+            "host": host,
+            "token": token,
+        })
+        .to_string();
+        crate::services::discovery::native::call_native_string_method(
+            &self.app_handle,
+            "saveMicrophoneToken",
+            Some(payload),
+        )
+        .map(|_| ())
+        .map_err(ServiceError::PlatformBridge)
+    }
 }

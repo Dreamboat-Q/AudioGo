@@ -6,7 +6,6 @@
 use crate::dialog as rfd;
 use crate::events::{AppCommand, TrayEvent};
 use crate::tray::TrayManager;
-use std::path::PathBuf;
 use tao::event::Event;
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tray_icon::menu::MenuEvent;
@@ -126,9 +125,6 @@ pub fn run() {
         }
     };
 
-    // Path to a downloaded update installer (set by UpdateReady event).
-    let mut pending_installer: Option<PathBuf> = None;
-
     let proxy_for_events = event_loop.create_proxy();
 
     event_loop.run(move |event, _, control_flow| {
@@ -142,7 +138,6 @@ pub fn run() {
                     &command_tx,
                     &proxy_for_events,
                     control_flow,
-                    &mut pending_installer,
                 );
             }
             Event::MainEventsCleared => {
@@ -152,7 +147,6 @@ pub fn run() {
                         &mut tray_manager,
                         &command_tx,
                         control_flow,
-                        &mut pending_installer,
                     );
                 }
             }
@@ -172,7 +166,6 @@ fn handle_tray_event(
     command_tx: &tokio::sync::mpsc::Sender<AppCommand>,
     proxy: &EventLoopProxy<TrayEvent>,
     control_flow: &mut ControlFlow,
-    pending_installer: &mut Option<PathBuf>,
 ) {
     match event {
         TrayEvent::ConnectionApproval {
@@ -220,39 +213,6 @@ fn handle_tray_event(
         } => {
             let _ = response_tx.send(approved);
         }
-        TrayEvent::UpdateReady {
-            version,
-            installer_path,
-        } => {
-            tracing::info!(
-                "Update v{} downloaded to {}",
-                version,
-                installer_path.display()
-            );
-            tray.show_update_ready(&version);
-            *pending_installer = Some(installer_path);
-        }
-        TrayEvent::UpdateFailed(msg) => {
-            tracing::warn!("Update failed: {}", msg);
-            tray.show_update_failed();
-        }
-        TrayEvent::UpdateChecking => {
-            tray.show_update_checking();
-        }
-        TrayEvent::UpdateUpToDate => {
-            tray.show_update_up_to_date();
-            // Auto-remove the "up to date" item after 5 seconds so it
-            // doesn't linger in the menu forever.
-            let proxy = proxy.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(5));
-                let _ = proxy.send_event(TrayEvent::ClearUpdateStatus);
-            });
-        }
-        TrayEvent::ClearUpdateStatus => {
-            tray.remove_update_up_to_date_item();
-            tray.remove_update_checking_item();
-        }
         TrayEvent::DiscoveredDevice {
             device_id,
             name,
@@ -286,70 +246,7 @@ fn handle_menu_event(
     tray: &mut TrayManager,
     command_tx: &tokio::sync::mpsc::Sender<AppCommand>,
     _control_flow: &mut ControlFlow,
-    pending_installer: &mut Option<PathBuf>,
 ) {
-    // --- Update install click ---
-    if let Some(ref update_item) = tray.update_menu_item
-        && *menu_event == update_item.id()
-    {
-        if let Some(installer_path) = pending_installer.as_ref() {
-            let confirmed = rfd::MessageDialog::new()
-                .set_title("AudioGo 更新")
-                .set_description(
-                    "AudioGo 新版本已下载完成。\n\n\
-                     点击“确定”立即安装更新。",
-                )
-                .set_level(rfd::MessageLevel::Info)
-                .set_buttons(rfd::MessageButtons::OkCancel)
-                .show();
-
-            if confirmed == rfd::MessageDialogResult::Ok {
-                match crate::updater::install_update(installer_path) {
-                    Ok(must_exit_now) => {
-                        if must_exit_now {
-                            // Linux: new binary already spawned, exit immediately.
-                            std::process::exit(0);
-                        }
-                        // Windows/macOS: MSI/DMG launched asynchronously.
-                        // Small delay so the installer has time to start before
-                        // we exit, avoiding a race where the installer hasn't
-                        // launched yet.
-                        std::thread::sleep(std::time::Duration::from_millis(500));
-                        std::process::exit(0);
-                    }
-                    Err(e) => {
-                        rfd::MessageDialog::new()
-                            .set_title("更新失败")
-                            .set_description(format!("启动安装程序失败：{e}"))
-                            .set_level(rfd::MessageLevel::Error)
-                            .show();
-                    }
-                }
-            } else {
-                // User cancelled — clean up the downloaded file.
-                crate::updater::cleanup_update(installer_path);
-                *pending_installer = None;
-                tray.remove_update_item();
-            }
-        }
-        return;
-    }
-
-    // --- "Update failed — click to retry" click ---
-    if let Some(ref failed_item) = tray.update_failed_menu_item
-        && *menu_event == failed_item.id()
-    {
-        tray.remove_update_failed_item();
-        let _ = command_tx.try_send(AppCommand::CheckForUpdates);
-        return;
-    }
-
-    // --- "Check for Updates" click ---
-    if *menu_event == tray.check_update_menu_item.id() {
-        let _ = command_tx.try_send(AppCommand::CheckForUpdates);
-        return;
-    }
-
     // --- Device click (to kick it) ---
     if let Some(device_id) = tray.find_device_by_menu_id(menu_event) {
         if let Err(e) = command_tx.try_send(AppCommand::KickDevice(device_id.clone())) {

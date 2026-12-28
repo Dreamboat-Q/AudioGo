@@ -1,8 +1,11 @@
 name: Release Please (Semantic Versioning)
 
+# Public AudioGo releases use two-part versions (3.8, 3.11, 4.0), which
+# release-please's SemVer 3-part tags cannot express. Automatic release PRs/tags
+# are therefore disabled; the signed tag + GitHub Release are produced by the
+# manual local release pipeline.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

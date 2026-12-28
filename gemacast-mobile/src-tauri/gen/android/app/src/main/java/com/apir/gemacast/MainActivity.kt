@@ -253,6 +253,15 @@ class MainActivity : TauriActivity() {
     }
 
     @Keep
+    fun saveMicrophoneToken(payload: String): String {
+        return try {
+            PlatformBridge.saveMicrophoneToken(this, payload)
+        } catch (error: Exception) {
+            "ERROR:${error.message ?: "Could not save microphone session token"}"
+        }
+    }
+
+    @Keep
     fun getTransportType(): String {
         return PlatformBridge.getTransportType(applicationContext)
     }

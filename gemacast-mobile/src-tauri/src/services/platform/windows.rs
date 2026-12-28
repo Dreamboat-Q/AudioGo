@@ -68,6 +68,15 @@ impl WindowsPlatform {
         Ok(())
     }
 
+    pub(super) fn save_microphone_token(
+        &self,
+        _pc_id: &DeviceId,
+        _host: &str,
+        _token: &str,
+    ) -> ServiceResult<()> {
+        Ok(())
+    }
+
     fn unsupported(operation: &'static str) -> ServiceError {
         ServiceError::UnsupportedPlatform { operation }
     }

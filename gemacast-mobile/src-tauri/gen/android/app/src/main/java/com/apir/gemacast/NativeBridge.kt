@@ -51,6 +51,7 @@ object NativeBridge {
                 "getTrustedPcFingerprint" -> PlatformBridge.getTrustedPcFingerprint(context, argument)
                 "getTrustedPcIds" -> PlatformBridge.getTrustedPcIds(context)
                 "forgetPcIdentity" -> PlatformBridge.forgetPcIdentity(context, argument)
+                "saveMicrophoneToken" -> PlatformBridge.saveMicrophoneToken(context, argument)
                 "syncServiceState" -> {
                     val separator = argument.indexOf('|')
                     val action = if (separator >= 0) argument.substring(0, separator) else argument

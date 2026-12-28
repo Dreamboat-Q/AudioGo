@@ -14,6 +14,7 @@ import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Platform reads and native-service calls shared by the WebView Activity path and
@@ -201,6 +202,15 @@ internal object PlatformBridge {
             e.printStackTrace()
             "ERROR: ${e.message}"
         }
+    }
+
+    fun saveMicrophoneToken(context: Context, payload: String): String {
+        val request = JSONObject(payload)
+        val token = request.optString("token", "").trim()
+        require(MicrophoneAutoStore.saveSessionToken(context, token)) {
+            "Invalid microphone session token"
+        }
+        return "OK"
     }
 
     fun syncServiceState(context: Context, action: String, isExclusive: Boolean) {

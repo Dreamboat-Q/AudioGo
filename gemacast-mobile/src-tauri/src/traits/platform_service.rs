@@ -55,4 +55,8 @@ pub trait PlatformService: Send + Sync {
 
     /// Set or clear the streaming-active flag file in the app cache directory.
     fn set_streaming_flag(&self, active: bool);
+
+    /// Persist the live control-session token used to authenticate the
+    /// phone -> PC microphone TCP handshake. Default no-op for mocks/desktop.
+    fn set_microphone_session_token(&self, _pc_id: &DeviceId, _host: &str, _token: &str) {}
 }

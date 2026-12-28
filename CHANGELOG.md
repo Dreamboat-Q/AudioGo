@@ -2,6 +2,27 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.0 (2026-12-28)
+
+> 大版本：手机→电脑麦克风通道加入会话令牌鉴权，清理双端历史死代码，修复安装器与自动发版流程，对外版本号统一为两位 `4.0`。
+
+### 安全与协议
+
+- **手机麦克风通道鉴权**：PC `reverse_mic_server`（TCP `17878`）不再接受任意局域网连接。手机先用控制通道下发的当前会话令牌发送 `AGOMIC1\n<64位hex令牌>\n`，PC 校验通过并回 `AGOOK1\n` 后才接收 PCM 或打开虚拟麦克风；无令牌、畸形帧、过期令牌直接关闭，不会顶掉已在线手机。PC 重启/重连后令牌轮转，手机控制链路成功后自动保存新令牌，麦克风 800 ms 重试会自动接回。
+- **双端同版要求**：这是协议升级，手机和电脑都需升级到 4.0 才能使用手机麦克风；旧版手机连 4.0 电脑会被拒绝。
+
+### 清理与优化
+
+- **PC 旧 updater 死代码**：删除 `gemacast-pc/src/updater.rs`、`gemacast-core/src/updater/{checker,downloader,manifest,retry}.rs`、托盘更新菜单/事件、`CheckForUpdates` 命令及相关依赖；保留启动时清理 `%TEMP%\gemacast-update` 旧文件的 `cleanup_stale_update_files()`。托盘标题版本去掉内部 patch，显示 `4.0`。
+- **Android 不可达温启动分支**：删除 `BootReceiver` 的 `hasInstance && portFile.exists()` 旧 UDP 温启动分支及无用 import，只保留冷启动恢复。
+- **安装器快捷方式**：NSIS 明确 `SetShellVarContext current`，把 `AudioGo.lnk` 建到当前用户开始菜单并写日志确认路径，目标/图标/工作目录显式指定，避免覆盖安装后开始屏幕固定图标丢失。
+- **Android 模拟器验收脚本**：`SYNC_STOPPED` 后按 1.4.0+ 的常驻媒体会话语义检查进入 dormant 且释放多播锁，不再错误要求前台服务退出。
+- **发版流程**：禁用会在 main 上自动创建三位 SemVer tag 的 release-please / 自动 tag 工作流，公众版本固定两位（如 `v4.0`），由本地发布脚本生成 tag 与 GitHub Release。
+
+### 验证
+
+- 见 [PROJECT_MEMORY/RELEASE_NOTES_4.0.md](PROJECT_MEMORY/RELEASE_NOTES_4.0.md)（构建后回填全量回归、真机与三资产 SHA256）。
+
 ## 3.11 (2026-12-28)
 
 > 双端统一到 3.10 后的查漏补缺：修复 Windows 重复音频会话保活、Android 自动麦克风监听竞态与空主机名清空配置、服务销毁后异步回调可能崩溃的问题，并移除无入口的旧 APK 自更新代码与安装权限。
