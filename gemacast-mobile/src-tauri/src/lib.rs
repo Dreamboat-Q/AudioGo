@@ -140,10 +140,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_device_info::init())
         .invoke_handler(tauri::generate_handler![
-            services::updater::commands::check_for_update,
-            services::updater::commands::download_update,
-            services::updater::commands::install_apk,
-            services::updater::commands::cleanup_stale_updates,
             services::discovery::commands::get_local_ip,
             services::discovery::commands::get_network_identifier,
             services::discovery::commands::get_connection_status,

@@ -68,10 +68,6 @@ impl WindowsPlatform {
         Ok(())
     }
 
-    pub(super) fn install_apk(&self, _path: &str) -> ServiceResult<()> {
-        Err(Self::unsupported("APK installation"))
-    }
-
     fn unsupported(operation: &'static str) -> ServiceError {
         ServiceError::UnsupportedPlatform { operation }
     }

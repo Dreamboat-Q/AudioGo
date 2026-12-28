@@ -55,19 +55,38 @@ internal object MicrophoneAutoStore {
 
     /** Parse the JSON payload sent by MainActivity.configureAutoMicrophone. */
     fun saveFromJson(context: Context, payload: JSONObject): MicrophoneAutoSettings {
-        val host = payload.optString("host", "").trim()
-        val port = payload.optInt("port", 17878).takeIf { it in 1..65535 } ?: 17878
-        val enabled = payload.optBoolean("enabled", true) && host.isNotBlank()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val payloadHost = payload.optString("host", "").trim()
+        val payloadPcId = payload.optString("pcId", "").trim()
+        val payloadPort = payload.optInt("port", 17878).takeIf { it in 1..65535 } ?: 17878
+        // The settings UI can mount before discovery resolves a PC (or while the
+        // PC is off) and therefore sends host="". Keep the last known endpoint
+        // in that case instead of wiping auto-standby configuration and disarming
+        // it on every WebView restart. An explicit disable still disarms below.
+        val host = if (payloadHost.isBlank()) {
+            prefs.getString(KEY_HOST, "").orEmpty().trim()
+        } else {
+            payloadHost
+        }
+        val pcId = if (payloadHost.isBlank()) {
+            prefs.getString(KEY_PC_ID, "").orEmpty().trim()
+        } else {
+            payloadPcId
+        }
+        val port = if (payloadHost.isBlank()) {
+            prefs.getInt(KEY_PORT, 17878).takeIf { it in 1..65535 } ?: 17878
+        } else {
+            payloadPort
+        }
         val settings = MicrophoneAutoSettings(
-            enabled = enabled,
-            pcId = payload.optString("pcId", "").trim(),
+            enabled = payload.optBoolean("enabled", true) && host.isNotBlank(),
+            pcId = pcId,
             host = host,
             port = port,
             config = FIXED_CONFIG,
         )
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.edit()
-            .putBoolean(KEY_ENABLED, enabled)
+            .putBoolean(KEY_ENABLED, settings.enabled)
             .putString(KEY_PC_ID, settings.pcId)
             .putString(KEY_HOST, settings.host)
             .putInt(KEY_PORT, settings.port)

@@ -2,6 +2,23 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 3.11 (2026-12-28)
+
+> 双端统一到 3.10 后的查漏补缺：修复 Windows 重复音频会话保活、Android 自动麦克风监听竞态与空主机名清空配置、服务销毁后异步回调可能崩溃的问题，并移除无入口的旧 APK 自更新代码与安装权限。
+
+### 修复
+
+- **Windows 混音器重复 AudioGo 会话**：`gemacast-pc/src/background.rs` 不再重复启动第二条 `SessionKeepalive`，统一由 `main.rs` 的进程级保活持有。
+- **自动麦 UDP 监听重绑竞态**：`GemaCastService.ensureAutoMicrophoneListener()` 的线程只关闭自己的 socket，不再在旧线程 `finally` 中误关新线程刚绑定的 socket；已配对 `pcId` 后，缺少/空白 `device_id` 的 `micDemand` 信标也不能绕过校验。
+- **空主机名清空自动待命配置**：`MicrophoneAutoStore.saveFromJson()` 在 payload 的 `host` 为空时保留已保存的 host/port/pcId，只根据 `enabled` 开关待命；`configureAutoMicrophone()` 在无可用端点且请求启用时返回 `NO_HOST`。
+- **服务销毁后的异步回调**：`GemaCastService.onDestroy()` 先标记 `serviceDestroyed`、取消待执行回调，异步麦克风/A2DP 回调与输出硬闸提交均做删除保护和 `RejectedExecutionException` 兜底，避免销毁后崩溃或重新关闸。
+
+### 清理
+
+- 删除 Android 端无界面入口的旧 APK 自更新代码（`UpdateBanner`、update controller/store、Rust `services/updater` 及 4 个命令、`MainActivity.installApk`），并移除 `REQUEST_INSTALL_PACKAGES` 权限。
+
+完整说明见 [PROJECT_MEMORY/RELEASE_NOTES_3.11.md](PROJECT_MEMORY/RELEASE_NOTES_3.11.md)。
+
 ## 3.10 (2026-12-28)
 
 > 修复自动麦克风采集蓝牙眼镜时，Android 把正在播放的 AudioGo 声音改路由到通话窄带 SCO，导致整段麦克风使用期间声音断断续续、像被过度降噪掩盖的问题。
