@@ -569,6 +569,24 @@ internal class MicrophoneCapture(
                             conflictReason(null)?.let { triggerYield(it) }
                         }
                         if (running.get() && !yieldRequested.get()) {
+                            // 4.1: authenticate the phone -> PC transport before
+                            // opening the recorder. Otherwise the handshake sits
+                            // between startRecording() and the first PCM read, which
+                            // prefills AudioRecord and bursts/drops the opening frame
+                            // in the PC virtual-mic ring. Best-effort 400 ms preflight
+                            // keeps the ready cue responsive on a slow/unreachable PC;
+                            // captureFrames() still retries with the full 3 s timeout.
+                            val linked = socket
+                            if (linked == null || linked.isClosed || output == null) {
+                                try {
+                                    openAuthenticatedSocket(400, 400)
+                                    onConnectionState(true)
+                                    Log.i(TAG, "Microphone link authenticated before recorder start")
+                                } catch (error: java.io.IOException) {
+                                    Log.i(TAG, "Microphone preflight failed (${error.message}); retrying after recorder start")
+                                    closeLink()
+                                }
+                            }
                             // Play the Bluetooth start cue while AudioRecord is
                             // starting instead of after startRecording() returns.
                             // MIUI takes ~300-400 ms to open the SCO recorder; the
@@ -758,6 +776,44 @@ internal class MicrophoneCapture(
         return active != null && active !== this
     }
 
+    private fun openAuthenticatedSocket(connectTimeoutMs: Int, ackTimeoutMs: Int): Socket {
+        val next = Socket()
+        socket = next
+        try {
+            next.tcpNoDelay = true
+            next.keepAlive = true
+            // Publish before connect so stop()/yield can close the socket during timeout.
+            next.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            if (!running.get() || yieldRequested.get()) {
+                throw java.io.IOException("microphone capture stopped")
+            }
+            // 4.0+: prove possession of the live control-session token before
+            // any PCM reaches the PC virtual microphone.
+            val handshake = MicrophoneHandshake.build(authTokenProvider())
+                ?: throw java.io.IOException("microphone session token unavailable")
+            val stream = next.getOutputStream()
+            next.soTimeout = ackTimeoutMs
+            stream.write(handshake)
+            stream.flush()
+            val ack = ByteArray(MicrophoneHandshake.ACK.size)
+            DataInputStream(next.getInputStream()).readFully(ack)
+            if (!ack.contentEquals(MicrophoneHandshake.ACK)) {
+                throw java.io.IOException("microphone authentication rejected")
+            }
+            next.soTimeout = 0
+            output = stream
+            return next
+        } catch (error: Exception) {
+            if (socket === next) {
+                closeLink()
+            } else {
+                try { next.close() } catch (_: Exception) {}
+            }
+            if (error is java.io.IOException) throw error
+            throw java.io.IOException(error.message ?: "microphone connection failed", error)
+        }
+    }
+
     private fun captureFrames(
         audioRecord: AudioRecord,
         dspState: MicrophoneDspState,
@@ -771,36 +827,10 @@ internal class MicrophoneCapture(
         var frameCounter = 0
         var connectionFailureReported = false
         while (running.get() && !yieldRequested.get() && stopWhen?.invoke() != true) {
-            var connected = socket
-            if (connected == null || connected.isClosed || output == null) {
+            val current = socket
+            if (current == null || current.isClosed || output == null) {
                 try {
-                    val next = Socket()
-                    socket = next
-                    next.tcpNoDelay = true
-                    next.keepAlive = true
-                    // Publish before connect so stop()/yield can close the socket during timeout.
-                    next.connect(InetSocketAddress(host, port), 3_000)
-                    if (!running.get() || yieldRequested.get()) {
-                        try { next.close() } catch (_: Exception) {}
-                        if (socket === next) socket = null
-                        break
-                    }
-                    // 4.0: prove possession of the live control-session token before
-                    // any PCM reaches the PC virtual microphone.
-                    val handshake = MicrophoneHandshake.build(authTokenProvider())
-                        ?: throw java.io.IOException("microphone session token unavailable")
-                    val stream = next.getOutputStream()
-                    next.soTimeout = 3_000
-                    stream.write(handshake)
-                    stream.flush()
-                    val ack = ByteArray(MicrophoneHandshake.ACK.size)
-                    DataInputStream(next.getInputStream()).readFully(ack)
-                    if (!ack.contentEquals(MicrophoneHandshake.ACK)) {
-                        throw java.io.IOException("microphone authentication rejected")
-                    }
-                    next.soTimeout = 0
-                    output = stream
-                    connected = next
+                    openAuthenticatedSocket(3_000, 3_000)
                     connectionFailureReported = false
                     onConnectionState(true)
                 } catch (error: java.io.IOException) {

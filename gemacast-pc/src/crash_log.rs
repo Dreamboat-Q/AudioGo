@@ -92,7 +92,11 @@ struct Report<'a> {
 fn write_report<W: Write>(out: &mut W, report: &Report<'_>) -> std::io::Result<()> {
     writeln!(out, "=== GEMACAST CRASH LOG ===")?;
     writeln!(out, "Timestamp: {} UTC", report.timestamp)?;
-    writeln!(out, "Version: {}", env!("CARGO_PKG_VERSION"))?;
+    writeln!(
+        out,
+        "Version: {}",
+        crate::tray::display_version(env!("CARGO_PKG_VERSION"))
+    )?;
     writeln!(out, "Panic: {}", report.payload)?;
     if let Some(loc) = &report.location {
         writeln!(out, "Location: {loc}")?;
@@ -322,7 +326,10 @@ mod tests {
         fn report_records_version_and_host_so_a_capture_is_attributable() {
             let rendered = render(&sample_report("2026-06-30T12-15-00", "main"));
 
-            assert!(rendered.contains(&format!("Version: {}", env!("CARGO_PKG_VERSION"))));
+            assert!(rendered.contains(&format!(
+                "Version: {}",
+                crate::tray::display_version(env!("CARGO_PKG_VERSION"))
+            )));
             assert!(rendered.contains(&format!("Host: {}", std::env::consts::OS)));
             assert!(rendered.contains(std::env::consts::ARCH));
         }

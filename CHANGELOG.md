@@ -2,6 +2,20 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.1 (2026-12-28)
+
+> 开麦鉴权时序优化与公开版本显示收口；与 4.0 麦克风协议兼容，可互连。
+
+### 优化与修复
+
+- **手机麦克风启动路径**：`MicrophoneCapture` 在 `AudioRecord.startRecording()` 之前先完成 TCP 连接与会话令牌握手（400 ms 预检，失败不阻塞开麦，`captureFrames` 仍按完整 3 s 超时重试），鉴权握手不再占用开麦首帧的启动时序；预检失败时走原有 3 s 重连路径。
+- **崩溃日志版本号**：PC crash log 使用两位公开版本（如 `4.1`），不再写内部 `4.1.0`；托盘关于项注释与显示保持一致。
+- **兼容性**：麦克风握手协议未变，4.0 与 4.1 可互连。
+
+### 验证
+
+- 见 [PROJECT_MEMORY/RELEASE_NOTES_4.1.md](PROJECT_MEMORY/RELEASE_NOTES_4.1.md)（全量回归、真机与三资产 SHA256）。
+
 ## 4.0 (2026-12-28)
 
 > 大版本：手机→电脑麦克风通道加入会话令牌鉴权，清理双端历史死代码，修复安装器与自动发版流程，对外版本号统一为两位 `4.0`。
