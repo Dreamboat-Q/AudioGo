@@ -1,7 +1,7 @@
 {
   "$schema": "tauri.schema.json",
   "productName": "AudioGo",
-  "version": "3.10.0",
+  "version": "3.11.0",
   "identifier": "com.apir.gemacast",
   "build": {
     "beforeDevCommand": "bun run dev",

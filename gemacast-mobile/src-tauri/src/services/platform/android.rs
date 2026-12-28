@@ -108,9 +108,4 @@ impl AndroidPlatform {
         crate::services::discovery::native::call_native_finish_and_remove_task(&self.app_handle)
             .map_err(ServiceError::PlatformBridge)
     }
-
-    pub(super) fn install_apk(&self, path: &str) -> ServiceResult<()> {
-        crate::services::updater::install::install_apk_android(&self.app_handle, path)
-            .map_err(ServiceError::PlatformBridge)
-    }
 }

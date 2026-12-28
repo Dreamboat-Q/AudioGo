@@ -337,19 +337,9 @@ struct EngineReady {
 
 impl EngineReady {
     async fn spawn_tasks_and_run(self) {
-        #[cfg(target_os = "windows")]
-        let _audio_session_keepalive =
-            match gemacast_core::adapters::output_volume::session_keepalive::SessionKeepalive::start(
-            ) {
-                Ok(keepalive) => Some(keepalive),
-                Err(error) => {
-                    tracing::warn!(
-                        "[AudioSession] Could not start render-session keepalive: {error}"
-                    );
-                    None
-                }
-            };
-
+        // The process-wide render-session keepalive is owned by `main.rs`.
+        // Starting a second one here produced two CPAL streams on the default
+        // output endpoint and a duplicate AudioGo entry in the Windows mixer.
         let mut set = JoinSet::new();
 
         // Phone -> PC microphone: receives 48 kHz mono PCM16 over TCP 17878 and

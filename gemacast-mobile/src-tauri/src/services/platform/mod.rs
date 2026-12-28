@@ -81,10 +81,6 @@ impl PlatformFacade {
         self.platform.finish_and_remove_task()
     }
 
-    pub fn install_apk(&self, path: &str) -> ServiceResult<()> {
-        self.platform.install_apk(path)
-    }
-
     pub fn set_streaming_flag(&self, active: bool) -> ServiceResult<()> {
         let cache_dir = self
             .app_handle
