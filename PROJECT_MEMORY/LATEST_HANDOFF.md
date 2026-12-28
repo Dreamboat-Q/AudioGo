@@ -1,5 +1,14 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-28（第五十五轮）— 3.10：修复自动麦采集蓝牙眼镜时播放被系统改路由到通话 SCO 导致断续/像过度降噪
+
+- **用户反馈**：夜间和中午自动麦/去厨房时声音断断续续，像“过度降噪把很多声音掩盖”；以前用 audio-share 时开晚安模式后也遇到过。
+- **根因（现场日志交叉证实）**：PC 打开 AudioGo 虚拟麦克风触发 AutoMic 后，AudioGo 设 `MODE_IN_COMMUNICATION` 并握手 SCO；系统把正在播放的 AudioTrack 从 A2DP 改到 `EARPIECE` 再到 `BLUETOOTH_SCO_HEADSET`，而不是暂停。3.9 只在停麦 cleanup 才关原生硬闸，整个采集期播放轨仍走 SCO 窄带通话路径，听感即断续+强降噪；停麦 A2DP 重建再有约 2–3.5 秒静音。网络 `AudioReceive` 全程约 200 datagrams/s、0 丢包/0 队列丢弃；PC `AudioSend` 0 错误；无噪声门；Windows `UserDuckingPreference=3`。
+- **修复**：`MicrophoneCapture.kt` 在 `activateBluetoothRoute()` 前回调 `onBluetoothCaptureStarting`，新增 `bluetoothGateRequested` 与 outer finally `onBluetoothCaptureAborted`（握手失败/中止时开闸）；`GemaCastService.kt` 新增 `silenceOutputForBluetoothMic()`，在采集线程用 `CountDownLatch` 等待 `OUTPUT_SILENCE_FOR_MIC` 经单线程 `outputGateExecutor` 真正发出（最多 80 ms），确认硬闸先于 `setMode(MODE_IN_COMMUNICATION)`。
+- **真机验证（3.10，Xiaomi 13 Ultra b53cde2a）**：`13:30:21.888` auto capture started → `21.890` gate CLOSED before Bluetooth SCO handshake + 原生 IPC `21.890368` → `21.894` setMode(mode=3) → `22.454` AudioTrack EARPIECE → `22.835` SCO_HEADSET；`24.887` cleanup → `26.792` 新轨 A2DP → `27.072` Restart session → `27.230` gate OPEN → `27.607` First audio packet → `28.524` A2DP verify ok。期间 `AudioReceive` 200–202 datagrams/s、missing=0、loss=0.0、queue drops=0，最大间隔 11.98–13.96 ms。方向锁 `0/0/lock 0`。12:52 真实音频在场（AudioSend 200 packets/≈34 KB）时也确认 gate 先于 EARPIECE/SCO 改路由。
+- **回归与产物**：全量回归 11/11 PASS（bun 355 tests/777 expects；cargo test 705 passed/3 ignored；Gradle JVM 33 passed/0 failed）。3.10 三资产归档 `Downloads\doubao\AudioGo\3.10\`：APK 19,857,200 B SHA256 `F31E7617B6A9376C4C79A1AC76664903493CACB51CDF1E61A7F5F5F9CF4017FE`（versionName 3.10/versionCode 3010000，已安装手机）；Setup 4,800,325 B `D5670D99D7C5B5D97EEFC4170F16AF98D9B279A6FB2A250B755A969E9B218B1B`；portable 11,917,824 B `11FB565E6D06B2F1709C2F1EE5DEB20B8BDA7B3C2EE196286E50FDBB98F19A1F`（FileVersion/ProductVersion 3.10.0）。
+- **待办**：GitHub main/tag v3.10/Release 三资产同步与远端核对；发布记录回填 go.md/todo.md/done.md；收尾清理 target/node_modules/build/日志/旧 3.9 归档（按规则只留最新 3.10 与源码/脚本）。
+
 ## 2026-12-25（第五十四轮）— 3.7.6：补回 3.7.5 漏打的 libc++_shared.so（启动即崩），磁贴冷启动改用 send 不收面板
 
 - **用户反馈（3.7.5 实机）**：安装 3.7.5 后“什么都没有，音频麦克风都没有”；点通知栏磁贴时面板会闪出/收起才见播放器，要求对照 audio-share（mkckr0）的磁贴行为，并同步 GitHub。
