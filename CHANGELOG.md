@@ -2,6 +2,22 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.2 (2026-12-28)
+
+> 修复 4.1 实测“语音说完后没声了”：根治自动麦克风停止后的幻影重启、蓝牙清理被打断与会话被误踢，手机与电脑升级后兼容旧版。
+
+### 修复
+
+- **自动麦克风幻影重启（双端）**：PC `micDemand` 信标新增 `epoch`（启动标识）与 `seq`（单调序号），已知手机时只发单播、不再同时广播兜底；手机新增 `AutoMicBeaconFilter`，丢弃同 epoch 内重复、乱序或迟到的旧 `in_use=true` 包（旧版 PC 不带序号时兼容放行）。不再出现 PC 已停止、手机却反复进入蓝牙 SCO 采集并在 1 ms 内被 `Mic busy` 打断的情况。
+- **蓝牙清理期间延迟新采集（手机）**：`GemaCastService` 记录上次释放麦克风的时间；上一轮蓝牙清理尚未退出通信模式前，新需求最多顺延 900 ms、每 120 ms 重试，不再一上来就取消 A2DP profile 重连/路由 bounce 并提前打开输出硬闸。真实连续开麦只在清理完成后多等几十到几百毫秒。
+- **媒体音量恢复抗语音退出重置（手机）**：新增 `MediaVolumeRestorePolicy`，在恢复开始后 4 秒窗口内识别 HyperOS `Voice activity change (inactive)` 把 `STREAM_MUSIC` 重置到 30（或 20% 档）的行为并再次恢复用户原音量，不再误判为用户手动改音量而退出。
+- **设备看门狗超时放宽（PC）**：`device_watchdog` 的离线判定从 15 秒放宽到 30 秒，避免自动开麦切换蓝牙 SCO 时 2.4 GHz Wi-Fi 与心跳短暂中断把手机误踢下线、吊销会话令牌，导致重连连续 401 和约 20 秒无声。
+- **版本与兼容性**：内部 `4.2.0`，对外两位 `4.2`；信标新增字段对旧手机透明，旧 PC 无序号仍可被新手机接受；信标/控制协议向后兼容。
+
+### 验证
+
+- 见 [PROJECT_MEMORY/RELEASE_NOTES_4.2.md](PROJECT_MEMORY/RELEASE_NOTES_4.2.md)（全量回归、真机与三资产 SHA256）。
+
 ## 4.1 (2026-12-28)
 
 > 开麦鉴权时序优化与公开版本显示收口；与 4.0 麦克风协议兼容，可互连。

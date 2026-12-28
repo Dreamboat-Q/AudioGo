@@ -10,7 +10,7 @@
 
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gemacast_core::domain::types::DeviceId;
 use gemacast_core::network::{NetworkInterfaces, Ports};
@@ -32,6 +32,13 @@ struct MicDemandPacket<'a> {
     kind: &'static str,
     device_id: &'a str,
     in_use: bool,
+    /// Identifies one PC beacon run so the phone can reset its sequence window
+    /// after the desktop app restarts.
+    epoch: u64,
+    /// Monotonic per-beacon sequence. Every copy of one beacon (unicast and
+    /// broadcast) carries the same value, letting the phone drop duplicates and
+    /// stale in-flight `in_use=true` packets that arrive after `in_use=false`.
+    seq: u64,
 }
 
 pub fn spawn(
@@ -58,7 +65,13 @@ async fn run(
     let _ = socket.set_broadcast(true);
 
     let mut tick: u64 = 0;
+    let mut seq: u64 = 0;
     let mut last_in_use: Option<bool> = None;
+    let epoch = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(1)
+        .max(1);
 
     loop {
         let in_use = gemacast_core::adapters::virtual_mic_activity::is_virtual_microphone_in_use();
@@ -77,13 +90,33 @@ async fn run(
         // CABLE Output.
         let should_send = state_changed || in_use || tick.is_multiple_of(IDLE_BEACON_EVERY_TICKS);
         if should_send {
-            send_beacon(&socket, &streamer_id, in_use, &registry, &phone_endpoints).await;
+            seq = seq.wrapping_add(1);
+            send_beacon(
+                &socket,
+                &streamer_id,
+                in_use,
+                epoch,
+                seq,
+                &registry,
+                &phone_endpoints,
+            )
+            .await;
             // Repeat a stop transition twice so a single lost UDP packet can
             // never leave HFP/SCO open; the phone also has a 450 ms timeout.
             if state_changed && !in_use {
                 for _ in 0..2 {
                     tokio::time::sleep(Duration::from_millis(25)).await;
-                    send_beacon(&socket, &streamer_id, false, &registry, &phone_endpoints).await;
+                    seq = seq.wrapping_add(1);
+                    send_beacon(
+                        &socket,
+                        &streamer_id,
+                        false,
+                        epoch,
+                        seq,
+                        &registry,
+                        &phone_endpoints,
+                    )
+                    .await;
                 }
             }
         }
@@ -97,6 +130,8 @@ async fn send_beacon(
     socket: &UdpSocket,
     streamer_id: &DeviceId,
     in_use: bool,
+    epoch: u64,
+    seq: u64,
     registry: &SharedMapDeviceRegistry,
     phone_endpoints: &PhoneEndpointTracker,
 ) {
@@ -104,6 +139,8 @@ async fn send_beacon(
         kind: "micDemand",
         device_id: streamer_id.as_ref(),
         in_use,
+        epoch,
+        seq,
     };
     let Ok(bytes) = serde_json::to_vec(&packet) else {
         return;
@@ -120,12 +157,21 @@ async fn send_beacon(
             targets.insert(ip);
         }
     }
+    let has_unicast_targets = !targets.is_empty();
 
     for ip in targets {
         let addr = SocketAddrV4::new(ip, Ports::PHONE_MIC_DEMAND);
         if let Err(error) = socket.send_to(&bytes, addr).await {
             tracing::debug!(%error, %addr, "[AutoMic] Unicast demand beacon failed");
         }
+    }
+
+    if has_unicast_targets {
+        // Once a phone is known, unicast is the only copy it needs. Sending the
+        // same beacon to broadcast as well lets Wi-Fi power-save deliver a
+        // delayed broadcast copy of an old `in_use=true` after the unicast
+        // `in_use=false`, which restarts Bluetooth SCO during cleanup.
+        return;
     }
 
     // Broadcast fallback for a phone whose Probe has not reached us yet (for
@@ -138,5 +184,26 @@ async fn send_beacon(
     for ip in broadcasts {
         let addr = SocketAddrV4::new(ip, Ports::PHONE_MIC_DEMAND);
         let _ = socket.send_to(&bytes, addr).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn beacon_serializes_epoch_and_sequence() {
+        let packet = MicDemandPacket {
+            kind: "micDemand",
+            device_id: "pc-1",
+            in_use: false,
+            epoch: 42,
+            seq: 7,
+        };
+        let value = serde_json::to_value(&packet).unwrap();
+        assert_eq!(value["type"], "micDemand");
+        assert_eq!(value["in_use"], false);
+        assert_eq!(value["epoch"], 42);
+        assert_eq!(value["seq"], 7);
     }
 }
