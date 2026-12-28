@@ -1,5 +1,20 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-28（第五十八轮）— 4.1：开麦鉴权前置与公开版本显示收口
+
+- **用户授权/目标**：在 4.0 后继续查漏补缺，能优化直接做、直接发，对外版本号只用两位；电脑端有新版直接静默更新并恢复连接。
+- **手机麦克风预检**：`MicrophoneCapture.kt` 抽出 `openAuthenticatedSocket(connectTimeoutMs, ackTimeoutMs)`，在 `AudioRecord.startRecording()` 前做一次 400 ms 连接+令牌握手（失败只记日志、不阻塞开麦），`captureFrames()` 复用该方法并保留 3 s 重连超时；成功/失败日志分别为 `Microphone link authenticated before recorder start` / `Microphone preflight failed (...); retrying after recorder start`。曾试验首次读取后非阻塞 drain 预缓冲（`READ_NON_BLOCKING`）但实测无效，已完全撤回，最终版无此代码。
+- **版本显示/元数据**：`gemacast-pc/src/crash_log.rs` 改用 `crate::tray::display_version(env!("CARGO_PKG_VERSION"))` 写两位 `4.1`；托盘注释 `AudioGo 3.x`→`AudioGo 4.x`，单测同步。内部 `4.1.0`（`version.txt`、`.release-please-manifest.json`、Cargo 三包、`package.json`、`tauri.conf.json`），对外 `4.1`（NSIS DisplayVersion、Android versionName、README、CHANGELOG、RELEASE_NOTES、tag/资产名）。
+- **兼容性**：麦克风握手/协议未变，4.0 与 4.1 可混连。
+- **全量回归**：本机 `_tools\run-full-regression.ps1` **11/11 PASS**（Prettier；ESLint 0 error/1 既有 warning；tsc；bun **355 tests / 778 expects**；Vite build；rustfmt；clippy `-D warnings`；cargo test **699 passed / 0 failed / 3 ignored**；Android aarch64 check；Gradle JVM **36 passed / 0 failed**）。GitHub PR #49 的 CI Validation + Test Builds 全部 success（含 Windows desktop test build、Android arm64 test APK、Android API 31/36 x86_64 emulator install/launch/uninstall）。
+- **Windows 构建/安装**：`AudioGo-4.1-Setup.exe /S` 退出码 0；`C:\Program Files\Audio-Go\Audio-Go.exe` ProductVersion `4.1.0`（内部 semver），8,899,072 B，SHA256 与 portable 一致；WOW6432Node `DisplayVersion=4.1`；开始菜单 `AudioGo.lnk` 升级前已有、升级后 Shell verb 仍为“从“开始”屏幕取消固定(&P)”（固定保留）；PID 30592 启动后 `AudioSend` 200 packets/s、`send_errors=0`、`expired_recv_frames=0`。
+- **Android 构建/安装/真机**：`build-android.ps1` 产出 APK 19,657,184 B（versionCode=4001000 / versionName=4.1，release 签名 `CN=AudioGo`），`adb -s b53cde2a install -r` 成功，PID 11444，方向锁 `0/0/lock 0`，`GemaCastService` isForeground=true types=0x82，`AudioReceive` 200 datagrams/s、queue drops=0，无 FATAL/ANR。
+- **开麦真机验证**：最终 APK 日志 `Microphone link authenticated before recorder start`（20:14:43.327）早于 `AudioRecord: start`（20:14:43.328）约 1 ms；PC 日志 `[ReverseMic] Authenticated microphone client` → `Android microphone connected`，释放后 `early eof; virtual microphone stays open with silence`。伪造 64 位 `a` token 被拒 `invalid or expired session token`，同时 `AudioSend` 200 packets/s / errors=0。
+- **已知边界（未消除）**：每次开麦会话 PC 日志仍有 1 次 `Virtual microphone queue full or unavailable; dropping newest frame dropped_frames=1`（鉴权后约 0.5–1.8 s），预检与已撤回的 drain 实验均无效，确认与握手时序无关；为不增加稳态延迟未改 60 ms 环形队列“丢最新帧”策略，4.1 不宣称修复。手机麦克风通道仍是控制会话令牌鉴权，非端到端加密。
+- **GitHub 发布**：PR #49（head `2b0d56d910cb895637f577f330da54efb12c9b87`）12 项检查全 success 后 squash 合入 main `dc6a0a9c34991a1cfc6d139ee3b04e8f88fb99d8`；annotated tag `v4.1` 指向该 commit；公开 Release id `500860050` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.1`（latest，draft=false，prerelease=false），三资产 uploaded，API digest 与本地 SHA256 完全一致。注意 origin 为 gh-proxy，合并后 fetch main 有缓存滞后，本轮 fetch/push 直接走 `https://github.com/Dreamboat-Q/AudioGo.git` 成功。
+- **4.1 归档** `Downloads\doubao\AudioGo\4.1\`：Setup 3,561,348 B `674ADE801B022A531AB07F612C9E1191F0D87FA9589475950A124B98D3C2D5CD`；portable 8,899,072 B `F09314C1261ED4C5D2A3E49911D0FADECC6B1375C7FE4910A037EBEA326B7F3F`；APK 19,657,184 B `D1AE450ABC2C27CE31F69745FB35F5FBC783DCFE2B29E9EB6AFA709F9DDB5F95`。
+- **收尾清理**：已永久删除 `audiogo-git\target`（12.8 GB）、`node_modules`、`dist`、`wix\nsis\staging`、仓库根 `AudioGo-Setup.exe`、Android 生成 build/.gradle、`_tools\out`、`_tools\full-regression`、旧 `4.0\` 三资产与 `_tools\release-4.0.ps1`、本次 `%TEMP%\audiogo-41-*.log`；AudioGo 目录 13,952.4 MB → 829.9 MB，`4.1\` 三资产 SHA256 复核一致，git 工作树仅剩本交接文档回填改动。
+
 ## 2026-12-28（第五十七轮）— 4.0：双端查漏补缺、手机麦克风会话令牌鉴权与两位版本发布
 
 - **用户授权**：能改善体验/延迟的改动直接做、直接发，大版本可上 4.0，对外版本号只两位（禁止 `4.0.0`/`v4.0.0`）；以后电脑端有更新直接静默更新并恢复连接，不再询问是否正在使用。

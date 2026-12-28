@@ -19,7 +19,7 @@
 - **Android 端（Xiaomi 13 Ultra `b53cde2a`）**：`adb install -r` 覆盖安装成功，`versionName=4.1` / `versionCode=4001000`；方向锁保持 `accelerometer_rotation=0 / user_rotation=0 / cmd window user-rotation lock 0`；进程 PID 11444，`GemaCastService` 为前台服务 `types=0x82`（mediaPlayback+microphone）；`AudioReceive` 持续到达（200 datagrams/s 窗口，`window_queue_drops=0`），启动到测试结束无 FATAL / ANR / `Microphone capture stopped`。
 - **手机麦克风鉴权与预检真机验证**：最终 APK 触发 CABLE Output 占用后，手机日志在同一毫秒级顺序出现 `GemaCastMic: Microphone link authenticated before recorder start`（20:14:43.327）→ `AudioRecord: start`（20:14:43.328）；PC 日志 `[ReverseMic] Authenticated microphone client`（12:14:43.429）→ `Android microphone connected`；停麦后 PC 记录 `early eof; virtual microphone stays open with silence`。
 - **错误令牌拒绝**：向 4.1 PC 的 `17878` 发送 64 位 `a` 错误令牌，PC 记录 `Rejected microphone connection from 192.168.0.45:62394: invalid or expired session token`，连接读取返回 EOF；同时主音频 `AudioSend` 仍为 200 packets/s、`send_errors=0`、`expired_recv_frames=0`，未被影响。
-- **未在本机执行项**：Android API 31/36 emulator 验收继续由 GitHub Actions 的 emulator job 跑，本机未启动 emulator；未做真人语音内容/听感对比（本轮未改 DSP 与编码链路）。
+- **未在本机执行项**：Android API 31/36 emulator 验收由 GitHub Actions 的两个 emulator job 完成且均 success（本机未启动 emulator）；未做真人语音内容/听感对比（本轮未改 DSP 与编码链路）。
 
 ## 已知边界（未消除项）
 
@@ -37,4 +37,4 @@
 
 `AudioGo-4.1-portable.exe` 与已安装的 `C:\Program Files\Audio-Go\Audio-Go.exe` SHA256 完全一致。
 
-GitHub Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.1`
+GitHub Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.1`（id `500860050`，latest，draft=false，prerelease=false，三资产 API digest 与本地 SHA256 一致）
