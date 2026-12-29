@@ -21,6 +21,11 @@ class PlaybackStateReducerTest {
         val disconnected = PlaybackStateReducer.reduce(PlaybackState.PLAYING, "USER_DISCONNECT")
         assertEquals(PlaybackState.PLAYING, disconnected.state)
         assertEquals("DISCONNECT", disconnected.command)
+
+        val dismissed = PlaybackStateReducer.reduce(PlaybackState.PAUSED, "USER_DISMISS")
+        assertEquals(PlaybackState.STOPPED, dismissed.state)
+        assertEquals("DISCONNECT", dismissed.command)
+        assertTrue(dismissed.cleanup)
     }
 
     @Test

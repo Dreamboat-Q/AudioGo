@@ -25,6 +25,7 @@ object PlaybackStateReducer {
         "USER_PAUSE" -> PlaybackTransition(state, command = "STOP_STREAM")
         "USER_RESUME" -> PlaybackTransition(state, command = "RESUME")
         "USER_DISCONNECT" -> PlaybackTransition(state, command = "DISCONNECT")
+        "USER_DISMISS" -> PlaybackTransition(PlaybackState.STOPPED, command = "DISCONNECT", cleanup = true)
         "SYNC_PLAYING" -> PlaybackTransition(PlaybackState.PLAYING)
         "SYNC_PAUSED" -> PlaybackTransition(PlaybackState.PAUSED)
         "SYNC_STOPPED" -> PlaybackTransition(PlaybackState.STOPPED, cleanup = true)

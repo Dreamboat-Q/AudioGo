@@ -2,6 +2,21 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.3 (2026-12-29)
+
+> 修复 4.2 实测的三个通知栏/媒体播放器交互问题：点通知按钮导致通知栏收起、暂停时划掉播放器卡片 AudioGo 没关闭、暂停的音乐播放器卡片被 AudioGo 抢走。
+
+### 修复
+
+- **通知按钮不再收起通知栏（手机）**：前台服务已以相同 FGS 类型运行时，播放/暂停等更新改用 `NotificationManager.notify` 原地刷新，不再反复 `startForeground()` 重建 MediaStyle 通知；通知加 `setOnlyAlertOnce(true)`，并移除暂停/待命状态每 15 秒轮询重发通知及亮屏重发播放状态。通知按钮 PendingIntent 改为 `FLAG_IMMUTABLE`。
+- **划掉播放器卡片即关闭 AudioGo（手机）**：媒体通知改为 `setOngoing(false)` 并增加 `setDeleteIntent`（`USER_DISMISS`），同时 `MediaSession` 的 `onStop` 也走同一收尾路径；收到划掉/停止后发送 `DISCONNECT`、停止串流并延迟 1.5 秒退出进程，防止残留 WebView 走空闲自动重连。该通知只属于 AudioGo；当系统播放器卡片属于其他音乐 App 时，划掉它不会触发 AudioGo。
+- **暂停音乐不再被抢走播放器卡片（手机）**：删除暂停/待命的 15 秒媒体面板看门狗与亮屏/解锁自动重发；`reclaimMediaPanel` 仅在 AudioGo 真正播放时执行，暂停或电脑静音待命时不再向 `MediaSessionStack` 发布新状态。AudioGo 主动开播仍正常接管，暂停后把面板留给之后播放/暂停的音乐 App（对照 audio-share 行为）。
+- **版本**：内部 `4.3.0`，对外两位 `4.3`；协议无变化，可与 4.2/4.1 兼容混连。
+
+### 验证
+
+- 见 [PROJECT_MEMORY/RELEASE_NOTES_4.3.md](PROJECT_MEMORY/RELEASE_NOTES_4.3.md)（全量回归、真机与三资产 SHA256）。
+
 ## 4.2 (2026-12-28)
 
 > 修复 4.1 实测“语音说完后没声了”：根治自动麦克风停止后的幻影重启、蓝牙清理被打断与会话被误踢，手机与电脑升级后兼容旧版。
