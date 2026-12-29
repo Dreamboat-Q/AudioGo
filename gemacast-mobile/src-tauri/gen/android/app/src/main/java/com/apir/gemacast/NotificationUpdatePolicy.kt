@@ -24,4 +24,20 @@ object NotificationUpdatePolicy {
         isPlaying: Boolean,
         sourceIdle: Boolean,
     ): Boolean = isRunning && isPlaying && !sourceIdle
+
+    /**
+     * 4.4: while paused and another app is audibly playing, drop MediaStyle so
+     * HyperOS keeps showing that app's player card instead of falling back to
+     * AudioGo's paused card. Playing AudioGo always owns its (MediaStyle) card.
+     */
+    fun shouldAttachMediaStyle(
+        isPlaying: Boolean,
+        yieldedToOtherMedia: Boolean,
+    ): Boolean = isPlaying || !yieldedToOtherMedia
+
+    fun shouldYieldPausedCard(
+        isPlaying: Boolean,
+        alreadyYielded: Boolean,
+        hasActiveMediaPlayback: Boolean,
+    ): Boolean = !isPlaying && !alreadyYielded && hasActiveMediaPlayback
 }

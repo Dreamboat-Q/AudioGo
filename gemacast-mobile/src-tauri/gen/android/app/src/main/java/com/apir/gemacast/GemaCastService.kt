@@ -22,6 +22,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.AudioTrack
 import android.os.Binder
 import android.os.Build
@@ -207,6 +208,21 @@ class GemaCastService : Service() {
     private var a2dpHoldStartedAt = 0L
     private var mediaButtonReclaimRunnable: Runnable? = null
     private var screenOffReceiver: BroadcastReceiver? = null
+    private var audioPlaybackCallback: AudioManager.AudioPlaybackCallback? = null
+    /**
+     * True while AudioGo is paused/idle and another app is playing media.
+     *
+     * HyperOS picks its media card from apps that post a MediaStyle notification.
+     * If AudioGo keeps MediaStyle while paused, pausing a music app makes HyperOS
+     * fall back to AudioGo's paused card instead of keeping the music app's paused
+     * card. Dropping MediaStyle (keeping the ordinary foreground notification and
+     * live MediaSession for glasses double-tap) yields the media card to the app
+     * that is actually playing. Cleared as soon as AudioGo starts playing again.
+     */
+    private var yieldedToOtherMedia = false
+    private var mediaYieldCheckRunnable: Runnable? = null
+    /** True around our own silent AudioTrack used to reclaim the media-button route. */
+    @Volatile private var mediaButtonReclaimTrackActive = false
     /** Last non-zero STREAM_MUSIC index seen in normal mode, for route-return recovery. */
     private var lastPositiveMediaVolume = 0
     private var wakeLock: PowerManager.WakeLock? = null
@@ -291,6 +307,83 @@ class GemaCastService : Service() {
         createNotificationChannel()
         registerOutputDeviceCallback()
         registerScreenOffReceiver()
+        registerAudioPlaybackCallback()
+    }
+
+    private fun registerAudioPlaybackCallback() {
+        if (audioPlaybackCallback != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val callback = object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+                // Ignore config churn caused by our own short silent reclaim track.
+                // Re-check slightly later in case another app started during the
+                // reclaim window; its start callback must not be dropped.
+                if (mediaButtonReclaimTrackActive) {
+                    schedulePausedYieldCheck("playback_changed_self_track", 900L)
+                    return
+                }
+                // Only a paused/idle AudioGo yields. While playing we own the card.
+                schedulePausedYieldCheck("playback_changed", 120L)
+                if (yieldedToOtherMedia && !isPlayingState && mediaSession != null) {
+                    // Music paused: reclaim the headset/media-button route the
+                    // same way screen-off and reconnect already do, so a glasses
+                    // double-tap still reaches AudioGo. The delayed runnable
+                    // re-checks active playback itself, because the config list
+                    // may still contain the pausing app inside this callback.
+                    scheduleMediaButtonReclaim("other_media_stopped", 600L)
+                }
+            }
+        }
+        try {
+            audioManager.registerAudioPlaybackCallback(callback, outputRouteHandler)
+            audioPlaybackCallback = callback
+        } catch (error: Exception) {
+            Log.w(MEDIA_KEY_TAG, "playback callback register failed: ${error.message}")
+        }
+    }
+
+    private fun schedulePausedYieldCheck(reason: String, delayMs: Long) {
+        mediaYieldCheckRunnable?.let(outputRouteHandler::removeCallbacks)
+        val runnable = Runnable {
+            mediaYieldCheckRunnable = null
+            evaluatePausedYield(reason)
+        }
+        mediaYieldCheckRunnable = runnable
+        outputRouteHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun evaluatePausedYield(reason: String) {
+        if (serviceDestroyed) return
+        val usages = try {
+            audioManager.activePlaybackConfigurations
+                .mapNotNull { it.audioAttributes?.usage }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        // `isMusicActive` stays true for a moment after our own track pauses and
+        // even reports true with no active configs on HyperOS. Require a real
+        // other-app playback configuration with USAGE_MEDIA instead.
+        if (!NotificationUpdatePolicy.shouldYieldPausedCard(
+                isPlayingState,
+                yieldedToOtherMedia,
+                usages.any { it == AudioAttributes.USAGE_MEDIA },
+            )
+        ) {
+            return
+        }
+        if (audioFocusGuard.recoveringFromPermanentLoss) {
+            // Real music is playing, not a short ringtone: stop the auto-recovery
+            // window so pausing the music never makes AudioGo auto-resume and
+            // steal the paused music card back.
+            abortPermanentFocusRecovery("other media playing")
+        }
+        yieldedToOtherMedia = true
+        logMediaKey(
+            "yield panel to other media reason=$reason paused=true " +
+                "usages=${activePlaybackUsages()}"
+        )
+        if (mediaSession != null) {
+            buildAndShowNotification()
+        }
     }
 
     // Android routes media keys to the last app that played audio. While AudioGo
@@ -360,18 +453,28 @@ class GemaCastService : Service() {
     }
 
     private fun scheduleMediaButtonReclaim(reason: String, delayMs: Long) {
-        if (isRunning || isPlayingState || mediaSession == null) return
+        // Paused sessions deliberately keep isRunning=true (the notification is
+        // still a foreground service), so only the playing state blocks reclaim.
+        if (isPlayingState || mediaSession == null) return
         mediaButtonReclaimRunnable?.let(outputRouteHandler::removeCallbacks)
         val runnable = Runnable {
             mediaButtonReclaimRunnable = null
-            if (isRunning || isPlayingState || mediaSession == null) return@Runnable
-            if (audioManager.isMusicActive) {
+            if (isPlayingState || mediaSession == null) return@Runnable
+            val otherMediaPlaying = try {
+                audioManager.activePlaybackConfigurations.any {
+                    it.audioAttributes?.usage == AudioAttributes.USAGE_MEDIA
+                }
+            } catch (_: Exception) {
+                false
+            }
+            if (otherMediaPlaying) {
                 Log.i(MEDIA_KEY_TAG, "reclaim skipped reason=$reason other_audio=true")
                 return@Runnable
             }
             scope.launch(Dispatchers.IO) {
-                if (GemaCastService.isRunning) return@launch
+                if (isPlayingState) return@launch
                 var track: AudioTrack? = null
+                mediaButtonReclaimTrackActive = true
                 try {
                     val sampleRate = 16000
                     val minBuffer = AudioTrack.getMinBufferSize(
@@ -409,6 +512,9 @@ class GemaCastService : Service() {
                         track?.release()
                     } catch (_: Exception) {
                     }
+                    outputRouteHandler.postDelayed({
+                        mediaButtonReclaimTrackActive = false
+                    }, 800L)
                 }
             }
         }
@@ -1772,6 +1878,11 @@ class GemaCastService : Service() {
         if (isRunning) {
             buildAndShowNotification()
         }
+        if (!playing) {
+            // Let our own output settle first; if another app is audibly playing
+            // music afterwards, drop MediaStyle and yield the media card.
+            schedulePausedYieldCheck("paused", 450L)
+        }
     }
 
     // MainActivity holds the discovery lock only while visible. Keep a separate
@@ -2917,7 +3028,7 @@ class GemaCastService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("AudioGo")
             .setContentText(
                 when {
@@ -2942,13 +3053,19 @@ class GemaCastService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(playPauseIcon, playPauseActionText, pendingPlayPauseIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "断开连接", pendingDisconnectIntent)
-            .setStyle(
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+        // While paused and another app is playing, omit MediaStyle so HyperOS does
+        // not keep offering AudioGo's paused card instead of the music app's card.
+        // The ordinary foreground notification, its buttons and the live
+        // MediaSession stay available for resume / glasses double-tap / swipe-close.
+        if (NotificationUpdatePolicy.shouldAttachMediaStyle(isPlayingState, yieldedToOtherMedia)) {
+            builder.setStyle(
                 MediaStyle()
                     .setShowActionsInCompactView(0, 1)
                     .setMediaSession(sessionToken)
             )
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+        }
+        val notification = builder.build()
 
         startForegroundWithTypes(notification, foregroundServiceTypes())
     }
@@ -3158,6 +3275,8 @@ class GemaCastService : Service() {
 
     private fun applyPlayingState() {
         cancelFocusRecovery()
+        cancelMediaYieldCheck()
+        yieldedToOtherMedia = false
         mediaControlEpoch += 1
         audioFocusGuard.onPlayingConfirmed()
         sourceIdle = false
@@ -3222,6 +3341,7 @@ class GemaCastService : Service() {
         session.isActive = true
         publishPlaybackState(session, playing = false)
         buildAndShowNotification()
+        schedulePausedYieldCheck("dormant", 450L)
         scheduleIdleStop()
         android.util.Log.i("AudioGoLockTest", "SERVICE event=dormant retentionMs=$IDLE_RETENTION_MS")
     }
@@ -3248,9 +3368,16 @@ class GemaCastService : Service() {
         idleStopRunnable = null
     }
 
+    private fun cancelMediaYieldCheck() {
+        mediaYieldCheckRunnable?.let(outputRouteHandler::removeCallbacks)
+        mediaYieldCheckRunnable = null
+    }
+
     private fun stopStreaming() {
         mediaControlEpoch += 1
         cancelFocusRecovery()
+        cancelMediaYieldCheck()
+        yieldedToOtherMedia = false
         audioFocusGuard.onStopped()
         cancelIdleStop()
         releaseMediaRestoreHoldNow("stopStreaming")
@@ -3334,6 +3461,14 @@ class GemaCastService : Service() {
         outputDeviceCheckForcePending = false
         mediaButtonReclaimRunnable?.let(outputRouteHandler::removeCallbacks)
         mediaButtonReclaimRunnable = null
+        cancelMediaYieldCheck()
+        audioPlaybackCallback?.let { callback ->
+            try {
+                audioManager.unregisterAudioPlaybackCallback(callback)
+            } catch (_: Exception) {
+            }
+        }
+        audioPlaybackCallback = null
         screenOffReceiver?.let { receiver ->
             try {
                 unregisterReceiver(receiver)
