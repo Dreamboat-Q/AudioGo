@@ -120,7 +120,6 @@ class GemaCastService : Service() {
         private const val EXTRA_FINAL = "FINAL_STOP"
         private const val MEDIA_KEY_TAG = "AudioGoMediaKey"
         private const val ACTION_RECLAIM_MEDIA_PANEL = "RECLAIM_MEDIA_PANEL"
-        private const val MEDIA_PANEL_WATCH_MS = 15_000L
         /**
          * How long a RESUME sender waits for the backend's FAIL/OK/FORWARDED
          * reply. Usually arrives within milliseconds; a slow failed reconnect
@@ -167,8 +166,11 @@ class GemaCastService : Service() {
      * stops capture ("microphone silent while PC voice input is active").
      */
     private var microphoneFgsTypeHeld = false
+    /** True once startForeground() has posted the current foreground notification. */
+    private var foregroundNotificationShown = false
+    /** Foreground service types the system currently holds for this service. */
+    private var foregroundTypesActive = 0
     private var mediaStateSequence = 0L
-    private var mediaPanelWatchRunnable: Runnable? = null
     private val outputRouteHandler = Handler(Looper.getMainLooper())
     private val outputDeviceChangeTracker = OutputDeviceChangeTracker()
     private var outputDeviceCallback: AudioDeviceCallback? = null
@@ -296,6 +298,8 @@ class GemaCastService : Service() {
     // key goes to that app and AudioGo never sees it. Re-publishing our own
     // playback client history when the glasses reconnect or the screen locks
     // (only when no other app is currently playing) reclaims the key route.
+    // The media panel itself is never reclaimed here: doing that while paused
+    // steals a paused music app's player card.
     private fun registerScreenOffReceiver() {
         if (screenOffReceiver != null) return
         val receiver = object : BroadcastReceiver() {
@@ -303,13 +307,10 @@ class GemaCastService : Service() {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
                         scheduleMediaButtonReclaim("screen_off", 600L)
-                        scheduleMediaPanelReclaim("screen_off", 600L)
                     }
                     Intent.ACTION_USER_PRESENT -> {
-                        // Unlock after a night: piliplus / the voice reader may have
-                        // pushed their sessions above ours while the stream was quiet.
-                        // Re-assert the panel as soon as the user is back.
-                        scheduleMediaPanelReclaim("user_present", 350L)
+                        // Re-assert media-key routing after unlock, but leave the
+                        // system media panel with whichever app last owned it.
                         scheduleMediaButtonReclaim("user_present", 900L)
                     }
                 }
@@ -327,20 +328,17 @@ class GemaCastService : Service() {
         )
     }
 
-    private fun scheduleMediaPanelReclaim(reason: String, delayMs: Long) {
-        if (mediaSession == null) return
-        outputRouteHandler.postDelayed({ reclaimMediaPanel(reason) }, delayMs)
-    }
-
     /**
-     * Makes AudioGo's MediaSession the top entry of the system media panel again.
+     * Makes AudioGo's MediaSession the top entry of the system media panel again
+     * while AudioGo is actively playing.
      *
-     * MediaSessionStack moves whichever session last published a playback state to the
-     * top. Our stream can stay in PLAYING for hours (silent source, or the whole night
-     * while piliplus / the voice reader publish their own state and get pushed above us),
-     * so the panel keeps showing the other app even though AudioGo is alive. Republishing
-     * a state with a fresh sequence makes the framework run onPlaybackStateChanged and
-     * push AudioGo back to the top, mirroring audio-share's always-on media session.
+     * MediaSessionStack moves whichever session last published a playback state to
+     * the top. Publishing while AudioGo is paused/dormant is exactly what stole a
+     * paused music app's player card (and rebuilt the notification every 15 s in
+     * 4.2). Never republish in those states: if another app owns the panel, leave
+     * it there; if AudioGo still owns it, its existing PAUSED state stays enough
+     * for the glasses double-tap. Playing transitions already publish state in
+     * [updatePlaybackState].
      */
     fun reclaimMediaPanel(reason: String) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -348,45 +346,17 @@ class GemaCastService : Service() {
             return
         }
         val session = mediaSession ?: return
-        if (!isRunning && audioManager.isMusicActive) {
-            logMediaKey("panel reclaim skipped reason=$reason other_audio=true")
+        if (!NotificationUpdatePolicy.shouldReclaimMediaPanel(isRunning, isPlayingState, sourceIdle)) {
+            logMediaKey(
+                "panel reclaim skipped reason=$reason not_playing " +
+                    "running=$isRunning playing=$isPlayingState idle=$sourceIdle"
+            )
             return
         }
-        val playing = isRunning && isPlayingState
         session.isActive = true
-        publishPlaybackState(session, playing)
-        if (isRunning || mediaSession != null) {
-            buildAndShowNotification()
-        }
-        logMediaKey("panel reclaim reason=$reason playing=$playing running=$isRunning")
-    }
-
-    private fun startMediaPanelWatchdog() {
-        stopMediaPanelWatchdog()
-        val runnable = object : Runnable {
-            override fun run() {
-                if (mediaSession == null) {
-                    mediaPanelWatchRunnable = null
-                    return
-                }
-                val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-                if (powerManager.isInteractive) {
-                    val dormant = !isRunning && !audioManager.isMusicActive
-                    val idleStream = isRunning && sourceIdle
-                    if (dormant || idleStream) {
-                        reclaimMediaPanel("watchdog")
-                    }
-                }
-                outputRouteHandler.postDelayed(this, MEDIA_PANEL_WATCH_MS)
-            }
-        }
-        mediaPanelWatchRunnable = runnable
-        outputRouteHandler.postDelayed(runnable, MEDIA_PANEL_WATCH_MS)
-    }
-
-    private fun stopMediaPanelWatchdog() {
-        mediaPanelWatchRunnable?.let(outputRouteHandler::removeCallbacks)
-        mediaPanelWatchRunnable = null
+        publishPlaybackState(session, playing = true)
+        buildAndShowNotification()
+        logMediaKey("panel reclaim reason=$reason playing=true running=true")
     }
 
     private fun scheduleMediaButtonReclaim(reason: String, delayMs: Long) {
@@ -1697,9 +1667,10 @@ class GemaCastService : Service() {
                 }
 
                 override fun onStop() {
-                    logMediaKey("callback onStop -> DISCONNECT")
+                    logMediaKey("callback onStop -> DISMISS")
                     sendUdpCommand("DISCONNECT")
                     stopStreaming()
+                    AudioGoProcessExit.schedule("media_session_stop")
                 }
 
                 override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
@@ -1738,7 +1709,6 @@ class GemaCastService : Service() {
             })
         }
         mediaSession = session
-        startMediaPanelWatchdog()
         return session
     }
 
@@ -1750,7 +1720,6 @@ class GemaCastService : Service() {
     // Null-guarded, so the `stopStreaming()` → `onDestroy()` double-release path
     // is a no-op on the second call.
     private fun releaseMediaSession() {
-        stopMediaPanelWatchdog()
         val session = mediaSession ?: return
         mediaSession = null
         session.isActive = false
@@ -2304,6 +2273,24 @@ class GemaCastService : Service() {
 
     private fun startForegroundWithTypes(notification: Notification, types: Int) {
         if (types == 0) return
+        // Once the foreground service is up with the same types, update the
+        // notification in place. Calling startForeground() again on every
+        // play/pause update makes HyperOS rebuild the media notification and
+        // collapse the open notification shade while the user taps a button.
+        if (!NotificationUpdatePolicy.shouldCallStartForeground(
+                foregroundNotificationShown,
+                foregroundTypesActive,
+                types,
+            )
+        ) {
+            try {
+                val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                notificationManager.notify(NOTIFICATION_ID, notification)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            return
+        }
         val wantsMic = types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
         fun invoke(foregroundTypes: Int) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -2311,6 +2298,8 @@ class GemaCastService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            foregroundNotificationShown = true
+            foregroundTypesActive = foregroundTypes
         }
         try {
             invoke(types)
@@ -2447,6 +2436,8 @@ class GemaCastService : Service() {
             return
         }
         try {
+            foregroundNotificationShown = false
+            foregroundTypesActive = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } else {
@@ -2905,12 +2896,26 @@ class GemaCastService : Service() {
         )
 
         val disconnectIntent = Intent(this, GemaCastService::class.java).apply { action = "USER_DISCONNECT" }
-        val pendingDisconnectIntent = PendingIntent.getService(this, 1, disconnectIntent, PendingIntent.FLAG_IMMUTABLE)
+        val pendingDisconnectIntent = PendingIntent.getService(
+            this, 1, disconnectIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        // Swiping the MediaStyle player card / notification away delivers this
+        // delete intent even when the system does not call MediaSession.onStop.
+        // It maps to the same explicit teardown as the tile stop action.
+        val dismissIntent = Intent(this, GemaCastService::class.java).apply { action = "USER_DISMISS" }
+        val pendingDismissIntent = PendingIntent.getService(
+            this, 7, dismissIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
 
         val playPauseActionText = if (isPlayingState) "暂停" else "继续播放"
         val playPauseIcon = if (isPlayingState) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         val playPauseIntent = Intent(this, GemaCastService::class.java).apply { action = if (isPlayingState) "USER_PAUSE" else "USER_RESUME" }
-        val pendingPlayPauseIntent = PendingIntent.getService(this, 4, playPauseIntent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pendingPlayPauseIntent = PendingIntent.getService(
+            this, 4, playPauseIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("AudioGo")
@@ -2926,11 +2931,15 @@ class GemaCastService : Service() {
             // launcher icon renders as a plain white square here.
             .setSmallIcon(R.drawable.ic_stat_audio)
             .setContentIntent(pendingOpenIntent)
-            // Always ongoing: a swipeable notification lets Android drop the
-            // MediaStyle panel, and a dropped panel is exactly the state where
-            // the glasses have nothing to send play/pause to.
-            .setOngoing(true)
+            // Dismissible + deleteIntent mirrors audio-share/Media3: while paused
+            // the user can swipe the player card away and it really stops/closes
+            // AudioGo. When another app owns the system player card, swiping that
+            // card never reaches this notification and leaves AudioGo untouched.
+            .setOngoing(false)
+            .setDeleteIntent(pendingDismissIntent)
+            .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(playPauseIcon, playPauseActionText, pendingPlayPauseIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "断开连接", pendingDisconnectIntent)
             .setStyle(
@@ -3017,7 +3026,7 @@ class GemaCastService : Service() {
         val transition = PlaybackStateReducer.reduce(currentState, intent?.action)
 
         val finalStop = intent?.getBooleanExtra(EXTRA_FINAL, false) == true
-        if (intent?.action == "USER_DISCONNECT") {
+        if (intent?.action == "USER_DISCONNECT" || intent?.action == "USER_DISMISS") {
             disconnectRequested = true
         }
         if (transition.state != PlaybackState.STOPPED) {
@@ -3052,6 +3061,10 @@ class GemaCastService : Service() {
                 }
                 "USER_RESUME" -> applyPlayingState()
                 "USER_DISCONNECT" -> stopStreaming()
+                "USER_DISMISS" -> {
+                    stopStreaming()
+                    AudioGoProcessExit.schedule("player_dismissed")
+                }
             }
             return START_NOT_STICKY
         }
@@ -3276,6 +3289,8 @@ class GemaCastService : Service() {
             showMicrophoneOnlyNotification()
         } else {
             try {
+                foregroundNotificationShown = false
+                foregroundTypesActive = 0
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                 } else {
@@ -3319,7 +3334,6 @@ class GemaCastService : Service() {
         outputDeviceCheckForcePending = false
         mediaButtonReclaimRunnable?.let(outputRouteHandler::removeCallbacks)
         mediaButtonReclaimRunnable = null
-        stopMediaPanelWatchdog()
         screenOffReceiver?.let { receiver ->
             try {
                 unregisterReceiver(receiver)

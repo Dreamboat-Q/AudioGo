@@ -23,7 +23,6 @@ import android.service.quicksettings.TileService
 class AudioGoTileService : TileService() {
     companion object {
         private val mainHandler = Handler(Looper.getMainLooper())
-        private var pendingProcessKill: Runnable? = null
         private var lastColdStartAt = 0L
         private const val COLD_START_COALESCE_MS = 800L
 
@@ -34,24 +33,7 @@ class AudioGoTileService : TileService() {
 
         /** Cancel the post-stop teardown if the user starts AudioGo again right away. */
         fun cancelPendingProcessKill() {
-            pendingProcessKill?.let(mainHandler::removeCallbacks)
-            pendingProcessKill = null
-        }
-
-        private fun scheduleProcessKill() {
-            cancelPendingProcessKill()
-            val runnable = Runnable {
-                pendingProcessKill = null
-                android.util.Log.i("AudioGoTile", "tile stop settled: exiting background process")
-                android.os.Process.killProcess(android.os.Process.myPid())
-            }
-            pendingProcessKill = runnable
-            // USER_DISCONNECT tears Rust + the notification down in <1s. If the
-            // process (and its live WebView) stayed around, the idle auto-reconnect
-            // path could dial the PC again a few seconds later; exiting guarantees
-            // "off" really stays off. The next tile tap cold-starts in the
-            // background again.
-            mainHandler.postDelayed(runnable, 1500)
+            AudioGoProcessExit.cancel()
         }
     }
 
@@ -74,7 +56,7 @@ class AudioGoTileService : TileService() {
             startService(Intent(this, GemaCastService::class.java).apply {
                 action = "USER_DISCONNECT"
             })
-            scheduleProcessKill()
+            AudioGoProcessExit.schedule("tile_stop")
             updateTile()
             return
         }
