@@ -33,4 +33,20 @@ class NotificationUpdatePolicyTest {
     fun activelyPlayingStreamMayReclaimMediaPanel() {
         assertTrue(NotificationUpdatePolicy.shouldReclaimMediaPanel(true, true, false))
     }
+
+    @Test
+    fun mediaStyleIsDroppedOnlyWhenPausedAndYielded() {
+        assertTrue(NotificationUpdatePolicy.shouldAttachMediaStyle(true, false))
+        assertTrue(NotificationUpdatePolicy.shouldAttachMediaStyle(true, true))
+        assertTrue(NotificationUpdatePolicy.shouldAttachMediaStyle(false, false))
+        assertFalse(NotificationUpdatePolicy.shouldAttachMediaStyle(false, true))
+    }
+
+    @Test
+    fun pausedCardYieldsOnlyOnceToRealOtherMediaPlayback() {
+        assertTrue(NotificationUpdatePolicy.shouldYieldPausedCard(false, false, true))
+        assertFalse(NotificationUpdatePolicy.shouldYieldPausedCard(false, true, true))
+        assertFalse(NotificationUpdatePolicy.shouldYieldPausedCard(false, false, false))
+        assertFalse(NotificationUpdatePolicy.shouldYieldPausedCard(true, false, true))
+    }
 }

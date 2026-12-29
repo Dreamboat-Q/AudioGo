@@ -2,6 +2,20 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.4 (2026-12-29)
+
+> 修复 4.3 真机实测遗留的通知栏与系统媒体播放器交互问题：展开通知栏点按钮不再缩放；被音乐 App 占卡时划掉卡片只结束音乐 App、不影响 AudioGo；AudioGo 暂停遇到其他音乐播放时主动让出媒体卡片，音乐暂停后不再回落成 AudioGo 的暂停卡，并把媒体键/眼镜双击重新路由回 AudioGo。协议无变化，可与 4.3/4.2/4.1 兼容混连。
+
+### 修复
+
+- **通知按钮不再缩放通知栏（手机）**：前台服务同类型更新统一走 `NotificationManager.notify` 原地刷新；真机展开通知栏分别点暂停与播放，面板保持完全展开，播放/暂停图标即时切换。
+- **媒体卡片归谁就划掉谁（手机）**：暂停/待命时 AudioGo 若检测到其他 App 正在播放 `USAGE_MEDIA`，主动把通知降为普通前台通知（去掉 `MediaStyle`，保留标题、按钮、MediaSession、连接和眼镜双击），系统媒体卡只显示音乐 App；划掉音乐 App 卡片只暂停该 App，AudioGo 进程、服务、通知与连接都保留。AudioGo 自己占卡且暂停时划掉卡片仍走 `USER_DISMISS` 完整断开并退出。
+- **音乐暂停后不再被 AudioGo 接管（手机）**：音乐 App 暂停/停止且没有其他媒体播放后，AudioGo 执行短静音轨道 reclaim，把系统 `Media button session` 切回 AudioGo（真机约 0.6 秒），眼镜双击/媒体键恢复的是 AudioGo；修复 4.3 reclaim 在暂停态被 `isRunning` 条件跳过、以及 `isMusicActive` 残留导致误判的问题，改用 `activePlaybackConfigurations` 判断真实媒体播放。暂停的音乐 App 若自己撤销通知（如 BiliPai），系统卡片直接消失，不再回落到 AudioGo。
+- **版本**：内部 `4.4.0`，对外两位 `4.4`；协议无变化。
+
+### 验证
+
+- 见 [PROJECT_MEMORY/RELEASE_NOTES_4.4.md](PROJECT_MEMORY/RELEASE_NOTES_4.4.md)（全量回归、真机与三资产 SHA256）。
 ## 4.3 (2026-12-29)
 
 > 修复 4.2 实测的三个通知栏/媒体播放器交互问题：点通知按钮导致通知栏收起、暂停时划掉播放器卡片 AudioGo 没关闭、暂停的音乐播放器卡片被 AudioGo 抢走。
