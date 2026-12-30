@@ -72,6 +72,14 @@
 - 发版（2026-12-30）：用户确认“都弄好了就更”，按 4.6 发布（PR #59、tag `v4.6`、Release id `503503217`），Windows/Android 双端均已覆盖安装并验证；本轮未做 24 小时浸泡（用户明确要求立即更新），其余全量回归、真机安装、媒体键暂停/恢复、前后台收发链路与 PC 负载优先级验证均通过。
 - 未来继续改动时仍遵守：每个修复先有复现用例 + 相邻路径回归；不攒出真实 bug 不轻易发版；发版前跑 `run-full-regression.ps1 -StrictClean`、PC 满载 30 秒、手机真机与浸泡。
 
+### 4.6.1 热修复（2026-12-30）
+
+- **4.6 发布后用户反馈**：麦克风没声，起止提示音也没有，但电脑→手机音频播放正常。
+- **根因（重构引入）**：Phase 1 新拆的 `AutoMicDemandListener.ensureRunning()` 在 `DatagramSocket(null).apply { bind(InetSocketAddress(..., port)) }` 中，未限定的 `port` 被 `DatagramSocket.getPort()` 遮蔽；socket 未绑定时返回 `-1`，`InetSocketAddress` 抛 `IllegalArgumentException: port out of range:-1`，监听线程启动即退出。手机收不到 PC `micDemand` 信标 → 不启自动麦、不播提示音；播放链路无关所以正常。
+- **修复**：`apply` 外先 `val listenPort = port`，绑定与监听日志用 `listenPort`；审计 `AutoMicCoordinator`/`MicrophoneCuePlayer`/`MicrophoneMediaVolume`/`AutoMicState` 其余 `apply`/`also`/`run` 作用域无同类遮蔽。新增真实 UDP 绑定收包回归测试 `listenerActuallyBindsAndDeliversDemandBeacon`，并在 `build.gradle.kts` 用 `isReturnDefaultValues = true` + `org.json:json:20240303` 让 JVM 单测真正执行 listener 的 `Log`/`JSONObject`；Gradle JVM **64 tests / 0 failed**。
+- **教训/新门禁**：只测纯函数 `parseBeacon`/`acceptsTarget` 无法发现 socket 绑定与线程启动失败——凡“监听/连接/绑定/线程启动”类重构，必须带真实 socket/端口级复现测试；Kotlin 在嵌套 `apply`/`also`/`run` 里引用与接收者成员同名的局部/字段，一律先在外层捕获或显式 `this@Outer.port`。每个 phase 的验证除单测外要覆盖“组件创建→启动线程→实际收包/回调”的整条路径。
+- **发版与验证**：PR #61 squash 合并 main `7858a23434e797eee4547b981ebc5a38cd2fdfb4`；annotated tag `v4.6.1`（`e8753a9d9e920485ac069c8bf238eb179e2827dd`）；Release id `503576236` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.6.1`。全量回归 `-StrictClean` **11/11 PASS**；真机（Xiaomi 13 Ultra + 小米 AI 眼镜）实测 `Auto microphone listening on UDP 17879`、真实 CABLE Output 需求 → `Mic cue ready ok=true ms=820 peakDb=-37.9` → PC ReverseMic 鉴权并连接 VB-Audio Virtual Cable → 结束后 `Mic cue stopped ok=true ms=220 peakDb=-40.9`，A2DP 自动恢复；Windows 4.6.1 静默覆盖安装（SHA256 与 portable 一致，`AboveNormal`，`AudioSend` 200 packets/s、`expired_recv_frames=0`）；Android 4.6.1 `versionCode=4006001` 已覆盖安装。归档 `Downloads\doubao\AudioGo\4.6.1\`，旧 `4.6\` 已删。
+
 ### Phase 3（已按范围收口）
 
 - 每个 phase 均跑 `gradle :app:testUniversalDebugUnitTest` + Android Kotlin 编译；收口时已跑全量回归 11/11。
