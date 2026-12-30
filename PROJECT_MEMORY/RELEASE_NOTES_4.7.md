@@ -33,4 +33,6 @@
 | `AudioGo-4.7-portable.exe` | 8,933,376 B | `0490656480157EA267F07218370B939903F3C430526B5A1687509C673EFED8DD` |
 | `AudioGo-4.7-android-arm64.apk` | 19,670,824 B | `D31FF7956146BABA77262891BE99532E913020B30E722120CE840B2F1709BFEA` |
 
-归档路径：`C:\Users\Administrator\Downloads\doubao\AudioGo\4.7\`。旧 `4.6.2\` 归档在 4.7 安装/归档完成并核对后删除。
+归档路径：`C:\Users\Administrator\Downloads\doubao\AudioGo\4.7\`。旧 `4.6.2\` 归档在 4.7 安装/归档完成并核对后已删除。
+
+GitHub：PR #66 squash 合并 main `a4ec5d931d526751eee161f02d5a897624806869`；annotated tag `v4.7`（tag object `47b6bdcd45bde29ae557b00672ff98bb69b818ca`）；公开 Release id `503954917` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.7`（latest，draft=false，prerelease=false，三资产已上传且 API digest 与本地 SHA256 一致）。全量回归 `run-full-regression.ps1 -StrictClean` **11/11 PASS**（working tree clean，HEAD `a4ec5d9` 合并前对应提交 `e284987`；bun 364 tests / 808 expects、cargo test 703 passed / 3 ignored、Gradle JVM 69/0）。
