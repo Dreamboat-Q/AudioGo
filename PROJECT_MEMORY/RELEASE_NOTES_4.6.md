@@ -34,4 +34,4 @@
 | `AudioGo-4.6-portable.exe`      | 8,933,376 B  | `C9354FFBD685BA58BB58C99DACD35505E9F4B34063BFC0CCB638787BBC1FBA82` |
 | `AudioGo-4.6-android-arm64.apk` | 19,657,192 B | `883CBB22D6671CB1A48E419AED65BF019F154027961B52CB55153FEAADC4095C` |
 
-GitHub：annotated tag `v4.6`；Release：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.6`。
+GitHub：PR #59（CI Validation 全绿后 squash 合并 main `c6f756e21d6e428309f6eb8e708522a7be7953bc`）；annotated tag `v4.6`（tag object `fc499af475115bdd337943722e9eac8e797e579a`）；Release id `503503217`：`https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.6`（latest，draft=false，prerelease=false，三资产 API digest 与本地 SHA256 一致）。
