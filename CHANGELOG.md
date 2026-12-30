@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.8 (2026-12-31)
+
+> 修复电脑音量开小后安静游戏背景音“一断一断 / 低于某 dB 就不播”的噪声门效应
+
+### 修复
+
+- **根因：发送端三处静音阈值把“小声”当成“没声”**。电脑保持静音但音量滑块在 10% 附近时，经典 WASAPI 回环采集按滑块缩放（−20 dB）；`AutoMakeupGain` 对低于 −66 dBFS 的帧直接提前返回，既不抬增益也不乘当前增益，安静游戏床因此比人声少 21.6 dB 的补偿，随后又跨过编码器 −80 dBFS 的静音标记阈值被替换成纯零；播放端抖动缓冲还以 −46 dBFS 作为静音快进/补零线，安静残响也会被整包丢弃或插入零帧。
+- **增益与包络解耦**：`AutoMakeupGain` 的 `SILENCE_RMS` 改为 `ENVELOPE_HOLD_RMS`，只冻结电平包络（防泵动），当前增益仍乘到每一帧；新增 `INIT_FLOOR_RMS`（−120 dBFS）仅排除数字零，安静开场也能建立初始增益。
+- **编码器只在数字零时发静音标记**：`AudioFrameEncoder` 改为仅在帧 RMS 恰为 0 时发 `FORMAT_SILENCE`，任何非零样本都走 Opus/未压缩正常编码，不再按 dBFS 阈值丢声音，也不再误触发播放端 5 秒 source-idle 挂起。
+- **抖动缓冲静音线降到真静音**：`jitter::consts::SILENCE_RMS` 从 0.005（−46 dBFS）降到 0.00005（−86 dBFS），安静但可听的节目不再走静音快进丢包或补零生长，VAD 相关性旁路也只对真静音生效。
+- 新增“低音量安静背景仍被放大并编码为 Opus”的发送端端到端单测、安静节目保留 NCC 相关性门的单测；协议不变，与 4.7 兼容。
+
 ## 4.7 (2026-12-30)
 
 > 修复暂停后播放器卡片变成普通小通知、点通知进主界面不自动连；对外版本号统一两位

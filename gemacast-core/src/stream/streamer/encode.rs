@@ -11,15 +11,14 @@ pub enum EncodeResult {
     Encoded,
 }
 
-/// RMS below which a frame is transmitted as a one-byte silence marker instead of a
-/// payload.
-///
-/// Unrelated to the jitter buffer's `SILENCE_RMS` (0.005), which decides whether the
-/// *player* may fast-forward through silence. This one is a send-side bandwidth
-/// optimisation and is deliberately far lower: anything above it is real program
-/// material that must be encoded, and mistaking quiet music for silence here would
-/// drop it from the stream entirely.
-const SILENCE_RMS_THRESHOLD: f32 = 0.0001;
+/// The one-byte silence marker is reserved for digital silence (exactly zero
+/// energy). It exists so an idle capture costs 9 bytes per packet instead of an
+/// Opus payload; it is **not** a level gate. Quiet program material — a game
+/// bed under a low Windows volume slider, an ambient passage while the streamer
+/// is silent — must always be encoded. Any non-zero RMS threshold here becomes
+/// an audible "sound below this dB stops playing" gate once the PC slider is
+/// low, and a run of markers also trips the player's 5 s source-idle detector.
+const SILENCE_MARKER_MAX_RMS: f32 = 0.0;
 
 /// Owns the conversion from one capture frame to one wire packet.
 pub struct AudioFrameEncoder;
@@ -82,7 +81,7 @@ impl AudioFrameEncoder {
         }
         let rms = (sum_sq / frame.len() as f32).sqrt();
 
-        let is_silence = rms < SILENCE_RMS_THRESHOLD;
+        let is_silence = rms <= SILENCE_MARKER_MAX_RMS;
         let is_uncompressed = bitrate == AudioBitrate::Uncompressed;
 
         let format_flag = if is_silence {
@@ -144,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn should_produce_a_silence_flag_for_quiet_audio() {
+    fn should_produce_a_silence_flag_for_digital_silence() {
         let frame = vec![0.0f32; OPUS_FRAME_SAMPLES];
         let mut opus_out = vec![0u8; MAX_OPUS_PACKET_SIZE];
         let mut packet = Vec::new();
@@ -365,8 +364,10 @@ mod tests {
         }
 
         #[test]
-        fn should_treat_a_signal_below_the_threshold_as_silence() {
-            // Just under 0.0001 on every sample, so RMS is just under the threshold.
+        fn should_encode_quiet_program_instead_of_marking_it_silent() {
+            // Just under the old −80 dBFS threshold. Quiet program material
+            // must survive as audio: a level-based marker was the send-side
+            // half of the low-volume "background cuts in and out" defect.
             let frame = vec![0.00009f32; OPUS_FRAME_SAMPLES];
             let mut opus_out = vec![0u8; MAX_OPUS_PACKET_SIZE];
             let mut packet = Vec::new();
@@ -381,8 +382,28 @@ mod tests {
             )
             .unwrap();
 
-            assert_eq!(packet[SEQ_NUM_SIZE], FORMAT_SILENCE);
-            assert_eq!(packet.len(), SEQ_NUM_SIZE + FORMAT_FLAG_SIZE);
+            assert_eq!(packet[SEQ_NUM_SIZE], FORMAT_UNCOMPRESSED);
+            assert!(packet.len() > SEQ_NUM_SIZE + FORMAT_FLAG_SIZE);
+        }
+
+        #[test]
+        fn a_single_nonzero_sample_breaks_the_silence_marker() {
+            let mut frame = vec![0.0f32; OPUS_FRAME_SAMPLES];
+            frame[0] = f32::EPSILON;
+            let mut opus_out = vec![0u8; MAX_OPUS_PACKET_SIZE];
+            let mut packet = Vec::new();
+
+            AudioFrameEncoder::encode(
+                &frame,
+                None,
+                AudioBitrate::Uncompressed,
+                1,
+                &mut opus_out,
+                &mut packet,
+            )
+            .unwrap();
+
+            assert_eq!(packet[SEQ_NUM_SIZE], FORMAT_UNCOMPRESSED);
         }
     }
 }

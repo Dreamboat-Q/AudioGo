@@ -143,10 +143,10 @@ impl FrameDecoder {
         };
 
         if pkt.is_silence {
-            // Silence is intentional (streamer detected quiet audio), not a loss
-            // event. Don't feed PLC — it would poison the decoder's internal
-            // state with hallucinated spectral data, causing a brief "warble"
-            // artifact when real audio resumes.
+            // Digital silence (exactly zero capture frame), not a loss event.
+            // Don't feed PLC — it would poison the decoder's internal state with
+            // hallucinated spectral data, causing a brief "warble" artifact when
+            // real audio resumes.
             self.decode_buf[..OPUS_FRAME_SAMPLES].fill(0.0);
             self.decode_len = OPUS_FRAME_SAMPLES;
             // The codec was not advanced, so its state no longer describes what

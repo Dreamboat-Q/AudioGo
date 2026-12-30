@@ -738,8 +738,8 @@ impl TimeScaler {
         // above it.
         //
         // `SILENCE_RMS` is the activity threshold, reused rather than tuned
-        // fresh: it is the same -46dBFS line the silence fast-forward shed and
-        // free silence growth already treat as "nothing here to damage", and
+        // fresh: it is the same ≈ −86 dBFS true-silence line the silence
+        // fast-forward shed and free silence growth already treat as "nothing
         // both have been live without an artifact report. This adds a third
         // behavioural path at the same threshold, which is why the constant's
         // doc comment names all three.
@@ -1661,8 +1661,8 @@ mod tests {
             let mut seed = 0x1234_5678u32;
             let mut w = ts.window_begin(&noise_frame(0.3, &mut seed));
             assert!(w.extend(&noise_frame(0.3, &mut seed)));
-            // RMS 0.3 is 35x `SILENCE_RMS`, so `active_speech` is true and the
-            // NCC gate is live. Passing a quiet RMS here would satisfy the
+            // RMS 0.3 is far above `SILENCE_RMS`, so `active_speech` is true and
+            // the NCC gate is live. Passing a quiet RMS here would satisfy the
             // assertion's *letter* via the VAD escape while proving nothing
             // about the veto — see `an_active_speech_window_should_still_require_correlation`
             // for the escape's own coverage.
@@ -1707,6 +1707,10 @@ mod tests {
 
         /// The boundary is `>=`, not `>`: a window sitting exactly on
         /// `SILENCE_RMS` counts as active and keeps its correlation requirement.
+        /// A quiet game bed at ≈ −60 dBFS (`rms = 0.001`) is also active: the old
+        /// `0.005` threshold let it use the VAD escape and let the jitter buffer
+        /// shed/pad its frames, which made quiet passages stutter after the
+        /// send-side makeup gain.
         ///
         /// Worth pinning because `SILENCE_RMS` now gates three behavioural paths
         /// (silence fast-forward shed, free silence growth, and this escape), and
@@ -1725,6 +1729,22 @@ mod tests {
                 w.accelerate(false, SILENCE_RMS, &mut out).is_none(),
                 "RMS exactly at SILENCE_RMS is active speech — the NCC gate must \
                  still veto unsplicable content",
+            );
+            assert_eq!(ts.op_count(), 0);
+        }
+
+        #[test]
+        fn quiet_program_should_keep_the_correlation_gate() {
+            let mut ts = TimeScaler::new();
+            let mut out = VecDeque::new();
+            let mut seed = 0x1234_5678u32;
+            let mut w = ts.window_begin(&noise_frame(0.3, &mut seed));
+            assert!(w.extend(&noise_frame(0.3, &mut seed)));
+
+            assert!(
+                w.accelerate(false, 0.001, &mut out).is_none(),
+                "a −60 dBFS game bed is program, not silence: its splice must \
+                 still pass the NCC gate",
             );
             assert_eq!(ts.op_count(), 0);
         }

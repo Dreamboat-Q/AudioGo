@@ -23,8 +23,18 @@
 //!   find the right boost after every (re)connect, so the first 200 ms of
 //!   non-silent audio set the gain in one step; the slow meter takes over
 //!   from there.
-//! * **Silence is skipped.** Frames below `SILENCE_RMS` neither move the
-//!   envelope nor get amplified, so the stage can never lift a noise floor.
+//! * **Quiet passages hold the envelope, not the gain.** Frames below
+//!   `ENVELOPE_HOLD_RMS` do not move the level meter, so a background bed cannot
+//!   pump the gain up or lift a noise floor. They still receive the *current*
+//!   gain. Skipping the multiplier on those frames created a noise gate: with
+//!   the PC slider at 10 % a quiet game bed falls under the hold threshold while
+//!   speech does not, so the bed lost the whole 24 dB boost and then crossed the
+//!   encoder's silence marker — audible as background audio cutting in and out
+//!   whenever the streamer stopped talking.
+//! * **Only digital silence is skipped.** Anything above `INIT_FLOOR_RMS`
+//!   (≈ −120 dBFS) is program material and can seed the first estimate, so a
+//!   session that opens during a quiet passage still normalizes instead of
+//!   waiting for speech.
 //! * **Per-frame peak guard.** A frame whose peak times the gain would pass
 //!   `PEAK_CEILING` is scaled back for that frame only; the slow gain keeps its
 //!   state so a single transient does not pump the level down (and a sudden
@@ -43,14 +53,20 @@ const TARGET_POWER: f32 = TARGET_RMS * TARGET_RMS;
 /// Boost ceiling: +24 dB (16× linear). Sized for the observed use case: the
 /// PC volume slider at ~15 % (≈ −16 dB) with speech near −25 dBFS RMS needs
 /// roughly +25 dB to land on the target; the extra headroom covers lower
-/// sliders without letting near-silence through (`SILENCE_RMS` gate).
+/// sliders while still keeping quiet-passage boosts bounded.
 const MAX_GAIN: f32 = 16.0;
 /// Boost ceiling in dB — `20·log10(MAX_GAIN)`, kept as a literal so the
 /// clamp below and the docs cannot drift apart.
 const MAX_GAIN_DB: f32 = 24.08;
-/// Frames quieter than this (≈ −66 dBFS) are left alone and do not move the
-/// envelope. The encoder's own silence marker sits far below at −80 dBFS.
-const SILENCE_RMS: f32 = 0.0005;
+/// Frames quieter than this (≈ −66 dBFS) hold the envelope so a quiet background
+/// bed cannot pump the level meter, but they still receive the current gain.
+/// This is a *measurement* gate only — never a playback gate.
+const ENVELOPE_HOLD_RMS: f32 = 0.0005;
+/// Lowest energy (≈ −120 dBFS) that may seed the first estimate. Digital zero
+/// is real silence; anything above this is program material, however quiet the
+/// PC volume slider has made it. The encoder sends a silence marker only for
+/// exact zero frames so quiet program is never dropped downstream.
+const INIT_FLOOR_RMS: f32 = 1.0e-6;
 /// Per-frame sample ceiling after the gain; leaves headroom for the phone-side
 /// soft limiter.
 const PEAK_CEILING: f32 = 0.98;
@@ -129,28 +145,27 @@ impl AutoMakeupGain {
         }
         let rms = (sum_sq / samples.len() as f32).sqrt();
 
-        if rms < SILENCE_RMS {
-            // Quiet passage: hold the envelope and gain, leave the samples as-is.
-            return self.gain;
-        }
-
         let power = rms * rms;
+
+        // Envelope adaptation is deliberately held on quiet frames; the gain
+        // multiplier below is not. Amplitude and gain are separate decisions.
         if !self.initialized {
-            self.init_power_sum += power;
-            self.init_frames += 1;
-            if self.init_frames < INIT_FRAMES {
-                // Still estimating: the frame passes through at unity.
-                return self.gain;
+            if rms >= INIT_FLOOR_RMS {
+                self.init_power_sum += power;
+                self.init_frames += 1;
+                if self.init_frames >= INIT_FRAMES {
+                    // First estimate from the 200 ms mean: set the gain in one
+                    // step so a fresh session (or the first sound after silence)
+                    // is at level within a fifth of a second instead of waiting
+                    // out the slow meter.
+                    let mean_power = (self.init_power_sum / self.init_frames as f32)
+                        .max(INIT_FLOOR_RMS * INIT_FLOOR_RMS);
+                    self.smoothed_power = mean_power;
+                    self.gain = Self::clamp_gain((TARGET_POWER / mean_power).sqrt());
+                    self.initialized = true;
+                }
             }
-            // First estimate from the 200 ms mean: set the gain in one step so
-            // a fresh session (or the first sound after silence) is at level
-            // within a fifth of a second instead of waiting out the slow meter.
-            let mean_power =
-                (self.init_power_sum / self.init_frames as f32).max(SILENCE_RMS * SILENCE_RMS);
-            self.smoothed_power = mean_power;
-            self.gain = Self::clamp_gain((TARGET_POWER / mean_power).sqrt());
-            self.initialized = true;
-        } else {
+        } else if rms >= ENVELOPE_HOLD_RMS {
             let alpha = if power > self.smoothed_power {
                 ENV_ATTACK_ALPHA
             } else {
@@ -159,25 +174,29 @@ impl AutoMakeupGain {
             self.smoothed_power += (power - self.smoothed_power) * alpha;
         }
 
-        // Desired steady gain in dB: how far the level sits below the target.
-        // Never negative (boost only) and never past the ceiling.
-        let desired_db =
-            10.0 * (TARGET_POWER / self.smoothed_power.max(SILENCE_RMS * SILENCE_RMS)).log10();
-        let desired_db = desired_db.clamp(0.0, MAX_GAIN_DB);
+        if self.initialized {
+            // Desired steady gain in dB: how far the level sits below the
+            // target. Never negative (boost only) and never past the ceiling.
+            let floor_power = INIT_FLOOR_RMS * INIT_FLOOR_RMS;
+            let desired_db = 10.0 * (TARGET_POWER / self.smoothed_power.max(floor_power)).log10();
+            let desired_db = desired_db.clamp(0.0, MAX_GAIN_DB);
 
-        let gain_db = 20.0 * self.gain.log10();
-        let error_db = desired_db - gain_db;
-        if error_db.abs() > DEADBAND_DB {
-            let slew = if error_db < 0.0 {
-                SLEW_DOWN_DB_PER_SEC
-            } else {
-                SLEW_UP_DB_PER_SEC
-            };
-            let step = (slew * FRAME_SECS).min(error_db.abs());
-            let next_db = (gain_db + error_db.signum() * step).clamp(0.0, MAX_GAIN_DB);
-            self.gain = Self::clamp_gain(10.0f32.powf(next_db / 20.0));
+            let gain_db = 20.0 * self.gain.log10();
+            let error_db = desired_db - gain_db;
+            if error_db.abs() > DEADBAND_DB {
+                let slew = if error_db < 0.0 {
+                    SLEW_DOWN_DB_PER_SEC
+                } else {
+                    SLEW_UP_DB_PER_SEC
+                };
+                let step = (slew * FRAME_SECS).min(error_db.abs());
+                let next_db = (gain_db + error_db.signum() * step).clamp(0.0, MAX_GAIN_DB);
+                self.gain = Self::clamp_gain(10.0f32.powf(next_db / 20.0));
+            }
         }
 
+        // Apply the active gain to every frame — quiet program included. Only
+        // a frame whose peak is zero (digital silence) multiplies to nothing.
         let applied = if peak > 0.0 {
             self.gain.min(PEAK_CEILING / peak)
         } else {
@@ -296,12 +315,112 @@ mod tests {
     }
 
     #[test]
-    fn silence_is_neither_measured_nor_amplified() {
+    fn quiet_background_receives_the_active_gain_without_moving_the_envelope() {
         let mut stage = AutoMakeupGain::new();
-        let mut frame = vec![0.00001f32; FRAME];
-        let gain = stage.process(&mut frame);
-        assert_eq!(gain, 1.0);
-        assert!(frame.iter().all(|s| (*s - 0.00001).abs() < 1e-9));
+        let mut phase = 0.0f32;
+        // Establish a speech-level boost first (same RMS family as the field
+        // case: a −42 dBFS source after a 10 % PC slider).
+        for _ in 0..40 {
+            let mut frame = tone(0.008, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+        }
+        let gain_before = stage.gain;
+        assert!(
+            gain_before > 8.0,
+            "expected a strong boost, got {gain_before}"
+        );
+
+        // A quiet bed below the envelope-hold line must still be multiplied by
+        // that boost: holding the level meter is not a playback gate.
+        let mut quiet = tone(0.0004, &mut phase);
+        let peak_before = quiet[..FRAME].iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        let applied = stage.process(&mut quiet);
+        let peak_after = quiet[..FRAME].iter().fold(0.0f32, |m, s| m.max(s.abs()));
+
+        assert!(
+            (stage.gain - gain_before).abs() < 1e-4,
+            "quiet bed moved the envelope: {gain_before} -> {}",
+            stage.gain
+        );
+        assert!(
+            (applied - gain_before).abs() < 0.05,
+            "quiet bed applied {applied} instead of {gain_before}"
+        );
+        let ratio = peak_after / peak_before.max(1e-12);
+        assert!(
+            (ratio / gain_before - 1.0).abs() < 0.02,
+            "quiet bed was scaled by {ratio}, expected {gain_before}"
+        );
+    }
+
+    #[test]
+    fn digital_silence_is_not_amplified_or_measured() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        for _ in 0..40 {
+            let mut frame = tone(0.008, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+        }
+        let gain_before = stage.gain;
+        let mut frame = vec![0.0f32; FRAME];
+        let _ = stage.process(&mut frame);
+        assert_eq!(stage.gain, gain_before);
+        assert!(frame.iter().all(|s| *s == 0.0));
+    }
+
+    /// The exact field failure: PC master volume at 10 % leaves a game bed at
+    /// amplitude 0.0001 (−80 dBFS peak). The old stage returned before applying
+    /// the +24 dB boost and the encoder replaced the frame with a silence
+    /// marker; the phone heard gaps whenever the streamer paused. This pins the
+    /// whole send-side chain: the quiet bed must leave the stage above the old
+    /// encoder threshold and arrive as real Opus audio.
+    #[test]
+    fn low_volume_quiet_background_is_transmitted_instead_of_marked_silent() {
+        use crate::audio::{
+            FORMAT_FLAG_SIZE, FORMAT_OPUS, MAX_OPUS_PACKET_SIZE, SEQ_NUM_SIZE, create_opus_encoder,
+        };
+        use crate::domain::types::AudioBitrate;
+        use crate::stream::streamer::encode::AudioFrameEncoder;
+
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        // 10 % PC slider on a speech-level source.
+        for _ in 0..40 {
+            let mut speech = tone(0.008, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut speech);
+        }
+        assert!(stage.gain > 8.0);
+
+        // Quiet background bed after the same 10 % slider.
+        let mut bed = tone(0.0001, &mut phase);
+        let applied = stage.process(&mut bed);
+        assert!(applied > 8.0, "quiet bed must receive the active boost");
+        let bed_rms = (bed.iter().map(|s| s * s).sum::<f32>() / bed.len() as f32).sqrt();
+        assert!(
+            bed_rms > 0.0005,
+            "boosted bed RMS {bed_rms} is still in the old gated range"
+        );
+
+        let mut encoder = create_opus_encoder().unwrap();
+        let mut opus_out = vec![0u8; MAX_OPUS_PACKET_SIZE];
+        let mut packet = Vec::new();
+        AudioFrameEncoder::encode(
+            &bed,
+            Some(&mut encoder),
+            AudioBitrate::Opus(128_000),
+            1,
+            &mut opus_out,
+            &mut packet,
+        )
+        .unwrap();
+        assert_eq!(
+            packet[SEQ_NUM_SIZE], FORMAT_OPUS,
+            "quiet real audio must be encoded, not replaced by a silence marker"
+        );
+        assert!(packet.len() > SEQ_NUM_SIZE + FORMAT_FLAG_SIZE);
     }
 
     #[test]
