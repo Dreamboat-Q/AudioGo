@@ -41,9 +41,18 @@ pub(super) const PITCH_DECIMATION: usize = 12;
 /// track an exhaustive search on tonal material at a budget of 3 x 25 lags.
 pub(super) const COARSE_PEAKS: usize = 3;
 
-/// Frames at or below this RMS are treated as silence: excess is shed by dropping
-/// whole packets (zero-artifact) rather than by a WSOLA splice.
-pub(super) const SILENCE_RMS: f32 = 0.005;
+/// Frames at or below this RMS are treated as true near-silence: excess is shed by
+/// dropping whole packets (zero-artifact) rather than by a WSOLA splice, and a
+/// shortfall can be padded with zeros. `5e-5` is ≈ −86 dBFS.
+///
+/// It must stay far below quiet *program* material. The old `0.005` (−46 dBFS)
+/// was reached by a normal game bed after the send-side makeup gain, so a quiet
+/// background lost whole packets or gained zero frames whenever the jitter
+/// buffer moved away from target — audible as a stutter that appeared only in
+/// quiet passages. Only digital silence (the one-byte silence marker) and
+/// inaudible residue belong on this side of the line; the encoder no longer
+/// emits markers for non-zero audio.
+pub(super) const SILENCE_RMS: f32 = 0.00005;
 
 /// Loudness threshold above which a splice is counted as unmasked.
 ///
@@ -96,7 +105,7 @@ pub(super) const EXPAND_NCC_THRESHOLD: f32 = 0.85;
 /// 0.15 and not lower: far enough above zero to read as "the sound got quiet"
 /// rather than "the sound stopped", far enough below unity that a long
 /// repetition decays instead of sustaining, and comfortably above [`SILENCE_RMS`]
-/// (0.005) so neither the silence fast-forward shed nor the NCC gate's VAD
+/// (5e-5) so neither the silence fast-forward shed nor the NCC gate's VAD
 /// escape changes state because of this gain. Both halves are load-bearing: a
 /// floor alone bottoms out at 70ms and sits there; the 1/12 slope alone still
 /// zeroes ~15% of hold frames. Together, zero silent frames on every link.

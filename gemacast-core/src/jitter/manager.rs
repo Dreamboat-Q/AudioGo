@@ -1495,9 +1495,10 @@ impl JitterBufferManager {
             // exactly ONE pitch period per call — so a target that jumped 15
             // frames produced a splice every 60ms for several seconds. Growth
             // now has two paths, and neither of them is a splice train:
-            // (a) Free growth on silence. The frame is already below
-            // -46dBFS, so appending a frame of true silence after it is
-            // inaudible — no correlation search, no seam, no artifact.
+            // (a) Free growth on true silence. The frame is already below
+            // −86 dBFS (digital silence / inaudible residue), so appending a
+            // frame of true silence after it is inaudible — no correlation
+            // search, no seam, no artifact.
             // This is the mirror of the silence fast-forward *drain*
             // shortcut above, and it is where most growth should happen.
             //
