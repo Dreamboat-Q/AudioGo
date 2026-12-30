@@ -1,5 +1,16 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-30（第六十五轮）— 4.6.1 热修复：自动麦 UDP 监听 `port` 遮蔽导致无采集/无提示音
+
+- **用户反馈**：4.6 刚更新后“麦克风没声，提示音也没有，音频正常”。排查 PC 日志 `[AutoMic] Virtual microphone demand changed` 正常广播，但手机无自动麦记录；Android logcat 发现 4.6 启动即 `Auto microphone armed` → `Auto microphone listener stopped: IllegalArgumentException: port out of range:-1`（`AutoMicDemandListener` 线程），之后无 `listening on UDP 17879`。
+- **根因**：Phase 1 新拆 `AutoMicDemandListener.ensureRunning()` 里 `DatagramSocket(null).apply { bind(InetSocketAddress(..., port)) }` 的 `port` 被 `DatagramSocket.getPort()` 遮蔽，未绑定 socket 返回 `-1`，监听线程启动即退出；手机收不到 `micDemand` 信标 → 不启动自动麦、起止提示音不响；与播放链路无关。为 4.6 重构引入的回归，不是用户环境问题。
+- **修复**：`apply` 外捕获 `val listenPort = port` 并用其绑定与打印监听日志；审计其余新拆文件无同类遮蔽；新增真实 UDP 绑定/收包单测 `listenerActuallyBindsAndDeliversDemandBeacon`；`build.gradle.kts` 加 `testOptions { unitTests.isReturnDefaultValues = true }` + `testImplementation("org.json:json:20240303")` 让 JVM 单测真正执行 `Log`/`JSONObject`；Gradle JVM **64 tests / 0 failed**。
+- **真机实测（Xiaomi 13 Ultra `b53cde2a`，小米 AI 眼镜 84D0，Android 4.6.1 `versionCode=4006001/versionName=4.6`）**：启动 `Auto microphone listening on UDP 17879`；`mic_demand_winmm.ps1 -Seconds 3` 真实占用 CABLE Output 触发需求：手机 `PC microphone demand -> auto capture started (192.168.0.45:17878)` → `Microphone link authenticated before recorder start` → **`Mic cue ready usage=voice cue=13 bluetoothCall=true ok=true ms=820 peakDb=-37.9`** → 结束 `Mic cue stopped ... ok=true ms=220 peakDb=-40.9`、A2DP 自动恢复；PC 日志 `[AutoMic] ... in_use=true` → `[ReverseMic] Authenticated microphone client: 192.168.0.26:46104` → `Android microphone output connected to VB-Audio Virtual Cable` → `in_use=false` 后正常断开。
+- **全量回归**：`run-full-regression.ps1 -StrictClean` **11/11 PASS** —— Prettier、ESLint 0 error/1 既有 warning、tsc、bun 355 tests/777 expects、Vite build、rustfmt、clippy `-D warnings`、cargo test 701 passed/3 ignored、Android aarch64 check、Gradle JVM 64/0。
+- **发布**：`fix/4.6.1-automic-port` 提交 `a87421e`；PR #61 squash 合并 main `7858a23434e797eee4547b981ebc5a38cd2fdfb4`；annotated tag `v4.6.1`（tag object `e8753a9d9e920485ac069c8bf238eb179e2827dd`）；Release id `503576236` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.6.1`（latest，draft=false，prerelease=false，3 资产 API digest 与本地 SHA256 一致）。Release 说明 `PROJECT_MEMORY/RELEASE_NOTES_4.6.1.md`。
+- **Windows/Android 更新**：Windows Setup `/S` 退出码 0，`C:\Program Files\Audio-Go\Audio-Go.exe` `4.6.1` 8,933,376 B SHA256 `5F8E06917E26EFB8B80FAD3310DCF386F8BA88087748CB5868227D5E0A662EA5`；应用启动后 PID 24476、`AboveNormal`、手机自动重连，`AudioSend` 200 packets/s、`expired_recv_frames=0`。Android 4.6.1（`versionCode=4006001`，`CN=AudioGo`）`adb install -r` 成功并 HOME 后台保持；归档 `Downloads\doubao\AudioGo\4.6.1\`（Setup 3,576,692 B `37EEC960…486AEA`；portable 8,933,376 B `5F8E0691…62EA5`；APK 19,657,188 B `C615915A…79B74B`），旧 `4.6\` 删除。
+- **收尾清理**：删除 `audiogo-git\target`、`node_modules`、`dist`、仓库根 `AudioGo-Setup.exe`、`wix\nsis\staging`、Android `app\build`/`.gradle`/`build`/`buildSrc` 产物、`app\tauri.properties`、`_build`、`_tools\out`、`_tools\full-regression`、`_tools\full_regression_report.log`、`_tools\build-4.6.1-*.log`、`_tools\regression-4.6.1.log`、旧 `release-4.6.ps1`；保留 `4.6.1\` 三资产、源码、脚本与项目记忆。
+
 ## 2026-12-30（第六十四轮）— 发布 AudioGo 4.6 基础重构版并更新双端
 
 - **用户确认**：完成基础重构后用户问“是要更新新版了吗？如果是的话，你就更，如果你就是你都弄好了，那就更呗”，据此按 4.6 发版并覆盖安装电脑/手机。
