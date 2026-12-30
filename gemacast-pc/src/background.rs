@@ -30,6 +30,7 @@ pub fn spawn_background_engine(
     event_loop_proxy: EventLoopProxy<TrayEvent>,
     command_rx: mpsc::Receiver<AppCommand>,
 ) {
+    favor_streaming_process_priority();
     std::thread::spawn(move || {
         tracing::info!("Spawning background engine runtime...");
         let rt = match build_tokio_runtime(&event_loop_proxy) {
@@ -42,6 +43,27 @@ pub fn spawn_background_engine(
         });
     });
 }
+
+/// Raises the process one class above normal for its lifetime. AudioGo is a
+/// small tray process, but the sender timer and capture pipeline must stay
+/// responsive when the desktop is busy with builds, log parsing or games.
+#[cfg(target_os = "windows")]
+fn favor_streaming_process_priority() {
+    use windows_sys::Win32::System::Threading::{
+        ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
+    };
+    // SAFETY: `GetCurrentProcess` returns a pseudo-handle; `SetPriorityClass`
+    // only adjusts this process's scheduling class.
+    if unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) } == 0 {
+        tracing::warn!(
+            error = %std::io::Error::last_os_error(),
+            "Failed to raise AudioGo process priority"
+        );
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn favor_streaming_process_priority() {}
 
 fn build_tokio_runtime(proxy: &EventLoopProxy<TrayEvent>) -> Option<tokio::runtime::Runtime> {
     match tokio::runtime::Builder::new_multi_thread()

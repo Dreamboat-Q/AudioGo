@@ -6,45 +6,49 @@
 //! diagnostics (`[AudioSend] Window` once per second) are the only way to tell a
 //! sender-side drop from air loss on the phone. The crash log stays separate.
 //!
+//! The file sink is deliberately asynchronous: tracing calls originate on the
+//! same Tokio runtime that wakes the UDP sender and capture tasks, so a slow or
+//! locked disk must never block those audio tasks. Writes go into a bounded
+//! queue and the dedicated writer thread drains it; when the queue is full,
+//! diagnostic lines are dropped instead of delaying playback.
+//!
 //! On Windows we also attach to the parent console when one exists so
 //! `cargo run` keeps printing to the terminal.
 
-use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::io::{self, Write};
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+
+const LOG_CHANNEL_CAPACITY: usize = 1024;
 
 /// Append-only sink shared by every tracing event.
 #[derive(Clone)]
 struct FileSink {
-    file: Arc<Mutex<std::fs::File>>,
+    tx: SyncSender<Vec<u8>>,
 }
 
-struct FileGuard {
-    file: Arc<Mutex<std::fs::File>>,
+struct FileGuard<'a> {
+    tx: &'a SyncSender<Vec<u8>>,
 }
 
-impl Write for FileGuard {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        match self.file.lock() {
-            Ok(mut file) => file.write(buf),
-            Err(poisoned) => poisoned.into_inner().write(buf),
+impl Write for FileGuard<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if let Err(TrySendError::Full(_)) = self.tx.try_send(buf.to_vec()) {
+            // A stalled disk must not back-pressure audio tasks. Losing a
+            // diagnostic line is acceptable; dropping audio samples is not.
         }
+        Ok(buf.len())
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
-        match self.file.lock() {
-            Ok(mut file) => file.flush(),
-            Err(poisoned) => poisoned.into_inner().flush(),
-        }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
 impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for FileSink {
-    type Writer = FileGuard;
+    type Writer = FileGuard<'a>;
 
     fn make_writer(&'a self) -> Self::Writer {
-        FileGuard {
-            file: Arc::clone(&self.file),
-        }
+        FileGuard { tx: &self.tx }
     }
 }
 
@@ -62,9 +66,23 @@ fn open_sink(max_bytes: u64) -> Option<FileSink> {
         .append(true)
         .open(&path)
         .ok()?;
-    Some(FileSink {
-        file: Arc::new(Mutex::new(file)),
-    })
+    spawn_file_writer(file)
+}
+
+fn spawn_file_writer(mut file: std::fs::File) -> Option<FileSink> {
+    let (tx, rx) = sync_channel::<Vec<u8>>(LOG_CHANNEL_CAPACITY);
+    std::thread::Builder::new()
+        .name("audiogo-log-writer".into())
+        .spawn(move || {
+            while let Ok(chunk) = rx.recv() {
+                if file.write_all(&chunk).is_err() {
+                    break;
+                }
+            }
+            let _ = file.flush();
+        })
+        .ok()?;
+    Some(FileSink { tx })
 }
 
 #[cfg(target_os = "windows")]
@@ -103,7 +121,23 @@ pub fn init() {
             let _ = tracing_subscriber::fmt()
                 .with_env_filter(filter)
                 .with_target(true)
+                .with_ansi(false)
                 .try_init();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_log_queue_drops_without_blocking_the_caller() {
+        let (tx, _rx) = sync_channel::<Vec<u8>>(1);
+        tx.try_send(b"already buffered".to_vec()).unwrap();
+        let mut guard = FileGuard { tx: &tx };
+        let started = std::time::Instant::now();
+        assert_eq!(guard.write(b"dropped line").unwrap(), 12);
+        assert!(started.elapsed() < std::time::Duration::from_millis(100));
     }
 }

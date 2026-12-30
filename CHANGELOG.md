@@ -2,6 +2,21 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.5 (2026-12-30)
+
+> 修复电脑端在重负载下偶发“声音一卡一卡”：收紧 PC 音频采集与发包线程的调度优先级，并把同步文件日志改成有界队列异步落盘，避免日志读写或桌面繁忙时拖住实时音频路径。协议无变化，兼容 4.4/4.3/4.2/4.1。
+
+### 修复
+
+- **PC 采集线程提升优先级（电脑）**：WASAPI loopback 采集线程启动时注册 MMCSS `Audio` 并设为高优先级，失败则退回 `TIME_CRITICAL`；避免解码、重采样、COM 音量查询或系统繁忙时采集回调被延迟，导致 WASAPI 一次性吐出积压缓冲、旧帧因超过 40 ms 被丢弃。
+- **日志异步落盘（电脑）**：`audiogo.log` 由每行同步加锁写文件改为 1024 条有界队列 + 专用写线程；磁盘或杀毒软件卡顿时丢日志行，不再阻塞 Tokio 的收发任务和音频任务。
+- **进程优先级（电脑）**：后台引擎启动时把 AudioGo 进程设为 `ABOVE_NORMAL_PRIORITY_CLASS` 并保持到退出，避免桌面编译、抓日志或游戏负载把音频进程挤到正常优先级以下。
+- **版本与兼容性**：内部 `4.5.0`，对外两位 `4.5`；仅 PC 端改动，信令/音频协议无变化，可与 4.4/4.3/4.2/4.1 混连。
+
+### 验证
+
+- 见 [PROJECT_MEMORY/RELEASE_NOTES_4.5.md](PROJECT_MEMORY/RELEASE_NOTES_4.5.md)（全量回归、重负载对比、真机与三资产 SHA256）。
+
 ## 4.4 (2026-12-29)
 
 > 修复 4.3 真机实测遗留的通知栏与系统媒体播放器交互问题：展开通知栏点按钮不再缩放；被音乐 App 占卡时划掉卡片只结束音乐 App、不影响 AudioGo；AudioGo 暂停遇到其他音乐播放时主动让出媒体卡片，音乐暂停后不再回落成 AudioGo 的暂停卡，并把媒体键/眼镜双击重新路由回 AudioGo。协议无变化，可与 4.3/4.2/4.1 兼容混连。
