@@ -1,0 +1,68 @@
+# AudioGo 基础重构计划（4.5 之后）
+
+> 触发：2026-12-30 用户质疑“为什么查漏补缺后还是一改一个版就出问题”。
+> 原则：**停止在旧地基上按症状打补丁；先按职责重砌地基，小步重构、每步回归；用户正在使用的 4.5 安装版不动，重构只在本地分支推进，验证成熟前不发版。**
+
+## 为什么重构，而不是继续补
+
+- 3.7.1→4.5 七天内发了 16 个版本；12/15–29 共 109 个提交。“3.11 查漏补缺”当天又连发 4.0/4.1/4.2，次日 4.3/4.4，再下一日 4.5。
+- 复杂度集中在少数共享状态的巨型类：`GemaCastService.kt`（原 3,538 行）与 `MicrophoneCapture.kt`（原 2,281 行）；两个 Kotlin 文件占 Android Kotlin 代码约 64%，内含大量 `@Volatile`、`catch`、线程/Handler/Executor。
+- CI 与本地回归全绿仍挡不住真实场景 bug：模拟器只做安装/启动/卸载，覆盖不到 HyperOS 通知栏/媒体卡/蓝牙 SCO/眼镜链路，也没有 Windows WASAPI 满载测试。
+- 因此后续不再“修一个 bug 发一版”；单点修复先积累成批，架构收口和真实链路验收通过后再发布。
+
+## 目标结构
+
+### Android 麦克风采集（`MicrophoneCapture`）
+
+- `MicrophoneCapture` 只负责一次采集的生命周期编排：选路、AudioRecord、读帧、发送、让路重试。
+- 独立职责类：
+  - `MicrophoneCuePlayer`：提示音 PCM 合成、AudioTrack 生命周期、ready/stop cue 会话门控。
+  - `MicrophoneMediaVolume`：进程级 `STREAM_MUSIC` 静音/恢复所有权、代次（generation）保护、A2DP 恢复 hold 闸门、SCO 强制静音线程。
+  - `AutoMicDemandListener`（服务侧）：UDP 发现监听 socket/线程/包过滤与停机所有权。
+- 后续：把采集路由快照/恢复、蓝牙 SCO 握手等继续从 `MicrophoneCapture` 拆出；采集主循环只保留控制流。
+
+### Android 服务（`GemaCastService`）
+
+- 目标是把 3,000+ 行服务拆成可独立测试的协调器，而不是继续往同一个类加布尔标志：
+  - `AutoMicCoordinator`：自动麦克风完整状态机（enabled/armed/pcDemand/autoStarted/suppressed + 超时重试），状态变更串行化，主线程命令队列。
+  - `A2dpRouteRecoveryController`：A2DP 路由探测、恢复、hold 释放。
+  - `MediaSessionNotificationController`：通知栏按钮、MediaSession 占卡/让卡、媒体键回收。
+  - `AudioFocusController`：音频焦点与输出流重建。
+- 共享状态从散落 `@Volatile` 迁移为单一所有权 + 显式状态转换；跨线程入口统一投递到串行队列。
+
+### Windows 端（已完成 4.5 收口，保持不倒退）
+
+- WASAPI loopback 采集线程注册 MMCSS `Audio` + `AVRT_PRIORITY_HIGH`（失败回退 `TIME_CRITICAL`）。
+- 文件日志有界 channel + 后台写线程，队列满丢弃日志而不阻塞音频线程；进程 `AboveNormal`。
+- 任何改动必须保留满载回归数据。
+
+## 阶段与进度
+
+### Phase 1（2026-12-30 完成，本地分支 `refactor/foundation`，未推送、未发版）
+
+- 新增 `MicrophoneCuePlayer.kt`（312 行）：把 `launchReadyCue` / `buildCuePcm` / `playCue` 从 `MicrophoneCapture` 拆出；`MicrophoneCapture` 只注入 `captureReady`、`superseded`、`builtInSpeakerOutput`、`onBluetoothReadyPlayed` 四个事实。
+- 新增 `MicrophoneMediaVolume.kt`（367 行）：把进程级媒体音量静音/恢复、`mediaVolumeGeneration`、`mediaMuteOwner`、A2DP restore hold 全部收口到一个类；删除死代码 `ensureMediaAudibleForCue()`。
+- 新增 `AutoMicDemandListener.kt`（133 行）：把 UDP 发现监听 socket/线程、beacon 解析与配对过滤、防旧线程关闭新 socket 的所有权逻辑从 `GemaCastService` 拆出；服务只保留 `onDemand` 回调投递到主 Handler。
+- 新增测试：`MicrophoneCuePlayerTest.kt`（3 项，PCM 长度/峰值/尾静音/ack）、`AutoMicDemandListenerTest.kt`（2 项，配对过滤）。
+- 验证：`gradle :app:testUniversalDebugUnitTest --no-daemon` **58 tests / 0 failed / 0 skipped**；Android Kotlin 编译通过。
+- 行数变化：`MicrophoneCapture.kt` 2,281 → 1,637（-644）；`GemaCastService.kt` 3,538 → 3,471（净值，新增 listener 字段后仍减少 67）。
+- 桌面已安装的 4.5 未改动、未重启；未推送远程、未发版。
+
+### Phase 2（下一步，待做）
+
+1. `AutoMicCoordinator`：把 `GemaCastService` 中 `microphoneAutoEnabled/Armed/PcDemand/AutoStarted/Suppressed`、`autoMicDemandTimeout`、`autoMicStartRetry`、`handleAutoMicDemand`、`maybeStartAutoMicCapture` 等收成一个状态机类；对外暴露只读快照给 `MainActivity`，所有转换走主线程命令；补状态转换单测（demand 来/去、suppressed、超时、重试、服务销毁）。
+2. `GemaCastService` 内所有跨线程入口改为串行命令队列（主 Handler 或单线程 executor），禁止再从任意线程直接改状态布尔值；每迁一个状态给一项单测 + 原有回归。
+3. 拆 `A2dpRouteRecoveryController`（约 1,000+ 行、当前与通知/焦点/服务生命周期耦合）。
+4. 拆 `MediaSessionNotificationController` 与音频焦点逻辑，最后让 `GemaCastService` 只做生命周期粘合。
+
+### Phase 3（回归与发布门禁）
+
+- 每完成一个 phase：`gradle :app:testUniversalDebugUnitTest` + `cargo check -p gemacast-mobile --lib --target aarch64-linux-android` + 全量回归 11/11。
+- 发版前：PC 8 核满载 30 秒冲击（0 过期帧/队列深度 ≤1）+ 手机真机真实链路脚本（后台/通知栏/媒体卡/眼镜/自动麦）+ 至少 24 小时浸泡；全部通过才发版。
+- 每个修复必须带“复现用例 + 相邻路径影响检查”；禁止再出现“改一处、立刻发一版”。
+
+## 操作约束
+
+- 不动用户电脑上的 4.5 安装版与正在使用的手机 App；只在本地源码分支开发。
+- 不改远程 main、不打 tag、不发 Release，直到重构验收完成并由用户确认进入发版。
+- 每阶段独立提交，提交信息写清“职责拆分/无行为变化/测试结果”。
