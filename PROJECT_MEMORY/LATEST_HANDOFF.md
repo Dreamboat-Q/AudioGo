@@ -1,5 +1,16 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-30（第六十四轮）— 发布 AudioGo 4.6 基础重构版并更新双端
+
+- **用户确认**：完成基础重构后用户问“是要更新新版了吗？如果是的话，你就更，如果你就是你都弄好了，那就更呗”，据此按 4.6 发版并覆盖安装电脑/手机。
+- **版本与构建**：内部 `4.6.0` / 对外 `4.6`（`Cargo.toml`/`Cargo.lock`、`version.txt`、`.release-please-manifest.json`、`gemacast-mobile/package.json`、`gemacast-mobile/src-tauri/tauri.conf.json`、NSIS `DisplayVersion=4.6`、README、CHANGELOG、`RELEASE_NOTES_4.6.md`）。PC `build-nsis.ps1` 成功，`Audio-Go.exe` 4.6.0 8,933,376 B；Android `build-android.ps1` 成功，`versionName=4.6/versionCode=4006000`、`CN=AudioGo` 签名、含 `assets/index.html` + 两个 `.so`。
+- **全量回归**：`run-full-regression.ps1 -StrictClean` **11/11 PASS** —— Prettier、ESLint 0 error/1 既有 warning、tsc、bun 355 tests/777 expects、Vite build、rustfmt、clippy `-D warnings`、cargo test 701 passed/3 ignored、Android aarch64 check、Gradle JVM 63/0。
+- **4.6 归档** `Downloads\doubao\AudioGo\4.6\`：Setup 3,576,623 B `B330E0A7A3D93340C3BEA0B2D99D669E83017ED58484435D4FC93701C65E399A`；portable 8,933,376 B `C9354FFBD685BA58BB58C99DACD35505E9F4B34063BFC0CCB638787BBC1FBA82`；APK 19,657,192 B `883CBB22D6671CB1A48E419AED65BF019F154027961B52CB55153FEAADC4095C`。
+- **Windows 安装验证**：Setup `/S` 退出码 0；`C:\Program Files\Audio-Go\Audio-Go.exe` FileVersion/ProductVersion `4.6.0`，SHA256 与 portable 一致；启动 PID 3376、自动 `PriorityClass=AboveNormal`；日志 `[AudioSend] Window` 200 packets/s、`expired_recv_frames=0`、`max_queue_depth=0`。
+- **Android 安装验证**：`adb install -r` 成功（Xiaomi 13 Ultra `b53cde2a`）；启动后 `GemaCastService` 前台（`types=0x00000082`）、`GemaCastSession` `PLAYING`、`[AudioReceive]` 200–202 datagrams/s、`observed_sequence_missing=0`、`loss=0%`、`window_queue_drops=0`；媒体键 127 暂停→恢复一轮状态正确；HOME 后服务与连接保持，无 `FATAL EXCEPTION`/`UnsatisfiedLinkError`。
+- **GitHub**：分支 `refactor/foundation` 推送并创建 PR #59；CI Validation 全部 success 后 squash 合并 main `c6f756e21d6e428309f6eb8e708522a7be7953bc`；annotated tag `v4.6`（tag object `fc499af475115bdd337943722e9eac8e797e579a`）；公开 Release id `503503217` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.6`（latest，draft=false，prerelease=false，三资产上传且 API digest 与本地 SHA256 一致）。
+- **边界**：本轮未做 24 小时浸泡（用户要求确认完成后立即更新）；全量回归、双端真机/静默安装、媒体键暂停恢复、收发链路与 PC 优先级验证均通过。
+
 ## 2026-12-30（第六十三轮）— 4.6 基础重构本轮收口（本地分支 `refactor/foundation`，未推送/未发版）
 
 - **背景**：4.5 发布后用户要求把“别在旧地基按症状打补丁、丢了这个捡了那个”的原则永久写进跨会话记忆，并把 `GemaCastService`/`MicrophoneCapture` 基础重砌一遍；当前正常使用的 4.5 安装版不许动，只在本地分支做，全部验证完再统一回复。

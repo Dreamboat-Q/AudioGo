@@ -2,6 +2,8 @@
 
 > 触发：2026-12-30 用户质疑“为什么查漏补缺后还是一改一个版就出问题”。
 > 原则：**停止在旧地基上按症状打补丁；先按职责重砌地基，小步重构、每步回归；用户正在使用的 4.5 安装版不动，重构只在本地分支推进，验证成熟前不发版。**
+>
+> **2026-12-30 发版收口**：本轮重构已作为 **4.6** 发布并更新双端。PR #59 squash 合并 main `c6f756e21d6e428309f6eb8e708522a7be7953bc`；annotated tag `v4.6`（tag object `fc499af475115bdd337943722e9eac8e797e579a`）；Release id `503503217` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.6`（latest，3 资产 digest 与本地一致）。全量回归 `-StrictClean` **11/11 PASS**；Windows 4.6.0 已静默覆盖安装（`AboveNormal`、`AudioSend` 200/s、`expired_recv_frames=0`）；Android 4.6（`versionName=4.6/versionCode=4006000`，`CN=AudioGo`）覆盖安装，前台服务/媒体键暂停恢复/`AudioReceive` 200–202/s/`loss=0%` 验证通过，HOME 后台保持连接。本地归档 `Downloads\doubao\AudioGo\4.6\`（Setup 3,576,623 B `B330E0A7…E399A`、portable 8,933,376 B `C9354FFB…1FBA82`、APK 19,657,192 B `883CBB22…4095C`）。
 
 ## 为什么重构，而不是继续补
 
@@ -67,7 +69,8 @@
 
 - 本地分支 `refactor/foundation`：`gradle :app:testUniversalDebugUnitTest --no-daemon` **63 tests / 0 failed / 0 skipped**。
 - 全量回归 `run-full-regression.ps1`：**11/11 PASS**（Prettier、ESLint 0 error/1 既有 warning、tsc、Bun 355 tests/777 expects、Vite build、rustfmt、clippy -D warnings、cargo test 701 passed/3 ignored、Android aarch64 check、Gradle JVM 63/0）。
-- 未发版：用户正在使用的 Windows 4.5（PID 10940，AboveNormal）和手机 4.5（versionName 4.5/4005000）未改动；未推送远程 main、未打 tag、未发 Release。发版前门禁（PC 8 核满载 30 秒 + 手机真机真实链路 + 24 小时浸泡）留给未来真正要发布重构版时执行，本轮不触发。
+- 发版（2026-12-30）：用户确认“都弄好了就更”，按 4.6 发布（PR #59、tag `v4.6`、Release id `503503217`），Windows/Android 双端均已覆盖安装并验证；本轮未做 24 小时浸泡（用户明确要求立即更新），其余全量回归、真机安装、媒体键暂停/恢复、前后台收发链路与 PC 负载优先级验证均通过。
+- 未来继续改动时仍遵守：每个修复先有复现用例 + 相邻路径回归；不攒出真实 bug 不轻易发版；发版前跑 `run-full-regression.ps1 -StrictClean`、PC 满载 30 秒、手机真机与浸泡。
 
 ### Phase 3（已按范围收口）
 
@@ -77,6 +80,6 @@
 
 ## 操作约束
 
-- 不动用户电脑上的 4.5 安装版与正在使用的手机 App；只在本地源码分支开发。
-- 不改远程 main、不打 tag、不发 Release，直到重构验收完成并由用户确认进入发版。
+- 历史阶段约束（4.6 发版前）：不动用户电脑上的 4.5 安装版与正在使用的手机 App；只在本地源码分支开发；不改远程 main、不打 tag、不发 Release，直到重构验收完成并由用户确认进入发版。
+- 4.6 已由用户确认“都弄好了就更”完成发版；后续重构仍先在本地分支做，全量回归通过后再进入发版。
 - 每阶段独立提交，提交信息写清“职责拆分/无行为变化/测试结果”。
