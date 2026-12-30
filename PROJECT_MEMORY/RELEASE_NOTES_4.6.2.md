@@ -27,7 +27,7 @@
 - **前端**：Prettier、ESLint 0 error/1 既有 warning、tsc、bun **359 pass / 0 fail**（含新增 controller 测试）、Vite build 通过。
 - **Windows**：`AudioGo-4.6.2-Setup.exe /S` 静默覆盖安装退出码 0；`C:\Program Files\Audio-Go\Audio-Go.exe` `4.6.2`、SHA256 与便携版一致、进程自动 `AboveNormal`，启动后手机自动重连，`AudioSend` 200 packets/s、`expired_recv_frames=0`。
 - **Android**：`AudioGo-4.6.2-android-arm64.apk` 构建成功，`versionCode=4006002/versionName=4.6`、release 签名 `CN=AudioGo`、内含 `assets/index.html` 与两个 `.so`。
-- **真机边界**：手机当前未通过 USB 连接电脑（`adb devices` 为空），暂未完成 Android 4.6.2 覆盖安装与真机电脑重启复测；PC 端已更新到 4.6.2。
+- **Android 真机验证（Xiaomi 13 Ultra，`b53cde2a`）**：用户重新插 USB 后 `adb install -r` 成功（versionCode 4006001 → 4006002、versionName 4.6）。实测电脑端退出再启动（Wi-Fi 一直在线）：17:51:52 手机检测到 PC link lost，日志 `PC link lost — hot reconnect (resume_on_return=true, state=Reconnecting)` → `SYNC_RECONNECTING`，MediaSession 保持 `PLAYING`、前台服务保持 `isForeground=true`、AudioGo 放弃音频焦点但不暂停；17:52:01 锁屏（`mWakefulness=Dozing`）后 17:52:03 重启 PC AudioGo，17:52:07 `Auto-resume: rebuilding session...`、17:52:08 `Auto-resumed playback from remembered route`、`SYNC_PLAYING`，PC 端 `[AudioSend] Session started target=192.168.0.26` 且随后 200 packets/s、`expired_recv_frames=0`；恢复全程手机保持锁屏（`Dozing`），无需点播放。
 
 ## 发布资产
 
