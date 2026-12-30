@@ -119,6 +119,12 @@ pub async fn kill_playback(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn enter_pc_reconnect(state: State<'_, AppState>) -> Result<(), String> {
+    tracing::info!("[Cmd] enter_pc_reconnect");
+    state.audio.enter_pc_reconnect().await
+}
+
+#[tauri::command]
 pub async fn start_audio_playback(
     ip: Option<String>,
     device_id: Option<DeviceId>,

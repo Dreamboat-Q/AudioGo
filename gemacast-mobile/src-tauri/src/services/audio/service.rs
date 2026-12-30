@@ -872,7 +872,14 @@ impl AudioService {
     ) -> Result<(), String> {
         let _transition = self.session_transition_lock.lock().await;
         tracing::info!("[AudioService] Pause playback");
-        self.session.pause_playback().await?;
+        let pause_result = self.session.pause_playback().await;
+        // During a hot reconnect the session has already been torn down, so
+        // there is no player to pause. An explicit pause must still cancel
+        // auto-resume and mirror PAUSED instead of failing with "No active
+        // session" and resurrecting the stream on the next Presence.
+        if pause_result.is_err() && !self.auto_resume_pending.load(Ordering::Acquire) {
+            return pause_result;
+        }
         // Explicit user pause: do not auto-resume when the PC is next seen.
         self.set_play_intent(false);
 
@@ -880,13 +887,20 @@ impl AudioService {
         Ok(())
     }
 
-    pub async fn kill_playback(&self) -> Result<(), String> {
+    /// Tear down the live session while remembering the PC and play intent.
+    /// `reconnect_state` decides what the native service shows while waiting:
+    /// `Paused` for Wi-Fi leaving/home sleep, `Reconnecting` for a PC-only drop
+    /// that must keep the session hot and never auto-pause.
+    async fn teardown_for_link_loss(
+        &self,
+        reconnect_state: PlaybackState,
+        label: &str,
+    ) -> Result<(), String> {
         let _transition = self.session_transition_lock.lock().await;
         let resume_on_return =
             self.play_intent.load(Ordering::Acquire) && self.last_route.lock().unwrap().is_some();
         tracing::warn!(
-            "[AudioService] Kill playback (forced teardown, resume_on_return={})",
-            resume_on_return
+            "[AudioService] {label} (resume_on_return={resume_on_return}, state={reconnect_state:?})"
         );
         self.stop_link_recovery();
         self.session.stop_session().await;
@@ -901,19 +915,31 @@ impl AudioService {
         self.is_streaming.store(false, Ordering::Relaxed);
         self.platform.set_streaming_flag(false);
         if resume_on_return {
-            // Keep the service + MediaSession alive in the paused/dormant state:
-            // locks and audio are released, but the process stays foreground so
-            // the next Presence can rebuild and resume without a background
-            // foreground-service start or a user tap.
             self.auto_resume_pending.store(true, Ordering::Release);
             self.auto_resume_failures.store(0, Ordering::Release);
             *self.auto_resume_next_attempt.lock().unwrap() = None;
-            self.platform.sync_service(PlaybackState::Paused, false);
+            self.platform.sync_service(reconnect_state, false);
         } else {
             self.auto_resume_pending.store(false, Ordering::Release);
             self.platform.sync_service(PlaybackState::Stopped, false);
         }
         Ok(())
+    }
+
+    /// Explicit teardown after link loss: paused/dormant, used for Wi-Fi loss
+    /// and other paths that should sleep until the home Wi-Fi returns.
+    pub async fn kill_playback(&self) -> Result<(), String> {
+        self.teardown_for_link_loss(PlaybackState::Paused, "Kill playback (forced teardown)")
+            .await
+    }
+
+    /// PC-only link loss (PC reboot / app restart) while Wi-Fi stays up. Keep
+    /// the native session hot and PLAYING so there is no auto-pause, no lost
+    /// wake/multicast lock, and the returning PC resumes immediately even with
+    /// the screen off.
+    pub async fn enter_pc_reconnect(&self) -> Result<(), String> {
+        self.teardown_for_link_loss(PlaybackState::Reconnecting, "PC link lost — hot reconnect")
+            .await
     }
 
     pub async fn notify_streaming_stopped(&self) {
@@ -2096,6 +2122,141 @@ mod tests {
                     if ip == "192.168.0.31" && streamer_device_id == "pc-1"
             )),
             "frontend must be told so it can cancel its own reconnect timer"
+        );
+    }
+
+    #[tokio::test]
+    async fn pc_link_loss_keeps_hot_reconnecting_state_and_auto_resumes() {
+        let session = Arc::new(MockSessionManager::new());
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let notifier = Arc::new(MockFrontendNotifier::new());
+        let service = Arc::new(make_service_with_notifier(
+            session.clone(),
+            client.clone(),
+            platform.clone(),
+            notifier.clone(),
+        ));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.0.29".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: None,
+                phone_network_link: Some(NetworkLink::Wifi5Ghz),
+            })
+            .await
+            .unwrap();
+        client.take_calls();
+        session.take_calls();
+        platform.take_calls();
+        notifier.take_events();
+
+        service.enter_pc_reconnect().await.unwrap();
+        assert!(service.auto_resume_pending.load(Ordering::Acquire));
+        assert!(service.last_route.lock().unwrap().is_some());
+        let platform_calls = platform.take_calls();
+        assert!(
+            platform_calls.iter().any(|call| matches!(
+                call,
+                PlatformCall::SyncService {
+                    state: PlaybackState::Reconnecting,
+                    ..
+                }
+            )),
+            "PC-only link loss must keep the native session hot, got {platform_calls:?}"
+        );
+        assert!(
+            !platform_calls.iter().any(|call| matches!(
+                call,
+                PlatformCall::SyncService {
+                    state: PlaybackState::Paused,
+                    ..
+                }
+            )),
+            "PC reboot must not auto-pause"
+        );
+
+        // Same PC returns (possibly after a DHCP change).
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.0.31".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+
+        assert_eq!(client.take_calls().len(), 1, "hot reconnect connects once");
+        assert!(
+            session
+                .take_calls()
+                .iter()
+                .any(|call| matches!(call, SessionCall::StartSession { .. }))
+        );
+        assert!(platform.take_calls().iter().any(|call| matches!(
+            call,
+            PlatformCall::SyncService {
+                state: PlaybackState::Playing,
+                ..
+            }
+        )));
+        assert!(!service.auto_resume_pending.load(Ordering::Acquire));
+        assert!(notifier.take_events().iter().any(|event| matches!(
+            event,
+            FrontendEvent::AutoResumed { ip, streamer_device_id }
+                if ip == "192.168.0.31" && streamer_device_id == "pc-1"
+        )));
+    }
+
+    #[tokio::test]
+    async fn explicit_pause_during_hot_reconnect_cancels_auto_resume() {
+        let session = Arc::new(MockSessionManager::new());
+        let client = Arc::new(MockStreamerControlClient::new());
+        let platform = Arc::new(MockPlatformService::new());
+        let service = Arc::new(make_service(session, client.clone(), platform.clone()));
+
+        service
+            .connect_to_streamer(ConnectParams {
+                ip: "192.168.0.29".to_string(),
+                device_id: DeviceId("phone-1".into()),
+                device_name: "My Phone".into(),
+                streamer_device_id: Some("pc-1".into()),
+                streamer_device_name: Some("My PC".into()),
+                exclusive_mode: false,
+                jitter_config: JitterConfig::default(),
+                bitrate: None,
+                phone_network_link: Some(NetworkLink::Wifi5Ghz),
+            })
+            .await
+            .unwrap();
+        client.take_calls();
+        platform.take_calls();
+
+        service.enter_pc_reconnect().await.unwrap();
+        platform.take_calls();
+        service.stop_audio_playback(None, None).await.unwrap();
+        assert!(platform.take_calls().iter().any(|call| matches!(
+            call,
+            PlatformCall::SyncService {
+                state: PlaybackState::Paused,
+                ..
+            }
+        )));
+        assert!(!service.auto_resume_pending.load(Ordering::Acquire));
+
+        service.on_peer_presence(
+            &DeviceId("pc-1".into()),
+            "192.168.0.31".parse().unwrap(),
+            "My PC",
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        assert!(
+            client.take_calls().is_empty(),
+            "explicit pause during reconnect must stay paused"
         );
     }
 

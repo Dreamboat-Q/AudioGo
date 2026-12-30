@@ -80,6 +80,13 @@
 - **教训/新门禁**：只测纯函数 `parseBeacon`/`acceptsTarget` 无法发现 socket 绑定与线程启动失败——凡“监听/连接/绑定/线程启动”类重构，必须带真实 socket/端口级复现测试；Kotlin 在嵌套 `apply`/`also`/`run` 里引用与接收者成员同名的局部/字段，一律先在外层捕获或显式 `this@Outer.port`。每个 phase 的验证除单测外要覆盖“组件创建→启动线程→实际收包/回调”的整条路径。
 - **发版与验证**：PR #61 squash 合并 main `7858a23434e797eee4547b981ebc5a38cd2fdfb4`；annotated tag `v4.6.1`（`e8753a9d9e920485ac069c8bf238eb179e2827dd`）；Release id `503576236` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.6.1`。全量回归 `-StrictClean` **11/11 PASS**；真机（Xiaomi 13 Ultra + 小米 AI 眼镜）实测 `Auto microphone listening on UDP 17879`、真实 CABLE Output 需求 → `Mic cue ready ok=true ms=820 peakDb=-37.9` → PC ReverseMic 鉴权并连接 VB-Audio Virtual Cable → 结束后 `Mic cue stopped ok=true ms=220 peakDb=-40.9`，A2DP 自动恢复；Windows 4.6.1 静默覆盖安装（SHA256 与 portable 一致，`AboveNormal`，`AudioSend` 200 packets/s、`expired_recv_frames=0`）；Android 4.6.1 `versionCode=4006001` 已覆盖安装。归档 `Downloads\doubao\AudioGo\4.6.1\`，旧 `4.6\` 已删。
 
+### 4.6.2 热修复（2026-12-30）
+
+- **用户反馈**：电脑重启后手机 AudioGo 自动暂停；用户明确要求“不要自动暂停，音频全天开着，只有断 Wi-Fi 才关”。
+- **根因**：PC 重启导致播放链路断开 → `connectionController.linkLost()` 无条件 `kill_playback()` → Rust 把服务同步为 `Paused` → Android 释放音频焦点/wake/multicast/Wi-Fi 锁并显示“已暂停”；虽有 `auto_resume_pending`，锁屏下锁已释放容易被 CPU 休眠拖住。Presence 心跳超时（30s）也会直接 `killPlayback()` 并报错。
+- **修复**：把“电脑掉线”和“Wi-Fi 离开”拆成两个语义——新增 `PlaybackState::Reconnecting` + `enter_pc_reconnect`；PC-only 掉线只拆失效会话，保留唤醒/组播/Wi-Fi 锁与 PLAYING MediaSession，通知显示“正在自动重连…”，不抢音频焦点；电脑回来后 Presence 自动恢复（锁屏也生效）。只有 `NetworkController` 的 `wifiAvailable=false` 分支才走 `kill_playback()` 进入 PAUSED/dormant；Playing/Connected 的 Presence 心跳超时也改走热重连。热重连期间手动暂停由 `stop_audio_playback` 清 `auto_resume_pending` 并同步 PAUSED。
+- **验证**：Rust 新增 2 项热重连单测（自动恢复、显式暂停取消恢复）；Kotlin 归约测试覆盖 `SYNC_RECONNECTING`；TS 新增 PC/Wi-Fi link-loss、streamer-timeout、network-controller 回归；bun 359 pass、cargo test 703 pass/3 ignored、Gradle JVM 64/0、clippy/Android check/前端检查通过；Windows 4.6.2 静默更新成功；Android 4.6.2 APK 已构建（`versionCode=4006002`）但手机当前无 adb 连接，待插线后补装实测。
+
 ### Phase 3（已按范围收口）
 
 - 每个 phase 均跑 `gradle :app:testUniversalDebugUnitTest` + Android Kotlin 编译；收口时已跑全量回归 11/11。

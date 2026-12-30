@@ -242,6 +242,14 @@ class GemaCastService : Service() {
      */
     private var sourceIdle = false
 
+    /**
+     * True after a PC-only link drop (reboot / app restart) while Wi-Fi is
+     * still up. Keeps the foreground service, wake/Wi-Fi/multicast locks and
+     * MediaSession PLAYING so the phone does not auto-pause; the notification
+     * says it is reconnecting. Cleared on Playing/Paused/SourceIdle/Stopped.
+     */
+    private var reconnecting = false
+
     /** Independent phone -> PC microphone capture; null while the feature is off. */
     @Volatile private var microphoneCapture: MicrophoneCapture? = null
 
@@ -2769,6 +2777,7 @@ class GemaCastService : Service() {
             .setContentTitle("AudioGo")
             .setContentText(
                 when {
+                    reconnecting -> if (microphoneActive) "等待电脑重连 · 麦克风已开启" else "电脑未响应，正在自动重连…"
                     isPlayingState -> if (microphoneActive) "正在接收电脑音频 · 麦克风已开启" else "正在接收电脑音频…"
                     sourceIdle -> "电脑端无声音，出声后自动继续"
                     microphoneActive -> "已暂停电脑音频 · 麦克风已开启"
@@ -2856,6 +2865,7 @@ class GemaCastService : Service() {
         if (intent?.action == "SYNC_SOURCE_IDLE") {
             if (isRunning) {
                 sourceIdle = true
+                reconnecting = false
                 mediaControlEpoch += 1
                 cancelFocusRecovery()
                 audioFocusGuard.onStopped()
@@ -2869,6 +2879,16 @@ class GemaCastService : Service() {
                 android.util.Log.i("AudioGoLockTest", "SERVICE event=source-idle ignored: not running")
                 stopSelf()
             }
+            return START_NOT_STICKY
+        }
+
+        if (intent?.action == "SYNC_RECONNECTING") {
+            if (mediaSession == null) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            applyReconnectingState()
+            logDebugMulticastLockState("RECONNECTING")
             return START_NOT_STICKY
         }
 
@@ -3000,6 +3020,7 @@ class GemaCastService : Service() {
     private fun applyPausedState(abandonFocus: Boolean = true, releaseLocks: Boolean = true) {
         mediaControlEpoch += 1
         sourceIdle = false
+        reconnecting = false
         if (abandonFocus) abandonAudioFocus()
         if (releaseLocks) {
             // Playback stops, but discovery/link recovery must still work in
@@ -3017,6 +3038,7 @@ class GemaCastService : Service() {
         mediaControlEpoch += 1
         audioFocusGuard.onPlayingConfirmed()
         sourceIdle = false
+        reconnecting = false
         isRunning = true
         disconnectRequested = false
         // Auto microphone must be armed by the native service itself,
@@ -3036,6 +3058,32 @@ class GemaCastService : Service() {
         // stream arrives but is barely audible until the gain slider is
         // pushed far up. Focus is released again in PAUSED/STOPPED.
         requestAudioFocus()
+        updatePlaybackState(true)
+    }
+
+    /**
+     * PC rebooted or AudioGo restarted while Wi-Fi is still connected. Keep
+     * the foreground service and wake/Wi-Fi/multicast locks so Presence and
+     * auto-resume run promptly with the screen off, and keep MediaSession
+     * PLAYING so Android does not show/behave as auto-paused. Audio focus is
+     * intentionally not held while there is no PC audio; the next Playing sync
+     * re-requests it.
+     */
+    private fun applyReconnectingState() {
+        cancelFocusRecovery()
+        cancelMediaYieldCheck()
+        cancelIdleStop()
+        yieldedToOtherMedia = false
+        mediaControlEpoch += 1
+        audioFocusGuard.onStopped()
+        abandonAudioFocus()
+        sourceIdle = false
+        reconnecting = true
+        isRunning = true
+        disconnectRequested = false
+        autoMic.armFromServiceIfNeeded()
+        mediaSession?.isActive = true
+        acquireWakeLock()
         updatePlaybackState(true)
     }
 
@@ -3060,6 +3108,7 @@ class GemaCastService : Service() {
         abandonAudioFocus()
         isRunning = false
         sourceIdle = false
+        reconnecting = false
         releasePlaybackLocks()
         releaseMulticastLock()
         logDebugMulticastLockState("STOPPED")
@@ -3115,6 +3164,7 @@ class GemaCastService : Service() {
         isRunning = false
         isPlayingState = false
         sourceIdle = false
+        reconnecting = false
         // Post the terminal state first so any attached controller observes
         // STATE_STOPPED, then drop the session entirely. Deactivating alone is
         // not enough: an unreleased session stays in MediaSessionManager and OEM

@@ -35,6 +35,10 @@ class PlaybackStateReducerTest {
             PlaybackStateReducer.reduce(PlaybackState.STOPPED, "SYNC_PLAYING").state,
         )
         assertEquals(
+            PlaybackState.PLAYING,
+            PlaybackStateReducer.reduce(PlaybackState.PLAYING, "SYNC_RECONNECTING").state,
+        )
+        assertEquals(
             PlaybackState.PAUSED,
             PlaybackStateReducer.reduce(PlaybackState.PLAYING, "SYNC_PAUSED").state,
         )

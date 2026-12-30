@@ -1,5 +1,15 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-30（第六十六轮）— 4.6.2：电脑重启/退出不再导致手机自动暂停（仅断 Wi-Fi 才休眠）
+
+- **用户反馈**：“之前不是说‘不暂停’吗？不要自动暂停；音频全天开着，只有断 WiFi 才关。刚刚我把电脑重启了，它就自动暂停了。”
+- **根因**：电脑重启时播放链路断开 → JS `linkLost()` 无条件 `kill_playback()` → Rust `teardown_for_link_loss(PlaybackState::Paused)` → Android `applyPausedState()` 释放唤醒/组播/Wi-Fi 锁并把 MediaSession 置 PAUSED；虽保留 `last_route`/`play_intent`/`auto_resume_pending`，但锁释放后锁屏下 CPU 休眠会延迟/阻止 Presence 自动恢复。另 30 秒 Presence 心跳超时 `streamerTimedOut` 在 Connected/Playing 时直接 `killPlayback()` 并弹超时错误。
+- **修复**：新增 `PlaybackState::Reconnecting` + Tauri `enter_pc_reconnect`；Rust `teardown_for_link_loss(reconnect_state)` 拆失效流但保留 `last_route`/`play_intent`/`auto_resume_pending`；Android `SYNC_RECONNECTING` → `applyReconnectingState()` 保持 FGS、wake/multicast/Wi-Fi 锁和 MediaSession PLAYING，通知显示“正在自动重连…”，暂不持有音频焦点，电脑回来后 Rust Presence 自动恢复并切回 `Playing`。仅 `NetworkController` 在 `wifiAvailable=false` 调 `linkLost('wifi')` → `kill_playback()` → PAUSED/dormant；PC 链路断开（默认 `pc`）与 Connected/Playing 的 Presence 心跳超时都走 `linkLost('pc')` 热重连（不调用 `kill_playback`、不弹错）。热重连中显式暂停由 `stop_audio_playback` 在无会话但 `auto_resume_pending=true` 时清除意图并同步 PAUSED。
+- **测试**：Rust 新增 `pc_link_loss_keeps_hot_reconnecting_state_and_auto_resumes`、`explicit_pause_during_hot_reconnect_cancels_auto_resume`；Kotlin `PlaybackStateReducerTest` 覆盖 `SYNC_RECONNECTING`；TS 更新/新增 connection-controller 的 PC/Wi-Fi link-loss、streamer-timeout 热重连与 network-controller 热重连保持/断 Wi-Fi 关闭用例。
+- **版本/构建**：内部 `4.6.2`，Android `versionCode=4006002/versionName=4.6`；Windows Setup 3,576,170 B `CEADA07B…FB0B15`、portable 8,933,376 B `3E4C245F…A42976`、APK 19,670,792 B `65ADA4F1…FA4F6B3`，已归档 `Downloads\doubao\AudioGo\4.6.2\`。
+- **验证（截至更新电脑）**：bun 359 pass / 0 fail；cargo workspace test 703 pass / 0 fail / 3 ignored（500+111+92）；Gradle JVM 64/0；Android aarch64 check、clippy、Prettier/ESLint/tsc/Vite build 通过；Windows Setup `/S` 退出码 0，`Program Files\Audio-Go\Audio-Go.exe` 4.6.2 SHA256 与便携版一致、PID 19412 `AboveNormal`，启动后手机自动重连、`AudioSend` 200 packets/s、`expired_recv_frames=0`。
+- **边界**：用户重启电脑后手机 USB 已断开（`adb devices` 为空，PnP 无 Android 设备），Android 4.6.2 尚未覆盖安装/真机重启复测；需用户重新插 USB 或授权 USB 调试后补装验证。
+
 ## 2026-12-30（第六十五轮）— 4.6.1 热修复：自动麦 UDP 监听 `port` 遮蔽导致无采集/无提示音
 
 - **用户反馈**：4.6 刚更新后“麦克风没声，提示音也没有，音频正常”。排查 PC 日志 `[AutoMic] Virtual microphone demand changed` 正常广播，但手机无自动麦记录；Android logcat 发现 4.6 启动即 `Auto microphone armed` → `Auto microphone listener stopped: IllegalArgumentException: port out of range:-1`（`AutoMicDemandListener` 线程），之后无 `listening on UDP 17879`。

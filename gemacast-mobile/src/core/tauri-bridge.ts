@@ -75,6 +75,8 @@ export const tauriBridge = {
 
   killPlayback: () => invoke('kill_playback'),
 
+  enterPcReconnect: () => invoke('enter_pc_reconnect'),
+
   notifyStreamingStopped: () => invoke('notify_streaming_stopped'),
 
   startListeningForStreamers: (args: { deviceId: string }) =>
