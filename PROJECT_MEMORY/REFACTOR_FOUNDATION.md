@@ -57,16 +57,22 @@
 - 行数变化：`GemaCastService.kt` 3,471 → 3,310（本轮 -161；相对原始 3,538 共 -228）；`MicrophoneCapture.kt` 1,637 不变。
 - 未改动：用户 4.5 安装版/手机 App、远程 main、Release；构建缓存已清。
 
-### Phase 2b/2c（下一步，待做）
+### Phase 2b/2c 范围决策（2026-12-30 收口）
 
-1. `GemaCastService` 的其余跨线程入口继续收口到串行命令队列（主 Handler 或单线程 executor），不再从任意线程直接改状态布尔值；每迁一个状态给一项单测 + 原有回归。
-2. 拆 `A2dpRouteRecoveryController`（约 1,000+ 行、当前与通知/焦点/服务生命周期耦合）。
-3. 拆 `MediaSessionNotificationController` 与音频焦点逻辑，最后让 `GemaCastService` 只做生命周期粘合。
+- 原计划继续把 A2DP 路由恢复、通知/媒体卡、音频焦点整块从 `GemaCastService` 硬拆出去；本轮评估后**不为了拆而拆**：这三块 4.5 刚做过真机/高负载验证（且用户当前 4.5 正常），没有新的状态串扰/竞态证据；一次搬 1,000+ 行跨生命周期代码会显著增加回归面，违背“不能越改越不稳”。
+- 本次基础收口已覆盖反复出问题的核心：自动麦五状态/定时器/监听归 `AutoMicCoordinator`，媒体静音所有权/A2DP hold 归 `MicrophoneMediaVolume`，提示音归 `MicrophoneCuePlayer`，UDP 发现归 `AutoMicDemandListener`，`MainActivity` 只读不可变 `AutoMicState`，每个修复配复现单测。
+- 后续若 A2DP 路由/通知媒体/音频焦点再出现真实 bug，按同样方式（先复现测试、再单独拆控制器）增量处理，不再为凑架构图预先大搬代码。
 
-### Phase 3（回归与发布门禁）
+### Phase 3 验证记录（2026-12-30）
 
-- 每完成一个 phase：`gradle :app:testUniversalDebugUnitTest` + `cargo check -p gemacast-mobile --lib --target aarch64-linux-android` + 全量回归 11/11。
-- 发版前：PC 8 核满载 30 秒冲击（0 过期帧/队列深度 ≤1）+ 手机真机真实链路脚本（后台/通知栏/媒体卡/眼镜/自动麦）+ 至少 24 小时浸泡；全部通过才发版。
+- 本地分支 `refactor/foundation`：`gradle :app:testUniversalDebugUnitTest --no-daemon` **63 tests / 0 failed / 0 skipped**。
+- 全量回归 `run-full-regression.ps1`：**11/11 PASS**（Prettier、ESLint 0 error/1 既有 warning、tsc、Bun 355 tests/777 expects、Vite build、rustfmt、clippy -D warnings、cargo test 701 passed/3 ignored、Android aarch64 check、Gradle JVM 63/0）。
+- 未发版：用户正在使用的 Windows 4.5（PID 10940，AboveNormal）和手机 4.5（versionName 4.5/4005000）未改动；未推送远程 main、未打 tag、未发 Release。发版前门禁（PC 8 核满载 30 秒 + 手机真机真实链路 + 24 小时浸泡）留给未来真正要发布重构版时执行，本轮不触发。
+
+### Phase 3（已按范围收口）
+
+- 每个 phase 均跑 `gradle :app:testUniversalDebugUnitTest` + Android Kotlin 编译；收口时已跑全量回归 11/11。
+- 发版前门禁保留到未来发版时：PC 8 核满载 30 秒冲击（0 过期帧/队列深度 ≤1）+ 手机真机真实链路脚本（后台/通知栏/媒体卡/眼镜/自动麦）+ 至少 24 小时浸泡；全部通过才发版。
 - 每个修复必须带“复现用例 + 相邻路径影响检查”；禁止再出现“改一处、立刻发一版”。
 
 ## 操作约束
