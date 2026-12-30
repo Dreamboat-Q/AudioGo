@@ -33,10 +33,14 @@ use windows::{
                 CreateToolhelp32Snapshot, PROCESSENTRY32, Process32First, Process32Next,
                 TH32CS_SNAPPROCESS,
             },
-            Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
+            Threading::{
+                AVRT_PRIORITY_HIGH, AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW,
+                AvSetMmThreadPriority, CreateEventW, GetCurrentThread, INFINITE, SetEvent,
+                SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL, WaitForMultipleObjects,
+            },
         },
     },
-    core::ComInterface,
+    core::{ComInterface, w},
 };
 
 type CommandResult = Result<(), String>;
@@ -63,6 +67,60 @@ enum CaptureCommand {
     Play(std::sync::mpsc::SyncSender<CommandResult>),
     Pause(std::sync::mpsc::SyncSender<CommandResult>),
     Shutdown,
+}
+
+/// Keeps the WASAPI loopback thread ahead of ordinary desktop load.
+///
+/// The thread does more than wait on `capture_event`: it decodes, resamples and
+/// polls the endpoint volume through COM. When another process loads the CPU or
+/// the audio endpoint RPC stalls, a normal-priority capture thread can miss a
+/// few packets; WASAPI then hands them over in one burst with back-dated
+/// timestamps, and the sender treats the oldest frames as expired. Registering
+/// with MMCSS `Audio` (with a time-critical fallback) protects the real-time
+/// path without raising the whole process above normal permanently.
+struct CaptureThreadBoost {
+    avrt: Option<HANDLE>,
+}
+
+impl CaptureThreadBoost {
+    fn promote() -> Self {
+        let mut task_index = 0_u32;
+        // SAFETY: `w!("Audio")` is a NUL-terminated static UTF-16 string and
+        // `task_index` is a valid out pointer for the duration of the call.
+        match unsafe { AvSetMmThreadCharacteristicsW(w!("Audio"), &mut task_index) } {
+            Ok(avrt) => {
+                // SAFETY: `avrt` is a live MMCSS handle returned above.
+                if let Err(error) = unsafe { AvSetMmThreadPriority(avrt, AVRT_PRIORITY_HIGH) } {
+                    tracing::warn!(%error, "[WASAPI] MMCSS audio priority could not be raised");
+                }
+                Self { avrt: Some(avrt) }
+            }
+            Err(error) => {
+                // SAFETY: `GetCurrentThread` returns a pseudo-handle that needs
+                // no closing; `SetThreadPriority` only changes its priority.
+                let fallback =
+                    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
+                if let Err(fallback_error) = fallback {
+                    tracing::warn!(
+                        %error,
+                        %fallback_error,
+                        "[WASAPI] Capture thread priority boost unavailable"
+                    );
+                }
+                Self { avrt: None }
+            }
+        }
+    }
+}
+
+impl Drop for CaptureThreadBoost {
+    fn drop(&mut self) {
+        if let Some(avrt) = self.avrt.take() {
+            // SAFETY: this handle came from `AvSetMmThreadCharacteristicsW` and
+            // is reverted exactly once on the thread that registered it.
+            let _ = unsafe { AvRevertMmThreadCharacteristics(avrt) };
+        }
+    }
 }
 
 pub struct WasapiLoopbackCapture {
@@ -233,6 +291,7 @@ fn run_application_loopback_thread(
     stream_error_tx: mpsc::Sender<cpal::StreamError>,
     counters: Arc<CaptureCounters>,
 ) {
+    let _thread_boost = CaptureThreadBoost::promote();
     let setup = unsafe { initialize_application_loopback(pid, mode, capture_kind, capture_event) };
     let (audio_client, capture_client, format, mut resampler, master_volume, desktop_endpoint) =
         match setup {
