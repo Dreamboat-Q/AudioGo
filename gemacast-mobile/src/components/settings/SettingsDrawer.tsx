@@ -9,6 +9,7 @@ import { MicrophoneAutoToggle } from './MicrophoneAutoToggle';
 import { ForgetPcIdentity } from './ForgetPcIdentity';
 import { HelpDialog, useHelpDialog } from '../shared/HelpDialog';
 import { useDrawer } from '../../hooks/use-drawer';
+import { displayVersion } from '../../core/display-version';
 import packageJson from '../../../package.json';
 
 function SectionLabel({
@@ -169,7 +170,7 @@ export function SettingsDrawer() {
             </a>
 
             <p className="mt-4 text-[0.8rem] text-muted-foreground">
-              v{packageJson.version} · 2026 Echa Apriliyanto
+              v{displayVersion(packageJson.version)} · 2026 Echa Apriliyanto
             </p>
           </div>
         </div>

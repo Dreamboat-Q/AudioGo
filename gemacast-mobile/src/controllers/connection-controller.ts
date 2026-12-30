@@ -702,7 +702,7 @@ export class ConnectionController {
       lastConnectedStreamer: streamer,
       connectingStreamerId: null,
       discoveredStreamers: discovered,
-      status: session.isPlaying ? Status.Playing : Status.Connected,
+      status: session.isPlaying ? Status.Playing : Status.Paused,
       connectionHealth: 'ok',
       reconnectAttempts: 0,
       isLoading: false,

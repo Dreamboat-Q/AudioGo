@@ -79,6 +79,32 @@ describe('startPlayback', () => {
     expect(useAppStore.getState().status).toBe(Status.Listening);
   });
 
+  it('coalesces concurrent start requests into one native resume', async () => {
+    const streamer = makeDiscoveredStreamer();
+    useAppStore.getState().patch({
+      connectedStreamer: streamer,
+      status: Status.Paused,
+    });
+    let resolveStart: (value: string) => void = () => {};
+    setupInvokeMock({
+      start_audio_playback: () =>
+        new Promise<string>((resolve) => {
+          resolveStart = resolve;
+        }),
+    });
+
+    const first = playbackController.start();
+    const second = playbackController.start();
+    await Promise.resolve();
+
+    expect(invokeCalls.filter((c) => c.cmd === 'start_audio_playback')).toHaveLength(1);
+    resolveStart('192.168.1.10');
+    const results = await Promise.all([first, second]);
+
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(useAppStore.getState().status).toBe(Status.Connected);
+  });
+
   it('returns err on IPC failure', async () => {
     setupInvokeMock({
       start_audio_playback: () => {

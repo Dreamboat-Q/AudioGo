@@ -25,10 +25,15 @@ const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray-128.rgba");
 
 const TRAY_ICON_BYTES: usize = (TRAY_ICON_SIZE * TRAY_ICON_SIZE * 4) as usize;
 
-/// Public AudioGo versions use two parts (`4.0`) even though Cargo and the
-/// release workflow keep a semantic `4.0.0` internally for tooling.
+/// Public AudioGo versions use two parts (`4.7`) even though Cargo and the
+/// release workflow keep a semantic `4.7.0` internally for tooling. Always
+/// clamp to major.minor, including non-zero internal patches.
 pub(crate) fn display_version(version: &str) -> &str {
-    version.strip_suffix(".0").unwrap_or(version)
+    let trimmed = version.trim_start_matches('v');
+    match trimmed.match_indices('.').nth(1) {
+        Some((second_dot, _)) => &trimmed[..second_dot],
+        None => trimmed,
+    }
 }
 
 /// Load the tray icon from the embedded raw RGBA buffer.
@@ -240,10 +245,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_version_strips_only_the_internal_patch_zero() {
+    fn display_version_always_keeps_two_public_parts() {
         assert_eq!(display_version("4.0.0"), "4.0");
         assert_eq!(display_version("4.2.0"), "4.2");
-        assert_eq!(display_version("4.2.1"), "4.2.1");
+        assert_eq!(display_version("4.2.1"), "4.2");
+        assert_eq!(display_version("4.6.2"), "4.6");
+        assert_eq!(display_version("4.7"), "4.7");
+        assert_eq!(display_version("v4.10.3"), "4.10");
     }
 
     #[test]

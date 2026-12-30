@@ -28,6 +28,7 @@ class MainActivity : TauriActivity() {
         private const val DEBUG_PLAYBACK_SERVICE_ACTION = "com.apir.gemacast.DEBUG_PLAYBACK_SERVICE"
         private const val DEBUG_PLAYBACK_ACTION_EXTRA = "audioGoPlaybackAction"
         const val ACTION_TILE_START = "com.apir.gemacast.action.TILE_START"
+        const val ACTION_OPEN_PLAYER = "com.apir.gemacast.action.OPEN_PLAYER"
         const val EXTRA_START_IN_BACKGROUND = "com.apir.gemacast.extra.START_IN_BACKGROUND"
         const val EXTRA_BOOT_RESTORE = "com.apir.gemacast.extra.BOOT_RESTORE"
 
@@ -45,7 +46,7 @@ class MainActivity : TauriActivity() {
         var isUiVisible: Boolean = false
             private set
     }
-    private var gemaCastService: GemaCastService? = null
+    @Volatile private var gemaCastService: GemaCastService? = null
     private var webViewSystemBars: WebViewSystemBars? = null
     private var serviceBound = false
     @Volatile private var pendingPcId: String? = null
@@ -653,6 +654,12 @@ class MainActivity : TauriActivity() {
         if (intent?.action == ACTION_TILE_START) {
             replayTileStartViaIpc()
         }
+        if (intent?.action == ACTION_OPEN_PLAYER) {
+            // Consume the one-shot tap action so an Activity recreation does not
+            // resume playback again after the user later paused it manually.
+            intent.action = null
+            replayNotificationOpenResumeViaIpc()
+        }
         if (!startInBackground &&
             (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION)
         ) {
@@ -703,6 +710,56 @@ class MainActivity : TauriActivity() {
             }
             android.util.Log.i("AudioGoTile", "cold tile IPC replay finished sent=$sent")
         }, "AudioGoTileReplay").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /**
+     * Tapping AudioGo's notification / system player card opens the UI and, if
+     * playback was paused, resumes and reconnects just like the in-app play
+     * button. TILE_START is relayed to the WebView's reconnectFromTile(), which
+     * handles Paused (resume) and Idle/Listening (reconnect) and is a no-op when
+     * already playing. Retry because a cold WebView registers its JS listener
+     * after the Rust IPC port file exists; stop as soon as native playback is
+     * confirmed PLAYING.
+     */
+    private fun replayNotificationOpenResumeViaIpc() {
+        Thread({
+            var sent = 0
+            for (attempt in 0 until 20) {
+                if (!hasInstance) break
+                if (gemaCastService?.isPlayingNow() == true) break
+                val portFile = File(cacheDir, ".ipc_port")
+                val port = if (portFile.exists()) portFile.readText().trim().toIntOrNull() else null
+                if (port != null && port in 1..65535) {
+                    try {
+                        java.net.DatagramSocket().use { socket ->
+                            val data = "TILE_START".toByteArray()
+                            socket.send(
+                                java.net.DatagramPacket(
+                                    data,
+                                    data.size,
+                                    java.net.InetAddress.getByName("127.0.0.1"),
+                                    port
+                                )
+                            )
+                            sent++
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                try {
+                    Thread.sleep(400)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            android.util.Log.i(
+                "AudioGoMediaKey",
+                "notification open resume replay finished sent=$sent"
+            )
+        }, "AudioGoNotificationOpen").apply {
             isDaemon = true
             start()
         }
@@ -800,6 +857,10 @@ class MainActivity : TauriActivity() {
         )
         if (intent.action == ACTION_TILE_START) {
             replayTileStartViaIpc()
+        }
+        if (intent.action == ACTION_OPEN_PLAYER) {
+            intent.action = null
+            replayNotificationOpenResumeViaIpc()
         }
         handleDebugPlaybackServiceIntent(intent)
     }
