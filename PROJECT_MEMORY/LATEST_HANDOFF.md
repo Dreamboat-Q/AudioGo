@@ -9,6 +9,7 @@
 - **版本/构建**：内部 `4.6.2`，Android `versionCode=4006002/versionName=4.6`；Windows Setup 3,576,170 B `CEADA07B…FB0B15`、portable 8,933,376 B `3E4C245F…A42976`、APK 19,670,792 B `65ADA4F1…FA4F6B3`，已归档 `Downloads\doubao\AudioGo\4.6.2\`。
 - **验证（截至更新电脑）**：bun 359 pass / 0 fail；cargo workspace test 703 pass / 0 fail / 3 ignored（500+111+92）；Gradle JVM 64/0；Android aarch64 check、clippy、Prettier/ESLint/tsc/Vite build 通过；Windows Setup `/S` 退出码 0，`Program Files\Audio-Go\Audio-Go.exe` 4.6.2 SHA256 与便携版一致、PID 19412 `AboveNormal`，启动后手机自动重连、`AudioSend` 200 packets/s、`expired_recv_frames=0`。
 - **边界**：用户重启电脑后手机 USB 已断开（`adb devices` 为空，PnP 无 Android 设备），Android 4.6.2 尚未覆盖安装/真机重启复测；需用户重新插 USB 或授权 USB 调试后补装验证。
+- **发布**：PR #63 squash 合并 main `c065902f21c7e83a8aed26d80e639544891ffb92`；annotated tag `v4.6.2`（tag object `ac8c1e48a906b53a931c66b8e86e755ff9f6f42f`）；公开 Release id `503681913` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.6.2`（latest，draft=false，prerelease=false，三资产 API digest 与本地 SHA256 一致）；全量回归 `-StrictClean` **11/11 PASS**（bun 359/795 expects、cargo test 703 passed/3 ignored、Gradle 64/0）。
 
 ## 2026-12-30（第六十五轮）— 4.6.1 热修复：自动麦 UDP 监听 `port` 遮蔽导致无采集/无提示音
 
