@@ -1,5 +1,16 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-30（第六十七轮）— 4.7：暂停保留播放器卡片/通知自动恢复、两位版本号、自动麦后 SCO 路线守卫
+
+- **用户反馈**：① 暂停不应退化成普通小通知，应像 audio-share 一样保留播放器卡片，点卡片即可恢复；此前点通知只进主界面且不能自动连；又出现三位数版本号 4.6.2。② 现场反馈“眼镜里主播人声清晰、游戏背景音一卡一卡，怀疑开了降噪”，同时开着音响/耳机/眼镜。
+- **暂停卡片根因**：`GemaCastService.evaluatePausedYield()` 用 `activePlaybackConfigurations.any { USAGE_MEDIA }`，把自身暂停/静音回收轨在 HyperOS 上约 450 ms 的配置抖动误判成其他媒体；`yieldedToOtherMedia=true` 后暂停期间一直撤掉 MediaStyle 不恢复；`contentIntent` 只开 Activity 不带恢复动作；`MainActivity.reconnectOnAppOpen()` 不处理 Paused；`adoptActiveSession()` 把后端暂停会话映射成 Connected 导致 `TILE_START` 被忽略。
+- **暂停卡片修复**：`PAUSED_YIELD_SETTLE_MS=1000`、`PAUSED_YIELD_CONFIRM_MS=700`、`SELF_PLAYBACK_SUPPRESS_MS=2000`；其他 `USAGE_MEDIA` 配置必须连续存活 700 ms 才让出 MediaStyle；`isPlayingState` 改 `@Volatile` + `isPlayingNow()`；`playerOpenIntent()` 给通知/MediaSession 统一设 `MainActivity.ACTION_OPEN_PLAYER`（`SINGLE_TOP`）；`MainActivity` 冷/热启动消费一次性 action 后后台最多 20×400 ms 经 `.ipc_port` 重放 `TILE_START` 直到原生 `isPlayingNow()`；`PlaybackController.start()` 合并并发恢复请求；`adoptActiveSession()` 把后端暂停会话映射为 `Paused`。
+- **两位版本号**：内部 `4.7.0`；PC `display_version()` 改为始终截取 `major.minor`（`4.6.2`→`4.6`、`4.7.0`→`4.7`）；新增安卓 `src/core/display-version.ts` 并在设置页使用；NSIS `DisplayVersion=4.7`；Android `versionName=4.7/versionCode=4007000`；Release/tag/资产名 `4.7`/`v4.7`。
+- **背景音一卡一卡调查**：PC 采集线性无降噪/噪声门；当前 makeup gain +20.7~+22.6 dB 下 10 ms 帧峰值保护 500 帧触发 0 次（排除限幅泵动）；Opus 128k LowDelay/Music 无 DTX；PC `AudioSend` 200 packets/s、`expired_recv_frames=0`、`expired_frames=0`、`max_queue_depth<=1`；本地时间 20:00–20:01 自动麦反向采集约 40 s，正好覆盖反馈时段；怀疑停麦后 HyperOS 残留 HFP/SCO，而旧闸门只看 `MODE_NORMAL + A2DP listed`。已加 `A2dpRoutePolicy`（5 项 JVM 单测），A2DP 等待/提前开闸/profile 校验/旧版重连校验/输出设备重建均要求 `scoOn=false`；检测到残留 SCO 主动 `stopBluetoothSco()` + `clearCommunicationDevice()`（API<31 另设 `isBluetoothScoOn=false`），`mediaRestoreHeld` 时 SCO 未退则延后 `OUTPUT_ROUTE_CHANGED` 并 220 ms 重查；日志加 `scoOn=`。真机 logcat 证据待插 USB 安装 4.7 后补测。
+- **全量回归**：`run-full-regression.ps1` **11/11 PASS** —— Prettier；ESLint 0 error/1 既有 warning；tsc；bun **364 pass / 808 expects / 38 files**；Vite build；rustfmt；clippy `-D warnings`；cargo test **703 passed / 0 failed / 3 ignored**（500+111+92）；Android aarch64 cargo check；Gradle JVM **69 tests / 0 failed**（含 `A2dpRoutePolicyTest` 5 项）。期间补齐本地被清理的 Tauri 生成物 `gen/android/app/src/main/java/com/apir/gemacast/generated/`（gitignored，从 `tauri android build` 重新生成后复制）。
+- **构建/安装**：Windows `build-nsis.ps1` 成功（`Audio-Go.exe` FileVersion/ProductVersion `4.7.0` 8,933,376 B SHA256 `04906564…FED8DD`；Setup 3,576,431 B SHA256 `313D104E…326C9D`）；Setup `/S` 退出码 0，`Program Files\Audio-Go\Audio-Go.exe` SHA256 与便携版一致、卸载项 `DisplayVersion=4.7`、HKCU Run 保留，启动 PID 10196 `PriorityClass=AboveNormal`，手机自动重连 `AudioSend` 200 packets/s / `expired_recv_frames=0`。Android `build-android.ps1` 成功，APK 19,670,824 B SHA256 `D31FF795…09BFEA`，`versionCode=4007000/versionName=4.7`，release 签名 `CN=AudioGo`，含 UI/两个 `.so` 且与 release `.so` 字节一致。三资产已归档 `Downloads\doubao\AudioGo\4.7\`。
+- **待办**：GitHub 发布与严格干净回归（见紧随其后的发布记录）；Android 真机 `adb install -r` 与暂停卡片/通知恢复/两位版本/SCO 恢复实测（当前 `adb devices` 空，`adb connect 192.168.0.26:5555` 被拒，需用户插 USB）；旧 `4.6.2\` 归档和构建缓存/临时文件清理；回写 go/todo/done。
+
 ## 2026-12-30（第六十六轮）— 4.6.2：电脑重启/退出不再导致手机自动暂停（仅断 Wi-Fi 才休眠）
 
 - **用户反馈**：“之前不是说‘不暂停’吗？不要自动暂停；音频全天开着，只有断 WiFi 才关。刚刚我把电脑重启了，它就自动暂停了。”
