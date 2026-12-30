@@ -1,5 +1,14 @@
 # AudioGo 交接记录（续）
 
+## 2026-12-30（第六十三轮）— 4.6 基础重构本轮收口（本地分支 `refactor/foundation`，未推送/未发版）
+
+- **背景**：4.5 发布后用户要求把“别在旧地基按症状打补丁、丢了这个捡了那个”的原则永久写进跨会话记忆，并把 `GemaCastService`/`MicrophoneCapture` 基础重砌一遍；当前正常使用的 4.5 安装版不许动，只在本地分支做，全部验证完再统一回复。
+- **Phase 1（`d338fc8`）**：从 `MicrophoneCapture` 拆出 `MicrophoneCuePlayer.kt`（提示音 PCM/播放/每会话门控）、`MicrophoneMediaVolume.kt`（媒体静音所有权/generation/A2DP hold/SCO 强静音，删除死代码 `ensureMediaAudibleForCue`）、`AutoMicDemandListener.kt`（UDP 监听 socket/线程/过滤）；`MicrophoneCapture` 2,281→1,637 行，`GemaCastService` 3,538→3,471 行；新增 `MicrophoneCuePlayerTest` 3 项、`AutoMicDemandListenerTest` 2 项。
+- **Phase 2a（`988ab07`）**：新增 `AutoMicState.kt`（不可变快照 + 纯转换）与 `AutoMicCoordinator.kt`（自动麦唯一状态所有者：enabled/armed/pcDemand/autoStarted/suppressed、UDP listener、demand 超时、启动重试、手动停止抑制、服务销毁）；`MainActivity` 改读 `microphoneAutoState` 快照派生；`GemaCastService` 3,471→3,310 行（相对原始 3,538 共 -228）；新增 `AutoMicStateTest` 5 项。
+- **范围决策**：不为了拆而拆把 1,000+ 行 A2DP 路由恢复/通知媒体卡/音频焦点硬搬出服务；4.5 已通过真机/高负载验证且当前正常，无新竞态证据，留待有真实 bug 时按“先复现测试、再单独拆控制器”增量处理；详见 `REFACTOR_FOUNDATION.md`。
+- **验证**：Gradle JVM 单测 **63 tests / 0 failed / 0 skipped**；全量回归 `run-full-regression.ps1` **11/11 PASS**（Prettier、ESLint 0 error/1 既有 warning、tsc、bun 355 tests/777 expects、Vite build、rustfmt、clippy -D warnings、cargo test 701 passed/3 ignored、Android aarch64 check、Gradle 63/0）。
+- **边界/清理**：本地提交 `d338fc8`、`988ab07`、`e954c0b`（及本交接文档提交），**未 push、未打 tag、未发 Release**；Windows 4.5 PID 10940 AboveNormal 与手机 versionName 4.5 未动；已清理 target/node_modules/dist/Android build/.gradle/buildSrc/build/tauri.properties/full-regression/日志，AudioGo 目录 808.7 MB，git 干净。发版前门禁（PC 8 核满载 30 秒 + 手机真机真实链路 + 24 小时浸泡）保留到未来真正发版时执行。
+
 ## 2026-12-30（第六十二轮）— 4.5：修复电脑端高负载下串流一卡一卡，并彻查反复发版出问题的根因
 
 - **用户反馈/现场**：4.4 串流仍“一卡一卡”。PC 日志 `[AudioSend] Window` 出现 `max_recv_age_us=85–105ms`、`expired_recv_frames=5`、`max_queue_depth=9–10`，手机 `JitterMgr` `effective_target` 3→13–14，伴随 `skips=1–2`、`conceal_run=5–20`、`pitch_conceals`、`floor_frames=7`；高负载来自用户电脑同时运行 8 个满载进程、本机解析大日志等。Windows 输出保持静音但 WASAPI loopback 仍采集到非静音 SAPI 流，静音不是故障原因。
