@@ -1,0 +1,82 @@
+# AudioGo 基础重构计划（4.5 之后）
+
+> 触发：2026-12-30 用户质疑“为什么查漏补缺后还是一改一个版就出问题”。
+> 原则：**停止在旧地基上按症状打补丁；先按职责重砌地基，小步重构、每步回归；用户正在使用的 4.5 安装版不动，重构只在本地分支推进，验证成熟前不发版。**
+
+## 为什么重构，而不是继续补
+
+- 3.7.1→4.5 七天内发了 16 个版本；12/15–29 共 109 个提交。“3.11 查漏补缺”当天又连发 4.0/4.1/4.2，次日 4.3/4.4，再下一日 4.5。
+- 复杂度集中在少数共享状态的巨型类：`GemaCastService.kt`（原 3,538 行）与 `MicrophoneCapture.kt`（原 2,281 行）；两个 Kotlin 文件占 Android Kotlin 代码约 64%，内含大量 `@Volatile`、`catch`、线程/Handler/Executor。
+- CI 与本地回归全绿仍挡不住真实场景 bug：模拟器只做安装/启动/卸载，覆盖不到 HyperOS 通知栏/媒体卡/蓝牙 SCO/眼镜链路，也没有 Windows WASAPI 满载测试。
+- 因此后续不再“修一个 bug 发一版”；单点修复先积累成批，架构收口和真实链路验收通过后再发布。
+
+## 目标结构
+
+### Android 麦克风采集（`MicrophoneCapture`）
+
+- `MicrophoneCapture` 只负责一次采集的生命周期编排：选路、AudioRecord、读帧、发送、让路重试。
+- 独立职责类：
+  - `MicrophoneCuePlayer`：提示音 PCM 合成、AudioTrack 生命周期、ready/stop cue 会话门控。
+  - `MicrophoneMediaVolume`：进程级 `STREAM_MUSIC` 静音/恢复所有权、代次（generation）保护、A2DP 恢复 hold 闸门、SCO 强制静音线程。
+  - `AutoMicDemandListener`（服务侧）：UDP 发现监听 socket/线程/包过滤与停机所有权。
+- 后续：把采集路由快照/恢复、蓝牙 SCO 握手等继续从 `MicrophoneCapture` 拆出；采集主循环只保留控制流。
+
+### Android 服务（`GemaCastService`）
+
+- 目标是把 3,000+ 行服务拆成可独立测试的协调器，而不是继续往同一个类加布尔标志：
+  - `AutoMicCoordinator`：自动麦克风完整状态机（enabled/armed/pcDemand/autoStarted/suppressed + 超时重试），状态变更串行化，主线程命令队列。
+  - `A2dpRouteRecoveryController`：A2DP 路由探测、恢复、hold 释放。
+  - `MediaSessionNotificationController`：通知栏按钮、MediaSession 占卡/让卡、媒体键回收。
+  - `AudioFocusController`：音频焦点与输出流重建。
+- 共享状态从散落 `@Volatile` 迁移为单一所有权 + 显式状态转换；跨线程入口统一投递到串行队列。
+
+### Windows 端（已完成 4.5 收口，保持不倒退）
+
+- WASAPI loopback 采集线程注册 MMCSS `Audio` + `AVRT_PRIORITY_HIGH`（失败回退 `TIME_CRITICAL`）。
+- 文件日志有界 channel + 后台写线程，队列满丢弃日志而不阻塞音频线程；进程 `AboveNormal`。
+- 任何改动必须保留满载回归数据。
+
+## 阶段与进度
+
+### Phase 1（2026-12-30 完成，本地分支 `refactor/foundation`，未推送、未发版）
+
+- 新增 `MicrophoneCuePlayer.kt`（312 行）：把 `launchReadyCue` / `buildCuePcm` / `playCue` 从 `MicrophoneCapture` 拆出；`MicrophoneCapture` 只注入 `captureReady`、`superseded`、`builtInSpeakerOutput`、`onBluetoothReadyPlayed` 四个事实。
+- 新增 `MicrophoneMediaVolume.kt`（367 行）：把进程级媒体音量静音/恢复、`mediaVolumeGeneration`、`mediaMuteOwner`、A2DP restore hold 全部收口到一个类；删除死代码 `ensureMediaAudibleForCue()`。
+- 新增 `AutoMicDemandListener.kt`（133 行）：把 UDP 发现监听 socket/线程、beacon 解析与配对过滤、防旧线程关闭新 socket 的所有权逻辑从 `GemaCastService` 拆出；服务只保留 `onDemand` 回调投递到主 Handler。
+- 新增测试：`MicrophoneCuePlayerTest.kt`（3 项，PCM 长度/峰值/尾静音/ack）、`AutoMicDemandListenerTest.kt`（2 项，配对过滤）。
+- 验证：`gradle :app:testUniversalDebugUnitTest --no-daemon` **58 tests / 0 failed / 0 skipped**；Android Kotlin 编译通过。
+- 行数变化：`MicrophoneCapture.kt` 2,281 → 1,637（-644）；`GemaCastService.kt` 3,538 → 3,471（净值，新增 listener 字段后仍减少 67；Phase 2a 后进一步降到 3,310）。
+- 桌面已安装的 4.5 未改动、未重启；未推送远程、未发版。
+
+### Phase 2a（2026-12-30 完成，本地分支 `refactor/foundation`）
+
+- 新增 `AutoMicState.kt`（59 行）：不可变 `AutoMicState(enabled, armed, pcDemand, autoStarted, suppressed)` 快照 + 纯转换 `AutoMicTransitions`（arm/armFromService/disarm/started/onDemand/manualStop/streamingStopped/shutdown），单测 `AutoMicStateTest` 5 项。
+- 新增 `AutoMicCoordinator.kt`（原 309 行，含接口与状态机）：成为自动麦唯一状态所有者；把 `GemaCastService` 里散落的 5 个 `@Volatile` 布尔、`lastAutoMicDemandAt`、`autoMicStartRetry*`、`autoMicDemandTimeout`、`handleAutoMicDemand`、`maybeStartAutoMicCapture`、`startAutoMicCaptureWhenReady`、`armAutoMicrophone`/`disarmAutoMicrophone` 全部收口；UDP listener 改为 coordinator 内部持有，demand 包和两个定时器统一投递到主 Handler，状态转换通过 `AutoMicTransitions` 并发布不可变快照。
+- `GemaCastService` 只保留薄包装 `armAutoMicrophone()/disarmAutoMicrophone()` 与构造时注入的 `AutoMicHost` 回调；`MainActivity` 读取的 `GemaCastService.microphoneAutoArmed / microphonePcDemand / microphoneAutoStarted / microphoneAutoSuppressed` 改为从 `microphoneAutoState` 快照读取（半状态不会暴露）。
+- 验证：`gradle :app:testUniversalDebugUnitTest --no-daemon` **63 tests / 0 failed / 0 skipped**；Android Kotlin 编译通过。
+- 行数变化：`GemaCastService.kt` 3,471 → 3,310（本轮 -161；相对原始 3,538 共 -228）；`MicrophoneCapture.kt` 1,637 不变。
+- 未改动：用户 4.5 安装版/手机 App、远程 main、Release；构建缓存已清。
+
+### Phase 2b/2c 范围决策（2026-12-30 收口）
+
+- 原计划继续把 A2DP 路由恢复、通知/媒体卡、音频焦点整块从 `GemaCastService` 硬拆出去；本轮评估后**不为了拆而拆**：这三块 4.5 刚做过真机/高负载验证（且用户当前 4.5 正常），没有新的状态串扰/竞态证据；一次搬 1,000+ 行跨生命周期代码会显著增加回归面，违背“不能越改越不稳”。
+- 本次基础收口已覆盖反复出问题的核心：自动麦五状态/定时器/监听归 `AutoMicCoordinator`，媒体静音所有权/A2DP hold 归 `MicrophoneMediaVolume`，提示音归 `MicrophoneCuePlayer`，UDP 发现归 `AutoMicDemandListener`，`MainActivity` 只读不可变 `AutoMicState`，每个修复配复现单测。
+- 后续若 A2DP 路由/通知媒体/音频焦点再出现真实 bug，按同样方式（先复现测试、再单独拆控制器）增量处理，不再为凑架构图预先大搬代码。
+
+### Phase 3 验证记录（2026-12-30）
+
+- 本地分支 `refactor/foundation`：`gradle :app:testUniversalDebugUnitTest --no-daemon` **63 tests / 0 failed / 0 skipped**。
+- 全量回归 `run-full-regression.ps1`：**11/11 PASS**（Prettier、ESLint 0 error/1 既有 warning、tsc、Bun 355 tests/777 expects、Vite build、rustfmt、clippy -D warnings、cargo test 701 passed/3 ignored、Android aarch64 check、Gradle JVM 63/0）。
+- 未发版：用户正在使用的 Windows 4.5（PID 10940，AboveNormal）和手机 4.5（versionName 4.5/4005000）未改动；未推送远程 main、未打 tag、未发 Release。发版前门禁（PC 8 核满载 30 秒 + 手机真机真实链路 + 24 小时浸泡）留给未来真正要发布重构版时执行，本轮不触发。
+
+### Phase 3（已按范围收口）
+
+- 每个 phase 均跑 `gradle :app:testUniversalDebugUnitTest` + Android Kotlin 编译；收口时已跑全量回归 11/11。
+- 发版前门禁保留到未来发版时：PC 8 核满载 30 秒冲击（0 过期帧/队列深度 ≤1）+ 手机真机真实链路脚本（后台/通知栏/媒体卡/眼镜/自动麦）+ 至少 24 小时浸泡；全部通过才发版。
+- 每个修复必须带“复现用例 + 相邻路径影响检查”；禁止再出现“改一处、立刻发一版”。
+
+## 操作约束
+
+- 不动用户电脑上的 4.5 安装版与正在使用的手机 App；只在本地源码分支开发。
+- 不改远程 main、不打 tag、不发 Release，直到重构验收完成并由用户确认进入发版。
+- 每阶段独立提交，提交信息写清“职责拆分/无行为变化/测试结果”。

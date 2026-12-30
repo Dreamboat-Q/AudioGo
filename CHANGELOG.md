@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.6 (2026-12-30)
+
+> 安卓端基础重构版：不改协议、不改交互，把反复出问题的共享状态从两个巨类里拆出来，收口到职责单一、可单测的协作类；自动麦状态改成单一所有权 + 不可变快照。PC 端沿用 4.5 的音频线程与异步日志修复，保持不倒退。
+
+### 重构
+
+- **提示音独立（`MicrophoneCuePlayer`）**：提示音 PCM 合成、AudioTrack 生命周期与“每会话只响一次”门控从 `MicrophoneCapture` 拆出，注入采集就绪/已被取代/内置扬声器/蓝牙提示已播四个事实。
+- **媒体静音单一所有者（`MicrophoneMediaVolume`）**：进程级媒体音量静音/恢复、代次保护、A2DP 恢复 hold、SCO 强制静音收口到一个类；删除无人调用的 `ensureMediaAudibleForCue()`。
+- **自动麦克风状态机（`AutoMicCoordinator` + `AutoMicState`）**：自动麦的 `enabled/armed/pcDemand/autoStarted/suppressed`、UDP 监听、450 ms demand 超时、启动重试、手动停止抑制和服务销毁全部由协调器单点管理；对外只发布不可变 `AutoMicState` 快照，`MainActivity` 只读快照。
+- **发现监听独立（`AutoMicDemandListener`）**：UDP socket/线程/过滤/关闭所有权收口，避免旧线程误关新 socket。
+- **体量与测试**：`GemaCastService.kt` 3,538 → 3,310 行，`MicrophoneCapture.kt` 2,281 → 1,637 行；新增 10 项 JVM 单测（Gradle JVM 合计 63 项）。内部 `4.6.0`，对外两位 `4.6`；协议与 4.5 兼容。
+
 ## 4.5 (2026-12-30)
 
 > 修复电脑端在重负载下偶发“声音一卡一卡”：收紧 PC 音频采集与发包线程的调度优先级，并把同步文件日志改成有界队列异步落盘，避免日志读写或桌面繁忙时拖住实时音频路径。协议无变化，兼容 4.4/4.3/4.2/4.1。
