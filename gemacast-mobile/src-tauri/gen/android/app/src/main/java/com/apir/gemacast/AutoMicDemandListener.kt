@@ -73,17 +73,21 @@ internal class AutoMicDemandListener(
             listenerSocket = null
         }
         listenerThread = null
+        // Capture the UDP port outside the DatagramSocket.apply block: inside
+        // apply, an unqualified `port` resolves to DatagramSocket.getPort(),
+        // which is -1 before bind().
+        val listenPort = port
         val thread = Thread({
             var boundSocket: DatagramSocket? = null
             try {
                 val socket = DatagramSocket(null).apply {
                     reuseAddress = true
-                    bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), port))
+                    bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), listenPort))
                     soTimeout = 1000
                 }
                 boundSocket = socket
                 listenerSocket = socket
-                Log.i(TAG, "Auto microphone listening on UDP $port")
+                Log.i(TAG, "Auto microphone listening on UDP $listenPort")
                 val buffer = ByteArray(2048)
                 while (isArmed() && listenerSocket === socket && !socket.isClosed) {
                     val packet = DatagramPacket(buffer, buffer.size)
