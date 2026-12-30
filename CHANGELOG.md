@@ -2,6 +2,16 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.6.1 (2026-12-30)
+
+> 紧急修复 4.6 自动麦克风监听启动即退出，导致电脑端需要麦克风时手机不采集、提示音也不响（音频播放正常）
+
+### 修复
+
+- `AutoMicDemandListener.ensureRunning()` 中 `DatagramSocket(null).apply { bind(... port) }` 的 `port` 被接收者 `DatagramSocket.getPort()` 遮蔽，未绑定前返回 `-1`，`InetSocketAddress` 抛 `IllegalArgumentException: port out of range:-1`，监听线程启动即退出。改为在 `apply` 外捕获 `val listenPort = port`，并用它绑定和打日志。
+- 补回归测试 `listenerActuallyBindsAndDeliversDemandBeacon`：真实创建 UDP socket、绑定临时端口、发送 `micDemand` 信标并断言收到；Gradle JVM 单测 64 项全过（另为 JVM 单测补 `org.json` 测试依赖与 `unitTests.isReturnDefaultValues = true`，让 `org.json`/`Log` 在本地单测可运行）。
+- 4.6 其余重构（提示音、媒体静音、自动麦状态机）行为不变；仅 Android 端修复，PC 端保持 4.5/4.6 的音频线程与异步日志修复。
+
 ## 4.6 (2026-12-30)
 
 > 安卓端基础重构版：不改协议、不改交互，把反复出问题的共享状态从两个巨类里拆出来，收口到职责单一、可单测的协作类；自动麦状态改成单一所有权 + 不可变快照。PC 端沿用 4.5 的音频线程与异步日志修复，保持不倒退。
