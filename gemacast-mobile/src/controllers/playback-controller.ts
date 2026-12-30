@@ -4,7 +4,25 @@ import { tauriBridge } from '../core/tauri-bridge';
 import { useAppStore } from '../stores/app-store';
 
 export class PlaybackController {
+  private startInFlight: Promise<Result<true, GemaCastError>> | null = null;
+
+  /**
+   * Coalesce concurrent start requests. A notification-card tap can trigger
+   * reconnectFromTile() through both the IPC replay and Android's own
+   * visibility resume; both must observe one native resume instead of racing.
+   */
   async start(): Promise<Result<true, GemaCastError>> {
+    if (this.startInFlight) return this.startInFlight;
+    const pending = this.startOnce();
+    this.startInFlight = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.startInFlight === pending) this.startInFlight = null;
+    }
+  }
+
+  private async startOnce(): Promise<Result<true, GemaCastError>> {
     const currentStatus = useAppStore.getState().status;
     if (currentStatus === Status.Playing || currentStatus === Status.Connected) return ok(true);
 

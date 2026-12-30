@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.7 (2026-12-30)
+
+> 修复暂停后播放器卡片变成普通小通知、点通知进主界面不自动连；对外版本号统一两位
+
+### 修复
+
+- **暂停保留播放器卡片**：暂停接管增加 1 秒稳定期（忽略自身输出停止/静音回收轨带来的配置抖动），并要求“其他 App 正在播”的 `USAGE_MEDIA` 配置连续存活 700 ms 才让出 MediaStyle；AudioGo 单独暂停/待命时保留系统播放器暂停卡片与播放按钮，不再退化成普通小通知。
+- **点通知/卡片自动恢复重连**：通知与 MediaSession 的打开 Intent 改为专用 `OPEN_PLAYER` 动作；`MainActivity` 在冷/热启动时通过 IPC 重放 `TILE_START`（冷启动重试，原生确认 PLAYING 即停），`reconnectFromTile()` 处理 Paused→恢复、Idle/Listening→重连；后端暂停会话被接管时状态显示为 Paused（而非 Connected）；`PlaybackController.start()` 合并并发恢复请求，避免通知点击与可见性恢复重复触发。
+- **两位公开版本号**：PC 托盘/崩溃日志的 `display_version()` 始终截取 `major.minor`（`4.7.0` / `4.6.2` → `4.7` / `4.6`），安卓设置页使用同一规则；内部 semver `4.7.0`，Android `versionName=4.7`、`versionCode=4007000`，NSIS 卸载项 `DisplayVersion=4.7`，Release/tag/资产文件名统一 `4.7` / `v4.7`。
+- **自动麦结束后不再停在蓝牙通话窄带**：抽出纯策略 `A2dpRoutePolicy`，A2DP 路由等待、提前开闸、profile 校验与旧版重连校验都要求蓝牙 SCO 已真正退出（`isBluetoothScoOn=false`），而不只看 `MODE_NORMAL` 和 A2DP 出现在设备列表；检测到停麦后残留 SCO 时主动 `stopBluetoothSco`/清除通信设备等待其释放，且在 SCO 未退出前不重建输出，避免声音被绑回 HFP 窄带后“人声清楚、背景音一卡一卡像降噪”。新增 5 项 JVM 单测锁定各道闸门。
+- 新增前端 `displayVersion` / 并发 start 合并 / 暂停会话接管测试，更新 Rust `display_version` 测试；协议与 4.6.x 兼容。
+
 ## 4.6.2 (2026-12-30)
 
 > 修复电脑重启或电脑端 AudioGo 重启后手机自动暂停：只有断开 Wi-Fi 才降为暂停/休眠

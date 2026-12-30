@@ -442,6 +442,38 @@ describe('reconnectOnAppOpen', () => {
     expect(invokeCalls.some((c) => c.cmd === 'connect_to_streamer')).toBe(false);
     expect(invokeCalls.some((c) => c.cmd === 'kill_playback')).toBe(false);
   });
+  it('adopts a paused backend session as Paused so a notification tap can resume it', async () => {
+    setupInvokeMock({
+      get_connection_status: WIFI_AVAILABLE,
+      get_active_session: {
+        deviceId: 'pc-1',
+        targetIp: '192.168.1.10',
+        isPlaying: false,
+        exclusiveMode: false,
+        exclusiveGranted: false,
+        bitrate: null,
+        networkLink: 'WiFi 5 GHz',
+      },
+      get_network_link_pair: null,
+      get_audio_sources: [[], { supportsProcessCapture: false }],
+      get_process_list: [],
+      start_audio_playback: '192.168.1.10',
+      connect_to_streamer: undefined,
+      kill_playback: undefined,
+    });
+    useAppStore.getState().init(makeDeviceInfo());
+
+    await reconnectOnAppOpen();
+
+    const state = useAppStore.getState();
+    expect(state.status).toBe(Status.Paused);
+    expect(state.connectedStreamer?.deviceId).toBe('pc-1');
+
+    await reconnectFromTile();
+
+    expect(invokeCalls.some((c) => c.cmd === 'start_audio_playback')).toBe(true);
+    expect(useAppStore.getState().status).not.toBe(Status.Paused);
+  });
 });
 
 describe('reconnectFromTile', () => {

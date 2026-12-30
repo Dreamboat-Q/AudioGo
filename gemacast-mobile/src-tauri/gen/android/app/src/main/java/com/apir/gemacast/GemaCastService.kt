@@ -127,6 +127,12 @@ class GemaCastService : Service() {
          * focus back in a loop.
          */
         private const val FOCUS_RECOVERY_TIMEOUT_MS = 12_000L
+        /** Let our own paused output disappear before looking for other media. */
+        private const val PAUSED_YIELD_SETTLE_MS = 1_000L
+        /** Require another app's playback config to persist across two checks. */
+        private const val PAUSED_YIELD_CONFIRM_MS = 700L
+        /** Ignore config churn around our short silent media-button reclaim track. */
+        private const val SELF_PLAYBACK_SUPPRESS_MS = 2_000L
     }
 
     inner class LocalBinder : Binder() {
@@ -197,17 +203,20 @@ class GemaCastService : Service() {
     private var screenOffReceiver: BroadcastReceiver? = null
     private var audioPlaybackCallback: AudioManager.AudioPlaybackCallback? = null
     /**
-     * True while AudioGo is paused/idle and another app is playing media.
-     *
-     * HyperOS picks its media card from apps that post a MediaStyle notification.
-     * If AudioGo keeps MediaStyle while paused, pausing a music app makes HyperOS
-     * fall back to AudioGo's paused card instead of keeping the music app's paused
-     * card. Dropping MediaStyle (keeping the ordinary foreground notification and
-     * live MediaSession for glasses double-tap) yields the media card to the app
-     * that is actually playing. Cleared as soon as AudioGo starts playing again.
+     * True only after another app's USAGE_MEDIA playback has stayed active
+     * long enough to be real (not our own pause/reclaim transition), while
+     * AudioGo is paused. Dropping MediaStyle then keeps HyperOS from falling
+     * back to AudioGo's paused card after the other app pauses. Paused AudioGo
+     * by itself always keeps its own MediaStyle player card.
      */
     private var yieldedToOtherMedia = false
     private var mediaYieldCheckRunnable: Runnable? = null
+    /** Elapsed time when AudioGo last entered paused; resets only on play->pause. */
+    private var pausedAtElapsed = 0L
+    /** First time a candidate other-app playback config was seen while paused. */
+    private var pausedYieldCandidateAt = 0L
+    /** Ignore playback-config callbacks caused by our own pause/reclaim track. */
+    private var suppressYieldUntilElapsed = 0L
     /** True around our own silent AudioTrack used to reclaim the media-button route. */
     @Volatile private var mediaButtonReclaimTrackActive = false
     /** Last non-zero STREAM_MUSIC index seen in normal mode, for route-return recovery. */
@@ -218,7 +227,10 @@ class GemaCastService : Service() {
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
     private val scope = CoroutineScope(Dispatchers.IO)
 
-    private var isPlayingState = true
+    @Volatile private var isPlayingState = true
+
+    /** Read by MainActivity's notification-open resume loop on a worker thread. */
+    fun isPlayingNow(): Boolean = isPlayingState
     /** Pure focus-interruption guard; see AudioFocusGuard. */
     private val audioFocusGuard = AudioFocusGuard()
     /** True while this service owns an AudioFocusRequest. */
@@ -286,15 +298,26 @@ class GemaCastService : Service() {
         if (audioPlaybackCallback != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val callback = object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-                // Ignore config churn caused by our own short silent reclaim track.
-                // Re-check slightly later in case another app started during the
-                // reclaim window; its start callback must not be dropped.
-                if (mediaButtonReclaimTrackActive) {
-                    schedulePausedYieldCheck("playback_changed_self_track", 900L)
+                val now = SystemClock.elapsedRealtime()
+                // Ignore config churn caused by our own pause/reclaim track. Do not
+                // decide during the settle window: the audio server may still list
+                // our own stream for a moment after it was paused, which used to
+                // make every pause look like "another app is playing" and strip the
+                // paused AudioGo player card.
+                if (mediaButtonReclaimTrackActive || now < suppressYieldUntilElapsed) {
+                    if (!isPlayingState && !yieldedToOtherMedia) {
+                        val remaining = maxOf(300L, suppressYieldUntilElapsed - now)
+                        schedulePausedYieldCheck("playback_changed_self_track", remaining)
+                    }
+                    if (yieldedToOtherMedia && !isPlayingState && mediaSession != null) {
+                        scheduleMediaButtonReclaim("other_media_stopped", 900L)
+                    }
                     return
                 }
                 // Only a paused/idle AudioGo yields. While playing we own the card.
-                schedulePausedYieldCheck("playback_changed", 120L)
+                if (!isPlayingState && !yieldedToOtherMedia) {
+                    schedulePausedYieldCheck("playback_changed", 250L)
+                }
                 if (yieldedToOtherMedia && !isPlayingState && mediaSession != null) {
                     // Music paused: reclaim the headset/media-button route the
                     // same way screen-off and reconnect already do, so a glasses
@@ -324,20 +347,42 @@ class GemaCastService : Service() {
     }
 
     private fun evaluatePausedYield(reason: String) {
-        if (serviceDestroyed) return
+        if (serviceDestroyed || isPlayingState || yieldedToOtherMedia) return
+        val now = SystemClock.elapsedRealtime()
+        val settleUntil = maxOf(pausedAtElapsed + PAUSED_YIELD_SETTLE_MS, suppressYieldUntilElapsed)
+        if (now < settleUntil) {
+            schedulePausedYieldCheck(reason, settleUntil - now)
+            return
+        }
         val usages = try {
             audioManager.activePlaybackConfigurations
                 .mapNotNull { it.audioAttributes?.usage }
         } catch (_: Exception) {
             emptyList()
         }
-        // `isMusicActive` stays true for a moment after our own track pauses and
-        // even reports true with no active configs on HyperOS. Require a real
-        // other-app playback configuration with USAGE_MEDIA instead.
+        // Public activePlaybackConfigurations only includes actively playing,
+        // unmuted players, so a cleanly paused AudioGo stream is absent. Requiring
+        // the config to stay active for a confirmation window still filters out
+        // transient teardown/reclaim churn and a pausing app's lingering entry.
+        val hasActiveMediaPlayback = usages.any { it == AudioAttributes.USAGE_MEDIA }
+        if (!hasActiveMediaPlayback) {
+            pausedYieldCandidateAt = 0L
+            return
+        }
+        if (pausedYieldCandidateAt == 0L) {
+            pausedYieldCandidateAt = now
+            schedulePausedYieldCheck(reason, PAUSED_YIELD_CONFIRM_MS)
+            return
+        }
+        val remainingConfirmMs = PAUSED_YIELD_CONFIRM_MS - (now - pausedYieldCandidateAt)
+        if (remainingConfirmMs > 0L) {
+            schedulePausedYieldCheck(reason, remainingConfirmMs)
+            return
+        }
         if (!NotificationUpdatePolicy.shouldYieldPausedCard(
                 isPlayingState,
                 yieldedToOtherMedia,
-                usages.any { it == AudioAttributes.USAGE_MEDIA },
+                hasActiveMediaPlayback,
             )
         ) {
             return
@@ -349,6 +394,7 @@ class GemaCastService : Service() {
             abortPermanentFocusRecovery("other media playing")
         }
         yieldedToOtherMedia = true
+        pausedYieldCandidateAt = 0L
         logMediaKey(
             "yield panel to other media reason=$reason paused=true " +
                 "usages=${activePlaybackUsages()}"
@@ -447,6 +493,10 @@ class GemaCastService : Service() {
                 if (isPlayingState) return@launch
                 var track: AudioTrack? = null
                 mediaButtonReclaimTrackActive = true
+                suppressYieldUntilElapsed = maxOf(
+                    suppressYieldUntilElapsed,
+                    SystemClock.elapsedRealtime() + SELF_PLAYBACK_SUPPRESS_MS,
+                )
                 try {
                     val sampleRate = 16000
                     val minBuffer = AudioTrack.getMinBufferSize(
@@ -712,7 +762,31 @@ class GemaCastService : Service() {
             // The background AudioService rebuilds now or defers until explicit user resume.
             // The restore hold stays in place until the A2DP profile verify (or
             // legacy bounce verify) confirms the rebuilt route is really stable.
-            sendUdpCommand("OUTPUT_ROUTE_CHANGED")
+            val scoOn = isBluetoothScoActive()
+            if (!mediaRestoreHeld || A2dpRoutePolicy.canRebuildPlayback(
+                    audioManager.mode == AudioManager.MODE_NORMAL,
+                    a2dpActive,
+                    scoOn,
+                )
+            ) {
+                sendUdpCommand("OUTPUT_ROUTE_CHANGED")
+            } else {
+                if (scoOn &&
+                    A2dpRoutePolicy.isStaleSco(
+                        audioManager.mode == AudioManager.MODE_NORMAL,
+                        scoOn,
+                        isBluetoothMicBusy(),
+                    )
+                ) {
+                    clearStaleBluetoothSco("output route check")
+                    scheduleOutputDeviceCheck(220L, force = true)
+                }
+                Log.i(
+                    "GemaCastMic",
+                    "Output route rebuild deferred while mic restore hold active: " +
+                        "a2dp=$a2dpActive mode=${audioManager.mode} scoOn=$scoOn",
+                )
+            }
         }
         outputDeviceCheck = check
         outputDeviceCheckForcePending = force
@@ -797,13 +871,19 @@ class GemaCastService : Service() {
             } else -1
             val a2dpActive = hasA2dpOutput()
             val mode = audioMode()
-            val ok = state == BluetoothProfile.STATE_CONNECTED &&
-                a2dpActive && mode == AudioManager.MODE_NORMAL
+            val scoOn = isBluetoothScoActive()
+            val ok = A2dpRoutePolicy.shouldOpenGate(
+                profileConnected = state == BluetoothProfile.STATE_CONNECTED,
+                a2dpListed = a2dpActive,
+                modeNormal = mode == AudioManager.MODE_NORMAL,
+                scoOn = scoOn,
+                micBusy = isBluetoothMicBusy(),
+            )
             if (!ok) {
                 Log.i(
                     "GemaCastMic",
                     "A2DP early gate open deferred: state=${a2dpConnectionStateName(state)} " +
-                        "a2dp=$a2dpActive mode=$mode attempt=$attempt",
+                        "a2dp=$a2dpActive mode=$mode scoOn=$scoOn attempt=$attempt",
                 )
                 return@Runnable
             }
@@ -1019,6 +1099,32 @@ class GemaCastService : Service() {
         audioManager.mode
     } catch (_: Exception) {
         AudioManager.MODE_NORMAL
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isBluetoothScoActive(): Boolean = try {
+        audioManager.isBluetoothScoOn
+    } catch (_: Exception) {
+        false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun clearStaleBluetoothSco(reason: String) {
+        try {
+            audioManager.stopBluetoothSco()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                audioManager.isBluetoothScoOn = false
+            }
+        } catch (error: Exception) {
+            Log.w("GemaCastMic", "Could not stop stale Bluetooth SCO ($reason)", error)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                audioManager.clearCommunicationDevice()
+            } catch (error: Exception) {
+                Log.w("GemaCastMic", "Could not clear stale communication device ($reason)", error)
+            }
+        }
     }
 
     private fun hasA2dpOutput(): Boolean = try {
@@ -1238,11 +1344,17 @@ class GemaCastService : Service() {
             val mediaMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 try { audioManager.isStreamMute(AudioManager.STREAM_MUSIC) } catch (_: Exception) { false }
             } else false
-            val ok = a2dpActive && mode == AudioManager.MODE_NORMAL
+            val scoOn = isBluetoothScoActive()
+            val ok = A2dpRoutePolicy.legacyVerifyOk(
+                a2dpListed = a2dpActive,
+                modeNormal = mode == AudioManager.MODE_NORMAL,
+                scoOn = scoOn,
+            )
             Log.i(
                 "GemaCastMic",
                 "A2DP post-mic verify ok=$ok attempt=$a2dpBounceAttempts " +
-                    "a2dp=$a2dpActive mode=$mode mediaVol=$mediaVolume muted=$mediaMuted",
+                    "a2dp=$a2dpActive mode=$mode scoOn=$scoOn " +
+                    "mediaVol=$mediaVolume muted=$mediaMuted",
             )
             if (ok) {
                 val verifiedAttempt = a2dpBounceAttempts
@@ -1573,16 +1685,24 @@ class GemaCastService : Service() {
         val a2dpListed = hasA2dpOutput()
         val sawAbsentNow = sawAbsent || !a2dpListed
         val mode = audioMode()
+        val modeNormal = mode == AudioManager.MODE_NORMAL
+        val scoOn = isBluetoothScoActive()
+        val micBusy = isBluetoothMicBusy()
+        if (A2dpRoutePolicy.isStaleSco(modeNormal, scoOn, micBusy) && waitedMs % 800L == 0L) {
+            Log.i(
+                "GemaCastMic",
+                "Stale Bluetooth SCO still active after mic (waited=${waitedMs}ms); clearing before A2DP rebuild",
+            )
+            clearStaleBluetoothSco("post-mic A2DP wait")
+        }
         if (waitedMs > 0L && waitedMs % 800L == 0L) {
-            @Suppress("DEPRECATION")
-            val scoOn = try { audioManager.isBluetoothScoOn } catch (_: Exception) { false }
             Log.i(
                 "GemaCastMic",
                 "A2DP route wait ${waitedMs}ms listed=$a2dpListed sawAbsent=$sawAbsentNow " +
-                    "mode=$mode scoOn=$scoOn micBusy=${isBluetoothMicBusy()}",
+                    "mode=$mode scoOn=$scoOn micBusy=$micBusy",
             )
         }
-        if (a2dpListed && sawAbsentNow && mode == AudioManager.MODE_NORMAL && !isBluetoothMicBusy()) {
+        if (A2dpRoutePolicy.shouldRebuild(a2dpListed, sawAbsentNow, modeNormal, scoOn, micBusy)) {
             Log.i(
                 "GemaCastMic",
                 "A2DP route ready after ${waitedMs} ms post-reconnect; rebuilding output",
@@ -1600,8 +1720,11 @@ class GemaCastService : Service() {
             Log.w(
                 "GemaCastMic",
                 "A2DP route not ready after ${waitedMs} ms post-reconnect " +
-                    "(listed=$a2dpListed sawAbsent=$sawAbsentNow mode=$mode); rebuilding anyway",
+                    "(listed=$a2dpListed sawAbsent=$sawAbsentNow mode=$mode scoOn=$scoOn); rebuilding anyway",
             )
+            if (A2dpRoutePolicy.isStaleSco(modeNormal, scoOn, micBusy)) {
+                clearStaleBluetoothSco("post-mic A2DP wait timeout")
+            }
             a2dpPostReconnectSettleUntil = SystemClock.uptimeMillis() + 2_500L
             scheduleOutputDeviceCheck(0L, force = true)
             scheduleEarlyOutputGateOpen(token, attempt)
@@ -1640,19 +1763,24 @@ class GemaCastService : Service() {
             } else false
             val a2dpActive = hasA2dpOutput()
             val mode = audioMode()
+            val scoOn = isBluetoothScoActive()
             val mediaVolume = try {
                 audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
             } catch (_: Exception) { -1 }
             val mediaMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 try { audioManager.isStreamMute(AudioManager.STREAM_MUSIC) } catch (_: Exception) { false }
             } else false
-            val ok = state == BluetoothProfile.STATE_CONNECTED &&
-                a2dpActive && mode == AudioManager.MODE_NORMAL
+            val ok = A2dpRoutePolicy.verifyOk(
+                profileConnected = state == BluetoothProfile.STATE_CONNECTED,
+                a2dpListed = a2dpActive,
+                modeNormal = mode == AudioManager.MODE_NORMAL,
+                scoOn = scoOn,
+            )
             Log.i(
                 "GemaCastMic",
                 "A2DP profile verify ok=$ok state=${a2dpConnectionStateName(state)} " +
-                    "playing=$playing a2dp=$a2dpActive mode=$mode mediaVol=$mediaVolume " +
-                    "muted=$mediaMuted attempt=$attempt",
+                    "playing=$playing a2dp=$a2dpActive mode=$mode scoOn=$scoOn " +
+                    "mediaVol=$mediaVolume muted=$mediaMuted attempt=$attempt",
             )
             if (ok) {
                 a2dpReconnectAttempts = 0
@@ -1722,11 +1850,14 @@ class GemaCastService : Service() {
 
     // Creates the media session if this service is not currently holding one.
     // Idempotent — the START branch may arrive repeatedly for one stream.
+    private fun playerOpenIntent(): Intent = Intent(this, MainActivity::class.java).apply {
+        action = MainActivity.ACTION_OPEN_PLAYER
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+    }
+
     private fun ensureMediaSession(): MediaSessionCompat {
         mediaSession?.let { return it }
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
+        val openIntent = playerOpenIntent()
         val pendingOpenIntent = PendingIntent.getActivity(
             this, 0, openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -1845,15 +1976,24 @@ class GemaCastService : Service() {
     private fun updatePlaybackState(playing: Boolean) {
         // No session means no stream: nothing to render, nothing to update.
         val session = mediaSession ?: return
+        val wasPlaying = isPlayingState
         isPlayingState = playing
         publishPlaybackState(session, playing)
         if (isRunning) {
             buildAndShowNotification()
         }
         if (!playing) {
-            // Let our own output settle first; if another app is audibly playing
-            // music afterwards, drop MediaStyle and yield the media card.
-            schedulePausedYieldCheck("paused", 450L)
+            if (wasPlaying || pausedAtElapsed == 0L) {
+                pausedAtElapsed = SystemClock.elapsedRealtime()
+                pausedYieldCandidateAt = 0L
+            }
+            // Keep the paused MediaStyle player card until another app's active
+            // playback config persists past the settle + confirmation windows.
+            schedulePausedYieldCheck("paused", PAUSED_YIELD_SETTLE_MS)
+        } else {
+            cancelMediaYieldCheck()
+            pausedAtElapsed = 0L
+            pausedYieldCandidateAt = 0L
         }
     }
 
@@ -2743,9 +2883,7 @@ class GemaCastService : Service() {
             }
             return
         }
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
+        val openIntent = playerOpenIntent()
         val pendingOpenIntent = PendingIntent.getActivity(
             this, 0, openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -3035,6 +3173,8 @@ class GemaCastService : Service() {
         cancelFocusRecovery()
         cancelMediaYieldCheck()
         yieldedToOtherMedia = false
+        pausedAtElapsed = 0L
+        pausedYieldCandidateAt = 0L
         mediaControlEpoch += 1
         audioFocusGuard.onPlayingConfirmed()
         sourceIdle = false
@@ -3074,6 +3214,8 @@ class GemaCastService : Service() {
         cancelMediaYieldCheck()
         cancelIdleStop()
         yieldedToOtherMedia = false
+        pausedAtElapsed = 0L
+        pausedYieldCandidateAt = 0L
         mediaControlEpoch += 1
         audioFocusGuard.onStopped()
         abandonAudioFocus()
@@ -3113,10 +3255,14 @@ class GemaCastService : Service() {
         releaseMulticastLock()
         logDebugMulticastLockState("STOPPED")
         isPlayingState = false
+        cancelMediaYieldCheck()
+        yieldedToOtherMedia = false
+        pausedAtElapsed = SystemClock.elapsedRealtime()
+        pausedYieldCandidateAt = 0L
         session.isActive = true
         publishPlaybackState(session, playing = false)
         buildAndShowNotification()
-        schedulePausedYieldCheck("dormant", 450L)
+        schedulePausedYieldCheck("dormant", PAUSED_YIELD_SETTLE_MS)
         scheduleIdleStop()
         android.util.Log.i("AudioGoLockTest", "SERVICE event=dormant retentionMs=$IDLE_RETENTION_MS")
     }
@@ -3153,6 +3299,8 @@ class GemaCastService : Service() {
         cancelFocusRecovery()
         cancelMediaYieldCheck()
         yieldedToOtherMedia = false
+        pausedAtElapsed = 0L
+        pausedYieldCandidateAt = 0L
         audioFocusGuard.onStopped()
         cancelIdleStop()
         releaseMediaRestoreHoldNow("stopStreaming")
