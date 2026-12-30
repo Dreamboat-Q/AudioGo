@@ -155,6 +155,7 @@ pub fn run() {
             services::audio::commands::sync_native_playback_paused,
             services::audio::commands::notify_streaming_stopped,
             services::audio::commands::kill_playback,
+            services::audio::commands::enter_pc_reconnect,
             services::audio::commands::update_jitter_config,
             services::audio::commands::get_audio_sources,
             services::audio::commands::change_audio_source,

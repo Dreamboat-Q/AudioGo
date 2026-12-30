@@ -540,6 +540,13 @@ export class ConnectionController {
     store.getState().setDiscoveredStreamers(list);
 
     if (state.connectedStreamer?.deviceId === deviceId) {
+      // A connected PC timing out on Presence while Wi-Fi is up is the same
+      // PC-only loss as a playback timeout (PC reboot / app restart). Route it
+      // through hot reconnect instead of kill_playback so it never auto-pauses.
+      if (state.status === Status.Connected || state.status === Status.Playing) {
+        void this.linkLost('pc');
+        return;
+      }
       store.getState().displayError(GemaCastError.streamerTimeout());
       store.getState().patch({
         connectionHealth: 'lost',
@@ -784,7 +791,13 @@ export class ConnectionController {
     this.startLinkRefresh();
   }
 
-  async linkLost() {
+  /**
+   * Link loss reason. `wifi` is leaving the LAN (allowed to auto-pause/sleep
+   * until the home network returns). `pc` is the PC rebooting/restarting while
+   * Wi-Fi is still up: keep the native session hot and PLAYING so it does not
+   * auto-pause and resumes as soon as the PC reappears, even with the screen off.
+   */
+  async linkLost(reason: 'pc' | 'wifi' = 'pc') {
     const state = store.getState();
     if (
       state.status === Status.Listening ||
@@ -793,8 +806,11 @@ export class ConnectionController {
     ) {
       return;
     }
+    if (reason === 'pc' && state.status === Status.Reconnecting) return;
 
     const streamer = state.connectedStreamer ?? state.lastConnectedStreamer;
+    const keepHot =
+      reason === 'pc' && (state.status === Status.Playing || state.status === Status.Connected);
 
     store.getState().patch({
       connectedStreamer: null,
@@ -804,7 +820,7 @@ export class ConnectionController {
       discoveredStreamers: streamer
         ? state.discoveredStreamers.filter((candidate) => candidate.deviceId !== streamer.deviceId)
         : state.discoveredStreamers,
-      status: Status.Listening,
+      status: keepHot ? Status.Reconnecting : Status.Listening,
       connectionHealth: 'lost',
       reconnectAttempts: 0,
       // Link loss is not an intentional user suspension. Keep auto-discovery
@@ -813,11 +829,17 @@ export class ConnectionController {
     });
     store.getState().resetMetrics();
 
-    // Do not call notify_streaming_stopped here: it forces the Android service
-    // to STOPPED and would wipe the paused/dormant notification. kill_playback
-    // itself decides between STOPPED (explicit pause/disconnect) and PAUSED
-    // (playing intent remembered for background auto-resume).
-    await tauriBridge.killPlayback().catch(console.warn);
+    if (keepHot) {
+      // Never call kill_playback here: that syncs PAUSED/dormant and drops the
+      // wake lock, so a PC reboot auto-pauses the phone and the returning PC
+      // is not heard until the user wakes the screen. `enter_pc_reconnect`
+      // tears down only the dead stream and keeps the native session hot.
+      await tauriBridge.enterPcReconnect().catch(console.warn);
+    } else {
+      // Wi-Fi loss / explicit pause: remember the PC but allow the native
+      // session to go dormant (PAUSED) until the home Wi-Fi returns.
+      await tauriBridge.killPlayback().catch(console.warn);
+    }
 
     if (!streamer) return;
 
@@ -850,14 +872,24 @@ export class ConnectionController {
     );
     if (!discoveredStreamer) {
       // Keep listening. The next discovery event will trigger the normal
-      // auto-reconnect path using the newly advertised address.
-      store.getState().patch({ status: Status.Listening, isSuspended: false });
+      // auto-reconnect path using the newly advertised address. Preserve the
+      // hot-reconnect status so the UI never falls back to a paused/dormant card.
+      store.getState().patch({
+        status: state.status === Status.Reconnecting ? Status.Reconnecting : Status.Listening,
+        isSuspended: false,
+      });
       console.info('Link recovered; waiting for fresh PC discovery before reconnecting');
       return;
     }
 
     console.info(`Link recovered (PC still had us registered: ${deviceRegistered})`);
     this.autoReconnectNextAttemptAt = 0;
+    if (state.status === Status.Reconnecting) {
+      // scheduleAutoReconnect() only drives Listening/Idle; step through
+      // Listening for this JS-side fallback. Rust's own auto-resume remains
+      // the primary path, and connect_to_streamer is idempotent if both race.
+      store.getState().patch({ status: Status.Listening });
+    }
     this.scheduleAutoReconnect(0);
   }
 

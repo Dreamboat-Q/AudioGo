@@ -31,6 +31,7 @@ beforeEach(() => {
     connect_to_streamer: undefined,
     disconnect_from_streamer: undefined,
     kill_playback: undefined,
+    enter_pc_reconnect: undefined,
     notify_streaming_stopped: undefined,
     get_audio_sources: [[], { supportsProcessCapture: false }],
     get_process_list: [],
@@ -50,6 +51,7 @@ function setupPairedProbe(deviceId: string) {
     connect_to_streamer: undefined,
     disconnect_from_streamer: undefined,
     kill_playback: undefined,
+    enter_pc_reconnect: undefined,
     notify_streaming_stopped: undefined,
     get_audio_sources: [[], { supportsProcessCapture: false }],
     get_process_list: [],
@@ -525,24 +527,28 @@ describe('handleStreamerTimeout', () => {
     expect(useAppStore.getState().discoveredStreamers).toHaveLength(0);
   });
 
-  it('enters Listening when connected streamer times out', () => {
+  it('routes a connected PC timeout through hot reconnect instead of pausing', () => {
     const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
     useAppStore.getState().patch({
       connectedStreamer: streamer,
       lastConnectedStreamer: streamer,
       discoveredStreamers: [streamer],
-      status: Status.Connected,
+      status: Status.Playing,
     });
     handleStreamerTimeout('pc-1');
-    expect(useAppStore.getState().status).toBe(Status.Listening);
+    expect(useAppStore.getState().status).toBe(Status.Reconnecting);
     expect(useAppStore.getState().connectedStreamer).toBeNull();
+    expect(useAppStore.getState().lastConnectedStreamer?.deviceId).toBe('pc-1');
+    expect(invokeCalls.find((c) => c.cmd === 'enter_pc_reconnect')).toBeTruthy();
+    expect(invokeCalls.find((c) => c.cmd === 'kill_playback')).toBeUndefined();
   });
 
-  it('sets a streamerTimeout error', () => {
+  it('still surfaces a timeout for a non-playing session', () => {
     const streamer = makeDiscoveredStreamer({ deviceId: 'pc-1' });
     useAppStore.getState().patch({
       connectedStreamer: streamer,
       discoveredStreamers: [streamer],
+      status: Status.Paused,
     });
     handleStreamerTimeout('pc-1');
     expect(useAppStore.getState().error?.code).toBe(ErrorCode.NETWORK_STREAMER_TIMEOUT);
@@ -594,7 +600,7 @@ describe('handleLinkLost', () => {
     expect((call?.args as Record<string, unknown>).ip).toBe('10.0.0.7');
   });
 
-  it('never forgets the streamer — recovery has to have something to reconnect to', async () => {
+  it('keeps the native session hot and never auto-pauses on a PC-only link loss', async () => {
     const streamer = makeDiscoveredStreamer();
     useAppStore.getState().patch({
       connectedStreamer: streamer,
@@ -606,9 +612,29 @@ describe('handleLinkLost', () => {
 
     expect(useAppStore.getState().connectedStreamer).toBeNull();
     expect(useAppStore.getState().lastConnectedStreamer?.deviceId).toBe(streamer.deviceId);
-    expect(useAppStore.getState().status).toBe(Status.Listening);
+    expect(useAppStore.getState().status).toBe(Status.Reconnecting);
     expect(useAppStore.getState().isSuspended).toBe(false);
     expect(useAppStore.getState().discoveredStreamers).toHaveLength(0);
+    expect(invokeCalls.find((c) => c.cmd === 'enter_pc_reconnect')).toBeTruthy();
+    expect(invokeCalls.find((c) => c.cmd === 'kill_playback')).toBeUndefined();
+  });
+
+  it('still tears the session down into dormant Listening when Wi-Fi itself drops', async () => {
+    const streamer = makeDiscoveredStreamer();
+    useAppStore.getState().patch({
+      connectedStreamer: streamer,
+      lastConnectedStreamer: streamer,
+      status: Status.Playing,
+    });
+
+    await handleLinkLost('wifi');
+
+    expect(useAppStore.getState().connectedStreamer).toBeNull();
+    expect(useAppStore.getState().lastConnectedStreamer?.deviceId).toBe(streamer.deviceId);
+    expect(useAppStore.getState().status).toBe(Status.Listening);
+    expect(useAppStore.getState().isSuspended).toBe(false);
+    expect(invokeCalls.find((c) => c.cmd === 'kill_playback')).toBeTruthy();
+    expect(invokeCalls.find((c) => c.cmd === 'enter_pc_reconnect')).toBeUndefined();
   });
 
   it('tears the session down before arming the prober', async () => {
@@ -618,12 +644,12 @@ describe('handleLinkLost', () => {
 
     await handleLinkLost();
 
-    // kill_playback cancels recovery on the Rust side, so a prober armed
+    // enter_pc_reconnect cancels recovery on the Rust side, so a prober armed
     // before it would be aborted by the very teardown it followed.
-    const killIndex = invokeCalls.findIndex((c) => c.cmd === 'kill_playback');
+    const teardownIndex = invokeCalls.findIndex((c) => c.cmd === 'enter_pc_reconnect');
     const startIndex = invokeCalls.findIndex((c) => c.cmd === 'start_link_recovery');
-    expect(killIndex).toBeGreaterThanOrEqual(0);
-    expect(startIndex).toBeGreaterThan(killIndex);
+    expect(teardownIndex).toBeGreaterThanOrEqual(0);
+    expect(startIndex).toBeGreaterThan(teardownIndex);
   });
 
   it('does nothing when there was no live session to lose', async () => {
@@ -632,6 +658,18 @@ describe('handleLinkLost', () => {
     await handleLinkLost();
 
     expect(invokeCalls.find((c) => c.cmd === 'start_link_recovery')).toBeUndefined();
+  });
+
+  it('ignores a duplicate PC link-lost while already reconnecting', async () => {
+    const streamer = makeDiscoveredStreamer();
+    useAppStore.getState().patch({
+      lastConnectedStreamer: streamer,
+      status: Status.Reconnecting,
+    });
+
+    await handleLinkLost('pc');
+
+    expect(invokeCalls.find((c) => c.cmd === 'enter_pc_reconnect')).toBeUndefined();
   });
 });
 

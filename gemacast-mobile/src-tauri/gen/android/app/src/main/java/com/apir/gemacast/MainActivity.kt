@@ -479,7 +479,7 @@ class MainActivity : TauriActivity() {
     private fun handleDebugPlaybackServiceIntent(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION) return
         val action = intent.getStringExtra(DEBUG_PLAYBACK_ACTION_EXTRA) ?: return
-        if (action !in setOf("SYNC_PLAYING", "SYNC_PAUSED", "SYNC_STOPPED")) return
+        if (action !in setOf("SYNC_PLAYING", "SYNC_PAUSED", "SYNC_STOPPED", "SYNC_RECONNECTING")) return
         syncServiceState(action, isExclusive = false)
     }
 

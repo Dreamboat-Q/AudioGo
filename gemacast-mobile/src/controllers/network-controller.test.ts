@@ -29,6 +29,7 @@ beforeEach(() => {
     stop_listening_for_streamers: undefined,
     disconnect_from_streamer: undefined,
     kill_playback: undefined,
+    enter_pc_reconnect: undefined,
     notify_streaming_stopped: undefined,
   });
   useAppStore.getState().init(deviceInfo);
@@ -137,5 +138,48 @@ describe('NetworkController', () => {
     expect(state.lastConnectedStreamer?.deviceId).toBe(streamer.deviceId);
     expect(state.isSuspended).toBe(false);
     expect(state.updateDiscoveredStreamer(streamer)?.deviceId).toBe(streamer.deviceId);
+  });
+
+  it('does not auto-pause a hot-reconnecting session while Wi-Fi is still up', async () => {
+    const controller = new NetworkController();
+    await controller.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const streamer = makeDiscoveredStreamer();
+    useAppStore.getState().patch({
+      status: Status.Reconnecting,
+      connectedStreamer: null,
+      lastConnectedStreamer: streamer,
+      isSuspended: false,
+    });
+    invokeCalls.length = 0;
+
+    await controller.refresh();
+
+    expect(useAppStore.getState().status).toBe(Status.Reconnecting);
+    expect(invokeCalls.find((c) => c.cmd === 'kill_playback')).toBeUndefined();
+  });
+
+  it('closes a hot-reconnecting session only when Wi-Fi drops', async () => {
+    const controller = new NetworkController();
+    await controller.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const streamer = makeDiscoveredStreamer();
+    useAppStore.getState().patch({
+      status: Status.Reconnecting,
+      connectedStreamer: null,
+      lastConnectedStreamer: streamer,
+      isSuspended: false,
+    });
+    invokeCalls.length = 0;
+    wifiAvailable = false;
+
+    await controller.refresh();
+
+    expect(useAppStore.getState().status).toBe(Status.Listening);
+    expect(useAppStore.getState().lastConnectedStreamer?.deviceId).toBe(streamer.deviceId);
+    expect(invokeCalls.find((c) => c.cmd === 'kill_playback')).toBeTruthy();
+    expect(invokeCalls.find((c) => c.cmd === 'enter_pc_reconnect')).toBeUndefined();
   });
 });

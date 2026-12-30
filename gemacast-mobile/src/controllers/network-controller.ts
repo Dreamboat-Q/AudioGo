@@ -79,9 +79,9 @@ export class NetworkController {
         }
       }
       if (!network.wifiAvailable && hasActiveSession(current.status)) {
-        // Treat Wi-Fi loss as link loss rather than a user disconnect: this keeps
-        // the remembered PC and the play intent so returning home auto-resumes.
-        await connectionController.linkLost();
+        // Wi-Fi leaving is the only link-loss path that may auto-pause/sleep.
+        // A PC-only drop (reboot/app restart) keeps the session hot instead.
+        await connectionController.linkLost('wifi');
       }
     } catch {
       // A later poll retries transient platform failures.

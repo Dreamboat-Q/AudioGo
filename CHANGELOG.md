@@ -2,6 +2,17 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.6.2 (2026-12-30)
+
+> 修复电脑重启或电脑端 AudioGo 重启后手机自动暂停：只有断开 Wi-Fi 才降为暂停/休眠
+
+### 修复
+
+- 新增 `PlaybackState::Reconnecting` 与 `enter_pc_reconnect` 命令：电脑暂时不可达（重启/退出）但 Wi-Fi 仍在线时，拆掉已失效的音频流但保留播放意图、上次路由与 `auto_resume_pending`，Android 前台服务、唤醒锁、组播锁和 Wi-Fi 锁不释放，MediaSession 保持 PLAYING，通知显示“正在自动重连…”，电脑回来后 Presence 触发自动恢复（锁屏也生效）。
+- 仅 `NetworkController` 检测到 `wifiAvailable=false` 时走 `linkLost('wifi')` → `kill_playback()` → 暂停/休眠；播放链路断开、以及 30 秒 Presence 心跳超时（`streamerTimedOut`）在 Playing/Connected 状态均改走 `linkLost('pc')` 热重连，不调用 `kill_playback()`、不弹超时错误。
+- 热重连期间用户手动暂停/断开：Rust `stop_audio_playback` 允许无活动会话时清除 `auto_resume_pending` 并同步 PAUSED，不会因 “No active session” 失败或在电脑回来时复活。
+- 新增 Rust 热重连与显式暂停测试、Kotlin `SYNC_RECONNECTING` 归约测试、TS link-loss/streamer-timeout/网络控制器回归测试；协议与 4.5/4.6/4.6.1 兼容。
+
 ## 4.6.1 (2026-12-30)
 
 > 紧急修复 4.6 自动麦克风监听启动即退出，导致电脑端需要麦克风时手机不采集、提示音也不响（音频播放正常）

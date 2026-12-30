@@ -8,6 +8,12 @@ pub enum PlaybackState {
     /// silent so the output stream is suspended. Keeps playback locks and only
     /// mirrors PAUSED to the MediaSession so glasses double-tap stays a PLAY.
     SourceIdle,
+    /// PC link dropped while Wi-Fi is still up (e.g. the PC rebooted). Keep
+    /// the foreground service, wake/Wi-Fi/multicast locks and a PLAYING
+    /// MediaSession alive so the phone does not auto-pause and the returning
+    /// PC's Presence immediately rebuilds playback, including with the screen
+    /// off.
+    Reconnecting,
     Stopped,
 }
 

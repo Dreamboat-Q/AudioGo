@@ -94,6 +94,7 @@ impl AndroidPlatform {
             PlaybackState::Playing => "SYNC_PLAYING",
             PlaybackState::Paused => "SYNC_PAUSED",
             PlaybackState::SourceIdle => "SYNC_SOURCE_IDLE",
+            PlaybackState::Reconnecting => "SYNC_RECONNECTING",
             PlaybackState::Stopped => "SYNC_STOPPED",
         };
         crate::services::discovery::native::call_native_sync_service(
