@@ -45,15 +45,23 @@
 - 新增 `AutoMicDemandListener.kt`（133 行）：把 UDP 发现监听 socket/线程、beacon 解析与配对过滤、防旧线程关闭新 socket 的所有权逻辑从 `GemaCastService` 拆出；服务只保留 `onDemand` 回调投递到主 Handler。
 - 新增测试：`MicrophoneCuePlayerTest.kt`（3 项，PCM 长度/峰值/尾静音/ack）、`AutoMicDemandListenerTest.kt`（2 项，配对过滤）。
 - 验证：`gradle :app:testUniversalDebugUnitTest --no-daemon` **58 tests / 0 failed / 0 skipped**；Android Kotlin 编译通过。
-- 行数变化：`MicrophoneCapture.kt` 2,281 → 1,637（-644）；`GemaCastService.kt` 3,538 → 3,471（净值，新增 listener 字段后仍减少 67）。
+- 行数变化：`MicrophoneCapture.kt` 2,281 → 1,637（-644）；`GemaCastService.kt` 3,538 → 3,471（净值，新增 listener 字段后仍减少 67；Phase 2a 后进一步降到 3,310）。
 - 桌面已安装的 4.5 未改动、未重启；未推送远程、未发版。
 
-### Phase 2（下一步，待做）
+### Phase 2a（2026-12-30 完成，本地分支 `refactor/foundation`）
 
-1. `AutoMicCoordinator`：把 `GemaCastService` 中 `microphoneAutoEnabled/Armed/PcDemand/AutoStarted/Suppressed`、`autoMicDemandTimeout`、`autoMicStartRetry`、`handleAutoMicDemand`、`maybeStartAutoMicCapture` 等收成一个状态机类；对外暴露只读快照给 `MainActivity`，所有转换走主线程命令；补状态转换单测（demand 来/去、suppressed、超时、重试、服务销毁）。
-2. `GemaCastService` 内所有跨线程入口改为串行命令队列（主 Handler 或单线程 executor），禁止再从任意线程直接改状态布尔值；每迁一个状态给一项单测 + 原有回归。
-3. 拆 `A2dpRouteRecoveryController`（约 1,000+ 行、当前与通知/焦点/服务生命周期耦合）。
-4. 拆 `MediaSessionNotificationController` 与音频焦点逻辑，最后让 `GemaCastService` 只做生命周期粘合。
+- 新增 `AutoMicState.kt`（59 行）：不可变 `AutoMicState(enabled, armed, pcDemand, autoStarted, suppressed)` 快照 + 纯转换 `AutoMicTransitions`（arm/armFromService/disarm/started/onDemand/manualStop/streamingStopped/shutdown），单测 `AutoMicStateTest` 5 项。
+- 新增 `AutoMicCoordinator.kt`（原 309 行，含接口与状态机）：成为自动麦唯一状态所有者；把 `GemaCastService` 里散落的 5 个 `@Volatile` 布尔、`lastAutoMicDemandAt`、`autoMicStartRetry*`、`autoMicDemandTimeout`、`handleAutoMicDemand`、`maybeStartAutoMicCapture`、`startAutoMicCaptureWhenReady`、`armAutoMicrophone`/`disarmAutoMicrophone` 全部收口；UDP listener 改为 coordinator 内部持有，demand 包和两个定时器统一投递到主 Handler，状态转换通过 `AutoMicTransitions` 并发布不可变快照。
+- `GemaCastService` 只保留薄包装 `armAutoMicrophone()/disarmAutoMicrophone()` 与构造时注入的 `AutoMicHost` 回调；`MainActivity` 读取的 `GemaCastService.microphoneAutoArmed / microphonePcDemand / microphoneAutoStarted / microphoneAutoSuppressed` 改为从 `microphoneAutoState` 快照读取（半状态不会暴露）。
+- 验证：`gradle :app:testUniversalDebugUnitTest --no-daemon` **63 tests / 0 failed / 0 skipped**；Android Kotlin 编译通过。
+- 行数变化：`GemaCastService.kt` 3,471 → 3,310（本轮 -161；相对原始 3,538 共 -228）；`MicrophoneCapture.kt` 1,637 不变。
+- 未改动：用户 4.5 安装版/手机 App、远程 main、Release；构建缓存已清。
+
+### Phase 2b/2c（下一步，待做）
+
+1. `GemaCastService` 的其余跨线程入口继续收口到串行命令队列（主 Handler 或单线程 executor），不再从任意线程直接改状态布尔值；每迁一个状态给一项单测 + 原有回归。
+2. 拆 `A2dpRouteRecoveryController`（约 1,000+ 行、当前与通知/焦点/服务生命周期耦合）。
+3. 拆 `MediaSessionNotificationController` 与音频焦点逻辑，最后让 `GemaCastService` 只做生命周期粘合。
 
 ### Phase 3（回归与发布门禁）
 
