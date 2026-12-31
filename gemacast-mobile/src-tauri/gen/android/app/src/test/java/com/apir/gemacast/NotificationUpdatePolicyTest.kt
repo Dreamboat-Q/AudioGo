@@ -49,4 +49,12 @@ class NotificationUpdatePolicyTest {
         assertFalse(NotificationUpdatePolicy.shouldYieldPausedCard(false, false, false))
         assertFalse(NotificationUpdatePolicy.shouldYieldPausedCard(true, false, true))
     }
+
+    @Test
+    fun pausedCardMediaStyleReturnsAfterOtherMediaStops() {
+        assertTrue(NotificationUpdatePolicy.shouldRestorePausedMediaStyle(false, true, false))
+        assertFalse(NotificationUpdatePolicy.shouldRestorePausedMediaStyle(false, true, true))
+        assertFalse(NotificationUpdatePolicy.shouldRestorePausedMediaStyle(false, false, false))
+        assertFalse(NotificationUpdatePolicy.shouldRestorePausedMediaStyle(true, true, false))
+    }
 }

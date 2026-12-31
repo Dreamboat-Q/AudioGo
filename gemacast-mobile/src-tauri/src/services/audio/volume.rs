@@ -8,9 +8,13 @@ use crate::traits::SessionManager;
 /// influential just like audio-share.
 pub const REFERENCE_PC_LEVEL: f32 = 0.13215;
 
-/// Cap for the reference-normalized PC multiplier (~60% slider) so a loud PC
-/// slider cannot runaway-amplify the phone output.
-pub const MAX_PC_MATCH_MULTIPLIER: f32 = 3.0;
+/// Cap for the reference-normalized PC multiplier (unity, ~33% slider). The
+/// PC capture is already normalized to a hot program level by AutoMakeupGain;
+/// boosting it again above the reference pushed phone peaks well past full
+/// scale and made the output soft-clipper tear on loud material. Above the
+/// reference the PC slider leaves the calibrated phone level unchanged; raising
+/// phone/glasses volume stays the clean way to get louder.
+pub const MAX_PC_MATCH_MULTIPLIER: f32 = 1.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VolumeMix {
@@ -53,10 +57,13 @@ impl VolumeMix {
     ///
     /// When matching is on, Windows volume scales the phone/glasses relative to
     /// the calibrated 33% reference (`pc_level / REFERENCE_PC_LEVEL`, capped at
-    /// `MAX_PC_MATCH_MULTIPLIER`). At PC 30–35% the multiplier is ≈1.0, so the
-    /// phone gain slider at 0 dB + AutoMakeupGain lands on the audio-share
-    /// reference loudness; lowering/raising the PC slider then lowers/raises
-    /// the stream proportionally while the phone volume keys still stack.
+    /// unity). At PC 30–35% the multiplier is ≈1.0, so the phone gain slider at
+    /// 0 dB + AutoMakeupGain lands on the audio-share reference loudness;
+    /// lowering the PC slider then lowers the stream proportionally while the
+    /// phone volume keys still stack. Raising the PC slider above the reference
+    /// never amplifies past the calibrated level because the capture is already
+    /// normalized by AutoMakeupGain — a second boost drove the phone limiter
+    /// into audible tearing on loud scenes.
     ///
     /// The PC **mute** flag is deliberately ignored. It used to force `0.0`, which
     /// silently killed playback whenever Windows was muted — while the phone was
@@ -146,7 +153,7 @@ mod tests {
 
         assert_eq!(mix.pc_level, Some(0.5));
         assert!(!mix.pc_muted);
-        assert!(close(mix.effective(), 2.4)); // 0.8 * capped 3.0
+        assert!(close(mix.effective(), 0.8)); // 0.8 * capped 1.0
     }
 
     #[test]
@@ -172,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn matching_scales_linearly_around_reference() {
+    fn matching_scales_down_linearly_and_never_boosts_above_the_reference() {
         let half = VolumeMix {
             user_gain: 2.0,
             match_pc: true,
@@ -186,7 +193,7 @@ mod tests {
             pc_muted: false,
         };
         assert!(close(half.effective(), 1.0));
-        assert!(close(double.effective(), 4.0));
+        assert!(close(double.effective(), 2.0));
     }
 
     #[test]
@@ -197,6 +204,7 @@ mod tests {
             pc_level: Some(1.0),
             pc_muted: false,
         };
+        assert!(close(mix.effective(), 1.0));
         assert!(close(mix.effective(), MAX_PC_MATCH_MULTIPLIER));
     }
 
@@ -208,7 +216,7 @@ mod tests {
             pc_level: Some(0.7),
             pc_muted: true,
         };
-        assert!(close(mix.effective(), 12.0)); // 4.0 * capped 3.0
+        assert!(close(mix.effective(), 4.0)); // 4.0 * capped 1.0
         assert_eq!(mix.pc_level, Some(0.7));
     }
 
@@ -226,7 +234,7 @@ mod tests {
             ..zero
         };
         assert_eq!(zero.effective(), 0.0);
-        assert!(close(muted.effective(), 2.4));
+        assert!(close(muted.effective(), 0.8));
         assert!(!zero.pc_muted);
         assert!(muted.pc_muted);
     }
@@ -286,7 +294,7 @@ mod tests {
 
         mix.update_pc_state(Some((1.5, false)));
         assert_eq!(mix.pc_level, Some(1.0));
-        assert!(close(mix.effective(), 2.4));
+        assert!(close(mix.effective(), 0.8));
 
         mix.update_pc_state(Some((-0.5, false)));
         assert_eq!(mix.pc_level, Some(0.0));
@@ -307,7 +315,7 @@ mod tests {
             pc_level: Some(-0.2),
             pc_muted: false,
         };
-        assert_eq!(high.effective(), 3.0);
+        assert_eq!(high.effective(), 1.0);
         assert_eq!(low.effective(), 0.0);
     }
 
