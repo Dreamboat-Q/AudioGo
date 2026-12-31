@@ -2,6 +2,17 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.9 (2027-01-01)
+
+> 修复大音量/大动态下爆音与噪声、暂停后系统播放器卡片丢失
+
+### 修复
+
+- **大音量爆音：手机端不再按电脑音量二次放大**。电脑回环采集后 `AutoMakeupGain` 已把节目电平归一化到热电平，手机端 `VolumeMix` 却还会按 `PC滑块 / REFERENCE_PC_LEVEL` 再乘最多 3 倍；PC 滑块在 25%–30% 时相当于再放大 2 倍以上，叠加手机 `soft_limit` 把峰值推入非线性限幅区，表现为“声音一大就爆/发噪”。`MAX_PC_MATCH_MULTIPLIER` 从 3.0 降为 1.0：PC 滑块低于参考值时仍按比例减小，高于参考值不再二次放大，需要更大音量交给手机/眼镜音量键。
+- **峰值保护平滑释放**：`AutoMakeupGain` 的逐帧峰值保护从“每 10 ms 帧独立硬压、下一帧立刻弹回”改为瞬态立即压下、约 50 ms 指数释放；大动态音乐里连续触发保护时不再在帧边界来回跳增益，减少抽吸和毛刺感，慢速增益状态保持不变。
+- **其他媒体停播后恢复暂停播放器卡片**：`NotificationUpdatePolicy` 新增 `shouldRestorePausedMediaStyle`；因其他 App 播放而让出卡片后，一旦其他媒体停止，清除 `yieldedToOtherMedia` 并重建带 MediaStyle 的暂停通知（不重新发布暂停的 MediaSession），让 AudioGo 暂停时仍保留带播放键的系统播放器卡片。
+- 内部版本 `4.9.0`，对外版本号 `4.9`；协议与 4.8 兼容。
+
 ## 4.8 (2026-12-31)
 
 > 修复电脑音量开小后安静游戏背景音“一断一断 / 低于某 dB 就不播”的噪声门效应

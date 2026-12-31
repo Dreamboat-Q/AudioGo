@@ -40,4 +40,17 @@ object NotificationUpdatePolicy {
         alreadyYielded: Boolean,
         hasActiveMediaPlayback: Boolean,
     ): Boolean = !isPlaying && !alreadyYielded && hasActiveMediaPlayback
+
+    /**
+     * 4.9: once the other media app stops actively playing, the yield has to
+     * end so the paused AudioGo card gets its MediaStyle back and its play
+     * button can resume without opening the app. Rebuilding the notification
+     * does not re-publish the paused MediaSession, so it does not bump AudioGo
+     * above a paused music app in the system session stack.
+     */
+    fun shouldRestorePausedMediaStyle(
+        isPlaying: Boolean,
+        yieldedToOtherMedia: Boolean,
+        otherMediaPlaying: Boolean,
+    ): Boolean = !isPlaying && yieldedToOtherMedia && !otherMediaPlaying
 }

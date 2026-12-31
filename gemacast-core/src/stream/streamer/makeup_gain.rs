@@ -35,11 +35,12 @@
 //!   (≈ −120 dBFS) is program material and can seed the first estimate, so a
 //!   session that opens during a quiet passage still normalizes instead of
 //!   waiting for speech.
-//! * **Per-frame peak guard.** A frame whose peak times the gain would pass
-//!   `PEAK_CEILING` is scaled back for that frame only; the slow gain keeps its
-//!   state so a single transient does not pump the level down (and a sudden
-//!   jump in source loudness can never clip while the gain is still slewing
-//!   down).
+//! * **Per-frame peak guard with smooth recovery.** A frame whose peak times the
+//!   gain would pass `PEAK_CEILING` is scaled back for that frame; the reduction
+//!   then releases over ~50 ms instead of snapping back on the next 10 ms frame.
+//!   The slow gain keeps its state, so a single transient does not pump the
+//!   level down; the smooth release also avoids the frame-boundary zipper that
+//!   made loud passages sound torn when the guard engaged on consecutive frames.
 //!
 //! Everything is per-sample multiply-add on the capture task (960 samples per
 //! 10 ms frame), so it adds no latency and no ordering change to the pipeline.
@@ -70,6 +71,10 @@ const INIT_FLOOR_RMS: f32 = 1.0e-6;
 /// Per-frame sample ceiling after the gain; leaves headroom for the phone-side
 /// soft limiter.
 const PEAK_CEILING: f32 = 0.98;
+/// Release step of the peak guard per 10 ms frame (tau ≈ 50 ms). Instant attack
+/// catches the offending frame; smooth release keeps the guard from stepping
+/// gain abruptly back up at the next 10 ms boundary.
+const PEAK_RELEASE_ALPHA: f32 = 0.18;
 
 // 1 - exp(-dt / tau) for a 10 ms frame.
 /// Power envelope attack: tau 1.0 s. A sudden louder source reaches the new
@@ -104,6 +109,9 @@ pub(crate) struct AutoMakeupGain {
     /// Set once the first estimate has been applied; until then `gain` is 1.0
     /// and the frames pass through untouched.
     initialized: bool,
+    /// Multiplier of `gain` imposed by the per-frame peak guard, 1.0 when no
+    /// peak reduction is active. Attack is immediate, release is exponential.
+    peak_scale: f32,
 }
 
 impl AutoMakeupGain {
@@ -114,6 +122,7 @@ impl AutoMakeupGain {
             init_power_sum: 0.0,
             init_frames: 0,
             initialized: false,
+            peak_scale: 1.0,
         }
     }
 
@@ -197,11 +206,19 @@ impl AutoMakeupGain {
 
         // Apply the active gain to every frame — quiet program included. Only
         // a frame whose peak is zero (digital silence) multiplies to nothing.
-        let applied = if peak > 0.0 {
-            self.gain.min(PEAK_CEILING / peak)
+        // The peak guard is stereo/whole-frame and recovers smoothly instead of
+        // releasing fully on the next frame.
+        let target_scale = if peak > 0.0 {
+            (PEAK_CEILING / (peak * self.gain)).min(1.0)
         } else {
-            self.gain
+            1.0
         };
+        if target_scale < self.peak_scale {
+            self.peak_scale = target_scale;
+        } else {
+            self.peak_scale += (target_scale - self.peak_scale) * PEAK_RELEASE_ALPHA;
+        }
+        let applied = self.gain * self.peak_scale;
         if (applied - 1.0).abs() > f32::EPSILON {
             for sample in samples.iter_mut() {
                 *sample *= applied;
@@ -477,11 +494,56 @@ mod tests {
         let applied = stage.process(&mut spike);
         assert!(applied < 1.1, "the spike frame itself is peak-limited");
         assert!(spike.iter().all(|s| s.abs() <= PEAK_CEILING + 1e-3));
-        // The per-frame guard is stateless; the slow gain barely moved.
+        // The smooth guard is separate from the slow gain state; the slow gain barely moved.
         assert!(
             stage.gain > before * 0.9,
             "gain state fell from {before} to {}",
             stage.gain
+        );
+    }
+
+    #[test]
+    fn peak_guard_releases_smoothly_and_never_exceeds_the_ceiling() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        for _ in 0..40 {
+            let mut frame = tone(0.02, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+        }
+        let steady = stage.gain;
+        assert!(steady > 4.0, "expected an active boost, got {steady}");
+
+        let mut spike = vec![0.9f32; FRAME];
+        let spike_applied = stage.process(&mut spike);
+        assert!(spike_applied * 0.9 <= PEAK_CEILING + 1e-3);
+        assert!(spike.iter().all(|s| s.abs() <= PEAK_CEILING + 1e-3));
+
+        // The frame after the spike must not jump straight back to full gain;
+        // recovery is monotonic across subsequent frames.
+        let mut previous = 0.0f32;
+        for i in 0..10 {
+            let mut frame = tone(0.02, &mut phase);
+            phase += FRAME as f32;
+            let applied = stage.process(&mut frame);
+            let peak_out = frame.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            assert!(peak_out <= PEAK_CEILING + 1e-3);
+            if i == 0 {
+                assert!(
+                    applied < steady * 0.3,
+                    "next frame snapped back: applied={applied}, steady={steady}"
+                );
+            } else {
+                assert!(
+                    applied >= previous * 0.99,
+                    "release must be smooth and monotonic: {previous} -> {applied}"
+                );
+            }
+            previous = applied;
+        }
+        assert!(
+            previous > steady * 0.75,
+            "guard did not recover within 100 ms: {previous} vs {steady}"
         );
     }
 

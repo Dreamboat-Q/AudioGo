@@ -485,6 +485,17 @@ class GemaCastService : Service() {
             } catch (_: Exception) {
                 false
             }
+            if (NotificationUpdatePolicy.shouldRestorePausedMediaStyle(
+                    isPlayingState,
+                    yieldedToOtherMedia,
+                    otherMediaPlaying,
+                )
+            ) {
+                yieldedToOtherMedia = false
+                pausedYieldCandidateAt = 0L
+                buildAndShowNotification()
+                Log.i(MEDIA_KEY_TAG, "paused card restored reason=$reason")
+            }
             if (otherMediaPlaying) {
                 Log.i(MEDIA_KEY_TAG, "reclaim skipped reason=$reason other_audio=true")
                 return@Runnable
