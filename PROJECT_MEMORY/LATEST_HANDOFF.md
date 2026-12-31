@@ -1,5 +1,17 @@
 # AudioGo 交接记录（续）
 
+## 2027-01-01（第六十九轮）— 4.9：修复大音量爆音/发噪、暂停播放器卡片丢失
+
+- **用户反馈**：① 暂停后只显示普通通知“已暂停电脑音频 · 麦克风已开启”，要求保留带播放键的系统播放器卡片、点播放键直接恢复，不跳主界面；② “声音大了爆音”；③ 给出 B 站视频 `BV1284y1M7np`（“今天天气不错，先不死”｜tired-vietra cover）称“噪音很大，不知道是眼镜还是你的问题；之前用 share 常听没发现”。
+- **视频/现场取证**：源音轨（B站 30280 AAC 135 kbps → 48 kHz f32）RMS 约 −16 dBFS、峰值 −3.5 dBFS、无削波，1% 最安静 10 ms 帧约 −63 dBFS；播放时 PC 系统静音、WASAPI 回环 6 秒 RMS −35.5 dBFS / 峰值 −19.7 dBFS，日志 `Auto makeup gain 18.8~22.6 dB`（最高 24.1 dB）把节目归一化回热电平。旧版手机 `VolumeMix` 再按 `pc_level 0.295 / REFERENCE_PC_LEVEL 0.13215 = 2.23×`（+7 dB）二次放大，峰值 0.98×2.23≈2.2 被 `soft_limit` 压入非线性/削波区；同一实测信号 1.0× 时 RMS 0.18、无硬限幅样本。叠加 4.8 去掉噪声门后安静段底噪不再被丢弃，与 audio-share（无 makeup gain，同等 PC 滑块下整体约 −19 dB 更轻）听感差异明显。
+- **音频修复**：`gemacast-mobile/src-tauri/src/services/audio/volume.rs` 的 `MAX_PC_MATCH_MULTIPLIER` 3.0 → 1.0（PC 滑块低于参考值仍按比例减小，高于参考值不再二次放大，需更响用手机/眼镜音量键）；更新 7 项单测（含 `matching_multiplier_is_capped` 断言 1.0）。`gemacast-core/src/stream/streamer/makeup_gain.rs` 的逐帧峰值保护新增 `peak_scale` + `PEAK_RELEASE_ALPHA=0.18`（10 ms 帧，tau≈50 ms）：瞬态立即压到 `PEAK_CEILING=0.98`，之后平滑指数释放，不再每帧硬压又弹回；慢速增益状态不变。新增 `peak_guard_releases_smoothly_and_never_exceeds_the_ceiling` 单测。
+- **暂停卡片修复**：`NotificationUpdatePolicy.shouldRestorePausedMediaStyle(isPlaying, yieldedToOtherMedia, otherMediaPlaying)`；`GemaCastService.scheduleMediaButtonReclaim` 在其他媒体停止后清除 `yieldedToOtherMedia`/`pausedYieldCandidateAt` 并 `buildAndShowNotification()` 重建带 MediaStyle 的暂停通知（不重新发布暂停 MediaSession，避免抢回已暂停音乐 App 卡片）；新增策略单测。
+- **版本/回归**：内部 `4.9.0` / 对外 `4.9`（version.txt、Cargo workspace/lock、manifest、package.json、tauri.conf.json、NSIS `DisplayVersion=4.9`、CHANGELOG）；开发分支 `fix/4.9-audio-headroom-and-paused-card` 提交 `b207b08`；`run-full-regression.ps1 -StrictClean` **PASS**（working tree clean）：Prettier、ESLint 0 error/1 既有 warning、tsc、bun 364 pass/808 expects、Vite build、rustfmt、clippy `-D warnings`、cargo test **708 passed/0 failed/3 ignored**（505+111+92）、Android aarch64 cargo check、Gradle JVM **70 tests/0 failed**。首次回归前端 4 项因依赖目录已按收尾规则清理报 `bun: command not found`，`bun install --frozen-lockfile` 后重跑通过。
+- **发布**：PR #71 squash 合并 main `0fdc05f1a1b2d27b19c603a0316e6da2b1bd2f4d`（与构建提交 `b207b08` 树差异为空）；annotated tag `v4.9`（tag object `3a471d57c91949a727baa12f88572ef26da64aec`）；公开 Release id `505625669` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.9`（draft=false，prerelease=false，三资产 API digest 与本地一致）。
+- **构建/归档**：`Downloads\doubao\AudioGo\4.9\`——Setup 3,576,583 B `ACB3C4617966E22696CE8BF4C49D43F945DD513CEDD4780242C0A6029B419041`；portable 8,933,376 B `044CAF85BD6AF9D2C14E43DC8CF9A990FC88E7B7C7DCC87E56AA7BD3C85838A2`；APK 19,670,972 B `82E451D355FA5B506878C1B0871E29301B9547EA322010F91F83268F26851743`（`versionCode=4009000/versionName=4.9`，签名 `CN=AudioGo, OU=Release, O=AudioGo, L=Changsha, ST=Hunan, C=CN`，含 UI/两个 `.so`）。
+- **Windows 安装与运行**：Setup `/S` 退出码 0；`C:\Program Files\Audio-Go\Audio-Go.exe` FileVersion/ProductVersion `4.9.0`，SHA256 与 portable 一致；安装器未自动拉起，手动启动后 PID 24940 `AboveNormal`，自动重连 `[AudioSend]` 200 packets/s、`bytes≈34,000/s`、`expired_recv_frames=0`。
+- **Android 待办**：手机当前未连 USB（`adb devices` 空，无线 5555 拒绝），4.9 APK 已归档/发布但尚未真机覆盖安装与播放器卡片实测；待用户插 USB 后 `adb install -r`，核对 `dumpsys package` 4009000/4.9、MediaSession/MediaStyle 暂停卡片与 `yield` 恢复/点击恢复，随后更新本文档与 Release 说明。
+
 ## 2026-12-31（第六十八轮）— 4.8：修复低电脑音量下安静节目被当静音丢弃（噪声门）
 
 - **用户反馈**：“只要我的音量开得够小，就会有自动降噪的效果，低于一定 dB 的声音不播；主播打游戏不说话时游戏音一断一断”；电脑保持静音（眼镜/手机出声），系统音量滑块约 10%→5.6%。
