@@ -1,5 +1,6 @@
 package com.apir.gemacast
 
+import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import java.net.DatagramPacket
@@ -8,7 +9,11 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketException
 
-internal data class AutoMicDemandTarget(val pcId: String)
+internal data class AutoMicDemandTarget(
+    val pcId: String,
+    /** Configured PC address (IP literal) used as a loopback-safe fallback identity check. */
+    val host: String = "",
+)
 
 internal data class AutoMicDemandBeacon(
     val inUse: Boolean,
@@ -53,14 +58,48 @@ internal class AutoMicDemandListener(
         /**
          * Once paired, only the paired PC may wake the microphone. A missing or
          * blank device_id must never bypass this check.
+         *
+         * If the configured PC IP matches the packet source and the beacon
+         * carries a normal `PC_...` identity, accept it even when the stored
+         * pcId is stale (for example after a hot reconnect or a native PC
+         * identity refresh). The phone still connects to the configured host
+         * and the microphone TCP session remains token-authenticated.
          */
-        internal fun acceptsTarget(beacon: AutoMicDemandBeacon, target: AutoMicDemandTarget): Boolean =
-            target.pcId.isBlank() || beacon.deviceId == target.pcId
+        internal fun acceptsTarget(
+            beacon: AutoMicDemandBeacon,
+            target: AutoMicDemandTarget,
+            remoteHost: String? = null,
+        ): Boolean {
+            if (target.pcId.isBlank() || beacon.deviceId == target.pcId) return true
+            return !remoteHost.isNullOrBlank() &&
+                target.host.isNotBlank() &&
+                remoteHost == target.host &&
+                beacon.deviceId.startsWith("PC_")
+        }
     }
 
     private val filter = AutoMicBeaconFilter()
     @Volatile private var listenerThread: Thread? = null
     @Volatile private var listenerSocket: DatagramSocket? = null
+    @Volatile var lastAcceptedBeaconAtMs: Long = 0L
+        private set
+    @Volatile private var lastInUse: Boolean? = null
+    private var lastDropLogAtMs: Long = 0L
+
+    val isRunning: Boolean
+        get() {
+            val thread = listenerThread
+            val socket = listenerSocket
+            return thread?.isAlive == true && socket != null && !socket.isClosed
+        }
+
+    /** Rebind the UDP socket without waiting for the app process to restart. */
+    fun restart(reason: String) {
+        Log.w(TAG, "Restarting auto microphone listener: $reason")
+        stop()
+        lastDropLogAtMs = 0L
+        ensureRunning()
+    }
 
     fun ensureRunning() {
         val existingThread = listenerThread
@@ -87,6 +126,9 @@ internal class AutoMicDemandListener(
                 }
                 boundSocket = socket
                 listenerSocket = socket
+                lastAcceptedBeaconAtMs = SystemClock.elapsedRealtime()
+                lastInUse = null
+                lastDropLogAtMs = 0L
                 Log.i(TAG, "Auto microphone listening on UDP $listenPort")
                 val buffer = ByteArray(2048)
                 while (isArmed() && listenerSocket === socket && !socket.isClosed) {
@@ -101,9 +143,29 @@ internal class AutoMicDemandListener(
                     val text = String(packet.data, packet.offset, packet.length, Charsets.UTF_8)
                     val beacon = parseBeacon(text) ?: continue
                     val activeTarget = target() ?: continue
-                    if (!acceptsTarget(beacon, activeTarget)) continue
-                    if (!filter.accept(beacon.epoch, beacon.seq)) continue
                     val remoteHost = packet.address?.hostAddress?.takeIf { it.isNotBlank() }
+                    if (!acceptsTarget(beacon, activeTarget, remoteHost)) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastDropLogAtMs >= 5_000L) {
+                            lastDropLogAtMs = now
+                            Log.w(
+                                TAG,
+                                "Ignored micDemand from $remoteHost: device=${beacon.deviceId.take(32)} " +
+                                    "target=${activeTarget.pcId.take(32)} host=${activeTarget.host}",
+                            )
+                        }
+                        continue
+                    }
+                    if (!filter.accept(beacon.epoch, beacon.seq)) continue
+                    lastAcceptedBeaconAtMs = SystemClock.elapsedRealtime()
+                    if (lastInUse != beacon.inUse) {
+                        lastInUse = beacon.inUse
+                        Log.i(
+                            TAG,
+                            "Mic demand beacon in_use=${beacon.inUse} from ${remoteHost ?: "?"} " +
+                                "epoch=${beacon.epoch} seq=${beacon.seq}",
+                        )
+                    }
                     onDemand(beacon.inUse, remoteHost)
                 }
             } catch (error: Exception) {
