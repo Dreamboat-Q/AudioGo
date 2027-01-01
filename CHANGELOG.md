@@ -2,6 +2,19 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.10 (2027-01-01)
+
+> 修复自动麦克风在长时间待机/热重连后静默失效：无人唤醒、需重启 App 才恢复
+
+### 修复
+
+- **自动麦 UDP 监听健康看门狗**：PC 在运行时会每 5 秒发送空闲 `in_use=false` 心跳；手机在已武装且正在播放电脑音频时连续 15 秒收不到任何有效心跳，判定 UDP 监听 socket 卡死，自动重新绑定端口并恢复，不再等待手动重启 App。
+- **播放/重连路径重新确认监听线程**：`armFromServiceIfNeeded()` 在已武装时也检查并补起已退出的 UDP 监听线程；`AutoMicCoordinator` 增加每 5 秒健康检查，监听线程不存活时立即重建。
+- **过期麦克风抑制状态清理**：`AutoMicTransitions.arm` 在没有活跃 PC 需求时清除残留的 `suppressed`；服务重建武装时重置 `pcDemand/autoStarted/suppressed`，避免一次人工停麦后长期忽略后续电脑需求。
+- **同一已配置电脑 IP 的身份自愈**：监听器在已配对 `pcId` 过期但包源地址等于已配置电脑 IP 且携带 `PC_...` 身份时接受需求并记录；其他来源仍严格拒绝。
+- **诊断日志**：新增 UDP 监听器绑定/重建、握手心跳变化、目标不匹配丢弃（限频）、需求收到/被抑制以及监听线程死亡重建日志，后续若再异常可直接定位。
+- 内部版本 `4.10.0`，对外版本号 `4.10`；协议与 4.9 兼容。
+
 ## 4.9 (2027-01-01)
 
 > 修复大音量/大动态下爆音与噪声、暂停后系统播放器卡片丢失

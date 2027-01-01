@@ -3478,6 +3478,8 @@ class GemaCastService : Service() {
 
         override fun autoMicAudioActive(): Boolean = isRunning || mediaSession != null
 
+        override fun autoMicStreamingActive(): Boolean = isRunning && isPlayingState && !reconnecting
+
         override fun autoMicCaptureRunning(): Boolean = microphoneCapture?.isRunning == true
 
         override fun autoMicMicrophoneActive(): Boolean = microphoneActive || microphoneCapture?.isRunning == true

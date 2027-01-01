@@ -10,6 +10,7 @@ internal interface AutoMicHost {
     fun autoMicHasPermission(): Boolean
     fun autoMicLoadSettings(): MicrophoneAutoSettings
     fun autoMicAudioActive(): Boolean
+    fun autoMicStreamingActive(): Boolean
     fun autoMicCaptureRunning(): Boolean
     fun autoMicMicrophoneActive(): Boolean
     fun autoMicAudioMode(): Int
@@ -60,8 +61,50 @@ internal class AutoMicCoordinator(private val host: AutoMicHost) {
     private var startRetryScheduled = false
     private var startRetryHost: String? = null
     private var startRetryPort = 0
+    private var healthCheckScheduled = false
+    private var lastListenerRestartAt = 0L
 
     private val handler: Handler get() = host.autoMicHandler()
+
+    private val healthCheck = object : Runnable {
+        override fun run() {
+            healthCheckScheduled = false
+            if (!state.armed) return
+            val now = SystemClock.elapsedRealtime()
+            if (!listener.isRunning) {
+                lastListenerRestartAt = now
+                Log.w(TAG, "Auto microphone listener is not running while armed; rebinding UDP")
+                listener.ensureRunning()
+            } else if (AutoMicHealthPolicy.shouldRestartListener(
+                    nowMs = now,
+                    lastAcceptedBeaconAtMs = listener.lastAcceptedBeaconAtMs,
+                    lastRestartAtMs = lastListenerRestartAt,
+                    armed = state.armed,
+                    streamingActive = host.autoMicStreamingActive(),
+                )
+            ) {
+                lastListenerRestartAt = now
+                Log.w(
+                    TAG,
+                    "Auto microphone beacon watchdog: no accepted beacon for " +
+                        "${now - listener.lastAcceptedBeaconAtMs} ms while audio is playing; rebinding UDP",
+                )
+                listener.restart("beacon watchdog")
+            }
+            scheduleHealthCheck()
+        }
+    }
+
+    private fun scheduleHealthCheck() {
+        if (!state.armed || healthCheckScheduled) return
+        healthCheckScheduled = true
+        handler.postDelayed(healthCheck, AutoMicHealthPolicy.HEALTH_CHECK_INTERVAL_MS)
+    }
+
+    private fun cancelHealthCheck() {
+        healthCheckScheduled = false
+        handler.removeCallbacks(healthCheck)
+    }
 
     private val demandTimeout = object : Runnable {
         override fun run() {
@@ -90,7 +133,7 @@ internal class AutoMicCoordinator(private val host: AutoMicHost) {
         target = {
             val settings = host.autoMicLoadSettings()
             if (settings.enabled && settings.host.isNotBlank()) {
-                AutoMicDemandTarget(settings.pcId)
+                AutoMicDemandTarget(settings.pcId, settings.host.trim())
             } else {
                 null
             }
@@ -126,6 +169,7 @@ internal class AutoMicCoordinator(private val host: AutoMicHost) {
         if (!canArm) {
             cancelDemandTimeout()
             cancelStartRetry()
+            cancelHealthCheck()
             listener.stop()
             if (host.autoMicAudioActive()) {
                 host.autoMicBuildAndShowNotification()
@@ -137,6 +181,7 @@ internal class AutoMicCoordinator(private val host: AutoMicHost) {
             return
         }
         listener.ensureRunning()
+        scheduleHealthCheck()
         if (host.autoMicAudioActive()) {
             host.autoMicBuildAndShowNotification()
         } else {
@@ -150,6 +195,7 @@ internal class AutoMicCoordinator(private val host: AutoMicHost) {
         update { AutoMicTransitions.disarm(it) }
         cancelDemandTimeout()
         cancelStartRetry()
+        cancelHealthCheck()
         listener.stop()
         if (wasAutoStarted) host.autoMicReleaseCapture()
         if (host.autoMicAudioActive()) {
@@ -166,13 +212,22 @@ internal class AutoMicCoordinator(private val host: AutoMicHost) {
      * immediately publishes the playback/notification state afterwards.
      */
     fun armFromServiceIfNeeded(): Boolean {
-        if (state.armed) return false
-        val settings = host.autoMicLoadSettings()
-        if (!settings.enabled || settings.host.isBlank() || !host.autoMicHasPermission()) return false
-        update { AutoMicTransitions.armFromService(it) }
+        val wasArmed = state.armed
+        if (!wasArmed) {
+            val settings = host.autoMicLoadSettings()
+            if (!settings.enabled || settings.host.isBlank() || !host.autoMicHasPermission()) return false
+            update { AutoMicTransitions.armFromService(it) }
+            Log.i(TAG, "Auto microphone armed by service for ${settings.host}:${settings.port}")
+        }
+        // Self-heal both an armed coordinator whose UDP thread died and a
+        // listener that stayed alive across a PC hot reconnect without a
+        // working socket. ensureRunning() is a cheap no-op when healthy.
+        if (!listener.isRunning) {
+            Log.w(TAG, "Auto microphone listener was not running; rebinding UDP")
+        }
         listener.ensureRunning()
-        Log.i(TAG, "Auto microphone armed by service for ${settings.host}:${settings.port}")
-        return true
+        scheduleHealthCheck()
+        return !wasArmed
     }
 
     /** User pressed stop: suppress new heartbeats until the PC releases demand. */
@@ -213,21 +268,41 @@ internal class AutoMicCoordinator(private val host: AutoMicHost) {
     fun shutdown() {
         cancelDemandTimeout()
         cancelStartRetry()
+        cancelHealthCheck()
         update { AutoMicTransitions.shutdown(it) }
         listener.stop()
     }
 
     private fun handleDemand(inUse: Boolean, remoteHost: String?) {
         val current = state
-        if (host.autoMicDestroyed() || !current.armed) return
+        if (host.autoMicDestroyed() || !current.armed) {
+            if (inUse) {
+                Log.i(
+                    TAG,
+                    "PC microphone demand ignored: armed=${current.armed} destroyed=${host.autoMicDestroyed()}",
+                )
+            }
+            return
+        }
         if (inUse) {
+            val wasDemand = current.pcDemand
             update { AutoMicTransitions.onDemand(it, true) }
+            if (!wasDemand) {
+                Log.i(
+                    TAG,
+                    "PC microphone demand received from ${remoteHost ?: "?"} " +
+                        "suppressed=${state.suppressed} captureRunning=${host.autoMicCaptureRunning()}",
+                )
+            }
             lastDemandAt = SystemClock.elapsedRealtime()
             scheduleDemandTimeout()
             if (!remoteHost.isNullOrBlank()) {
                 host.autoMicUpdateEndpoint(remoteHost, 17878)
             }
-            if (state.suppressed) return
+            if (state.suppressed) {
+                if (!wasDemand) Log.i(TAG, "Auto microphone demand suppressed until PC releases it")
+                return
+            }
             maybeStartCapture(remoteHost)
         } else {
             update { AutoMicTransitions.onDemand(it, false) }

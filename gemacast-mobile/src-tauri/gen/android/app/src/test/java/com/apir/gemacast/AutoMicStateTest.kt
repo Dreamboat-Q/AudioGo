@@ -53,6 +53,30 @@ class AutoMicStateTest {
     }
 
     @Test
+    fun freshArmDropsStaleSuppressionButKeepsItDuringActiveDemand() {
+        val staleSuppressed = AutoMicState(enabled = true, armed = false, pcDemand = false, suppressed = true)
+        assertEquals(
+            AutoMicState(enabled = true, armed = true, suppressed = false),
+            AutoMicTransitions.arm(staleSuppressed, enabled = true, canArm = true),
+        )
+
+        val activeSuppressed = AutoMicState(enabled = true, armed = true, pcDemand = true, suppressed = true)
+        val rearmed = AutoMicTransitions.arm(activeSuppressed, enabled = true, canArm = true)
+        assertEquals(true, rearmed.armed)
+        assertEquals(true, rearmed.pcDemand)
+        assertEquals(true, rearmed.suppressed)
+    }
+
+    @Test
+    fun serviceArmResetsTransientStateFromPreviousServiceInstance() {
+        val old = AutoMicState(enabled = true, armed = false, pcDemand = false, suppressed = true)
+        assertEquals(
+            AutoMicState(enabled = true, armed = true),
+            AutoMicTransitions.armFromService(old),
+        )
+    }
+
+    @Test
     fun streamingStopAndShutdownKeepExpectedArmedState() {
         val active = AutoMicState(enabled = true, armed = true, pcDemand = true, autoStarted = true)
         val stopped = AutoMicTransitions.streamingStopped(active)

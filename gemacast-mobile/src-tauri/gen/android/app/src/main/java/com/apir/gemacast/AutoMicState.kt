@@ -21,13 +21,26 @@ data class AutoMicState(
 internal object AutoMicTransitions {
     fun arm(current: AutoMicState, enabled: Boolean, canArm: Boolean): AutoMicState =
         if (canArm) {
-            current.copy(enabled = enabled, armed = true)
+            // A fresh ARM from the UI/service is authoritative. Do not carry a
+            // stale manual-stop suppression when no PC demand is active; keep
+            // it only while the PC is still asking for the microphone.
+            current.copy(
+                enabled = enabled,
+                armed = true,
+                suppressed = current.suppressed && current.pcDemand,
+            )
         } else {
-            current.copy(enabled = enabled, armed = false, pcDemand = false, suppressed = false)
+            current.copy(enabled = enabled, armed = false, pcDemand = false, autoStarted = false, suppressed = false)
         }
 
     fun armFromService(current: AutoMicState): AutoMicState =
-        current.copy(enabled = true, armed = true)
+        current.copy(
+            enabled = true,
+            armed = true,
+            pcDemand = false,
+            autoStarted = false,
+            suppressed = false,
+        )
 
     fun disarm(current: AutoMicState): AutoMicState =
         current.copy(enabled = false, armed = false, pcDemand = false, autoStarted = false, suppressed = false)
