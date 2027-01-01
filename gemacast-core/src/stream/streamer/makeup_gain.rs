@@ -42,6 +42,17 @@
 //!   level down; the smooth release also avoids the frame-boundary zipper that
 //!   made loud passages sound torn when the guard engaged on consecutive frames.
 //!
+//! * **Quiet background lift — never an overall gain raise.** Field captures
+//!   of a streamer with a deliberately quiet game bed show speech around
+//!   −35…−40 dBFS RMS (100 ms) but the bed around −64…−71 dBFS — 25–30 dB
+//!   underneath. A uniform makeup boost leaves that gap unchanged; raising the
+//!   overall target made speech audibly too loud instead of fixing the bed.
+//!   A second, long-release power envelope drives an extra +16 dB only while
+//!   the post-makeup level sits below −38 dBFS RMS, ramping to 0 dB by −24 dBFS.
+//!   Its attack is immediate so speech never receives the lift, and any frame's
+//!   total gain (makeup × peak guard × lift) is still capped so the output
+//!   sample peak never exceeds `PEAK_CEILING`.
+//!
 //! Everything is per-sample multiply-add on the capture task (960 samples per
 //! 10 ms frame), so it adds no latency and no ordering change to the pipeline.
 
@@ -96,6 +107,27 @@ const SLEW_DOWN_DB_PER_SEC: f32 = 8.0;
 /// Duration of one processed frame, seconds (10 ms Opus frame).
 const FRAME_SECS: f32 = 0.01;
 
+/// Maximum extra gain for quiet passages (post-makeup RMS below
+/// `LOW_LIFT_FULL_BELOW_DB`). Fifteen–sixteen dB is what lifts the measured
+/// −40…−47 dBFS post-makeup game bed back into the −24…−31 dBFS range that the
+/// glasses reproduce at the user's normal media volume, without making speech
+/// any louder than the 4.10 baseline.
+const LOW_LIFT_MAX_DB: f32 = 16.0;
+/// Post-makeup RMS (dBFS) at or below which the full `LOW_LIFT_MAX_DB` applies.
+const LOW_LIFT_FULL_BELOW_DB: f32 = -38.0;
+/// Post-makeup RMS (dBFS) at or above which no low-level lift applies. Normal
+/// speech after makeup sits well above this (about −12…−17 dBFS in the field),
+/// so speech stays exactly at the 4.10 gain.
+const LOW_LIFT_ZERO_ABOVE_DB: f32 = -24.0;
+/// Power-envelope attack per 10 ms frame when the post-makeup level rises: half
+/// the distance per frame, so the onset frame of speech is already inside the
+/// zero-lift region and never receives the quiet boost.
+const LOW_LIFT_ATTACK_ALPHA: f32 = 0.50;
+/// Power-envelope release per 10 ms frame when the level falls (tau ≈ 160 ms):
+/// the lift fades in over several hundred milliseconds after speech stops,
+/// avoiding an abrupt pump at the pause boundary.
+const LOW_LIFT_RELEASE_ALPHA: f32 = 0.06;
+
 /// Slow automatic make-up gain with the invariants described in the module docs.
 #[derive(Debug)]
 pub(crate) struct AutoMakeupGain {
@@ -112,6 +144,14 @@ pub(crate) struct AutoMakeupGain {
     /// Multiplier of `gain` imposed by the per-frame peak guard, 1.0 when no
     /// peak reduction is active. Attack is immediate, release is exponential.
     peak_scale: f32,
+    /// Short-term power envelope *after* makeup and peak guard (linear RMS²),
+    /// driving the quiet-background lift. `None` until the first initialized
+    /// frame seeds it.
+    low_level_env: Option<f32>,
+    /// Quiet-background lift used on the most recent frame (linear, 1.0 = off).
+    /// Reflected in the return value of `process`; `gain()` deliberately reports
+    /// only the slow makeup gain for logging/stability.
+    low_level_lift: f32,
 }
 
 impl AutoMakeupGain {
@@ -123,6 +163,8 @@ impl AutoMakeupGain {
             init_frames: 0,
             initialized: false,
             peak_scale: 1.0,
+            low_level_env: None,
+            low_level_lift: 1.0,
         }
     }
 
@@ -136,8 +178,14 @@ impl AutoMakeupGain {
         self.gain
     }
 
-    /// Apply the current make-up gain in place and return the linear gain that
-    /// was actually used for this frame (after the peak guard).
+    /// Quiet-background lift used on the most recent frame (linear). 1.0 means
+    /// the frame was outside the quiet region and received no extra boost.
+    pub(crate) fn low_level_lift(&self) -> f32 {
+        self.low_level_lift
+    }
+
+    /// Apply the current make-up gain in place and return the total linear gain
+    /// used for this frame (makeup × peak guard × quiet-background lift).
     pub(crate) fn process(&mut self, samples: &mut [f32]) -> f32 {
         if samples.is_empty() {
             return self.gain;
@@ -219,12 +267,51 @@ impl AutoMakeupGain {
             self.peak_scale += (target_scale - self.peak_scale) * PEAK_RELEASE_ALPHA;
         }
         let applied = self.gain * self.peak_scale;
-        if (applied - 1.0).abs() > f32::EPSILON {
-            for sample in samples.iter_mut() {
-                *sample *= applied;
+
+        // Quiet-background lift: decide from the post-makeup level of this
+        // frame, with an immediate attack (so speech onset never gets the
+        // lift) and a ~160 ms release (so the bed fades up smoothly in pauses).
+        let mut lift = 1.0f32;
+        if self.initialized {
+            let post_power = (rms * applied) * (rms * applied);
+            let env = match self.low_level_env {
+                Some(prev) => {
+                    let alpha = if post_power > prev {
+                        LOW_LIFT_ATTACK_ALPHA
+                    } else {
+                        LOW_LIFT_RELEASE_ALPHA
+                    };
+                    let next = prev + (post_power - prev) * alpha;
+                    self.low_level_env = Some(next);
+                    next
+                }
+                None => {
+                    self.low_level_env = Some(post_power);
+                    post_power
+                }
+            };
+            let env_db = 10.0 * env.max(INIT_FLOOR_RMS * INIT_FLOOR_RMS).log10();
+            let lift_fraction = ((LOW_LIFT_ZERO_ABOVE_DB - env_db)
+                / (LOW_LIFT_ZERO_ABOVE_DB - LOW_LIFT_FULL_BELOW_DB))
+                .clamp(0.0, 1.0);
+            lift = 10.0f32.powf((LOW_LIFT_MAX_DB * lift_fraction) / 20.0);
+            // Never let the extra lift push a frame past the same ceiling the
+            // makeup peak guard enforces. `peak * applied <= PEAK_CEILING` on
+            // entry, so the headroom is at least 1.0.
+            if peak > 0.0 {
+                let headroom = PEAK_CEILING / (peak * applied);
+                lift = lift.min(headroom.max(1.0));
             }
         }
-        applied
+        self.low_level_lift = lift;
+
+        let total_gain = applied * lift;
+        if (total_gain - 1.0).abs() > f32::EPSILON {
+            for sample in samples.iter_mut() {
+                *sample *= total_gain;
+            }
+        }
+        total_gain
     }
 }
 
@@ -303,15 +390,30 @@ mod tests {
     fn boost_never_exceeds_the_ceiling() {
         let mut stage = AutoMakeupGain::new();
         let mut phase = 0.0f32;
-        let mut highest = 1.0f32;
+        let mut highest_gain = 1.0f32;
+        let mut highest_peak = 0.0f32;
+        // A very quiet tone sits inside the low-level lift region, so the
+        // total gain is makeup (≤ MAX_GAIN) × low-level lift (≤ LOW_LIFT_MAX_DB)
+        // while the sample peak must still never pass PEAK_CEILING.
+        let max_total = MAX_GAIN * 10.0f32.powf(LOW_LIFT_MAX_DB / 20.0);
         for _ in 0..3000 {
             let mut frame = tone(0.001, &mut phase);
             phase += FRAME as f32;
-            highest = highest.max(stage.process(&mut frame));
+            highest_gain = highest_gain.max(stage.process(&mut frame));
+            highest_peak = highest_peak.max(frame.iter().fold(0.0f32, |m, s| m.max(s.abs())));
         }
         assert!(
-            highest <= MAX_GAIN + 1e-3,
-            "gain {highest} passed the ceiling"
+            stage.gain() <= MAX_GAIN + 1e-3,
+            "makeup gain {} passed MAX_GAIN",
+            stage.gain()
+        );
+        assert!(
+            highest_gain <= max_total + 1e-2,
+            "total gain {highest_gain} passed the bounded makeup × lift ceiling {max_total}"
+        );
+        assert!(
+            highest_peak <= PEAK_CEILING + 1e-3,
+            "sample peak {highest_peak} passed the ceiling"
         );
     }
 
@@ -368,6 +470,127 @@ mod tests {
         assert!(
             (ratio / gain_before - 1.0).abs() < 0.02,
             "quiet bed was scaled by {ratio}, expected {gain_before}"
+        );
+    }
+
+    /// The field capture: speech at −35…−40 dBFS RMS and the quiet game bed
+    /// at −64…−71 dBFS, 25–30 dB lower. After the 4.10 makeup gain speech sits
+    /// near −15 dBFS and the bed near −43 dBFS, which disappears on the glasses.
+    /// The low-level lift must raise that bed by ~16 dB while leaving speech
+    /// frames — and the steady makeup gain — exactly at the 4.10 level.
+    #[test]
+    fn low_level_lift_restores_quiet_background_without_touching_speech() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+
+        // Speech-level frames: 0.009 amplitude → RMS 0.00636 × 16 = 0.102
+        // (−19.8 dBFS), above the −24 dBFS zero-lift line.
+        for _ in 0..40 {
+            let mut frame = tone(0.009, &mut phase);
+            phase += FRAME as f32;
+            let applied = stage.process(&mut frame);
+            assert!(
+                (applied - stage.gain).abs() < 0.05,
+                "speech frame received unexpected lift: applied {applied} vs gain {}",
+                stage.gain
+            );
+            assert!(
+                stage.low_level_lift() <= 1.001,
+                "speech frame had lift {}",
+                stage.low_level_lift()
+            );
+        }
+        let base = stage.gain;
+        assert!(
+            (base - MAX_GAIN).abs() < 0.05,
+            "expected the 16× makeup ceiling, got {base}×"
+        );
+
+        // Quiet bed: 0.0006 amplitude → raw RMS 0.000424 (below the slow
+        // envelope-hold line, so the makeup gain cannot move), post-makeup
+        // RMS 0.00679 (−43.4 dBFS) → full +16 dB low-level lift after release.
+        let mut last_applied = 1.0f32;
+        let mut quiet_rms = 0.0f32;
+        let mut quiet_peak = 0.0f32;
+        for _ in 0..120 {
+            let mut frame = tone(0.0006, &mut phase);
+            phase += FRAME as f32;
+            last_applied = stage.process(&mut frame);
+            quiet_rms = (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt();
+            quiet_peak = quiet_peak.max(frame.iter().fold(0.0f32, |m, s| m.max(s.abs())));
+        }
+        let expected_lift = 10.0f32.powf(LOW_LIFT_MAX_DB / 20.0);
+        assert!(
+            (stage.gain - base).abs() < 1e-4,
+            "quiet bed moved the steady makeup gain: {base} → {}",
+            stage.gain
+        );
+        assert!(
+            (stage.low_level_lift() / expected_lift - 1.0).abs() < 0.02,
+            "quiet bed lift {} is not the full {expected_lift}×",
+            stage.low_level_lift()
+        );
+        assert!(
+            (last_applied - base * expected_lift).abs() < 0.1,
+            "quiet bed applied {last_applied} instead of {}",
+            base * expected_lift
+        );
+        let base_only_rms = (0.0006 / std::f32::consts::SQRT_2) * base;
+        assert!(
+            quiet_rms > base_only_rms * 5.5,
+            "quiet bed RMS {quiet_rms} only rose from base-only {base_only_rms} — expected ~6.3×"
+        );
+        assert!(quiet_peak <= PEAK_CEILING + 1e-3);
+
+        // Speech returning after a quiet stretch must drop the lift on its
+        // very first frame and stay at the untouched 4.10 makeup level.
+        let mut speech = tone(0.009, &mut phase);
+        let applied = stage.process(&mut speech);
+        let speech_peak = speech.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(
+            (stage.low_level_lift() - 1.0).abs() < 0.01,
+            "lift did not drop on speech onset: {}×",
+            stage.low_level_lift()
+        );
+        assert!(
+            (applied - base).abs() < 0.1,
+            "speech onset applied {applied} instead of base {base}"
+        );
+        assert!(speech_peak <= PEAK_CEILING + 1e-3);
+    }
+
+    #[test]
+    fn low_level_lift_never_crosses_peak_ceiling() {
+        let mut stage = AutoMakeupGain::new();
+        let mut phase = 0.0f32;
+        for _ in 0..40 {
+            let mut frame = tone(0.009, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+        }
+        for _ in 0..120 {
+            let mut frame = tone(0.0006, &mut phase);
+            phase += FRAME as f32;
+            stage.process(&mut frame);
+        }
+        assert!(
+            stage.low_level_lift() > 5.0,
+            "expected the lift to be active before the spike"
+        );
+
+        // A quiet-enough frame with one near-ceiling sample: without the
+        // headroom cap the +16 dB lift would push it far past full scale.
+        let mut spike = vec![0.0f32; FRAME];
+        spike[0] = 0.061; // × 16 = 0.976 peak before any lift
+        let applied = stage.process(&mut spike);
+        let out_peak = spike.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(
+            out_peak <= PEAK_CEILING + 1e-3,
+            "lifted spike peak {out_peak} passed PEAK_CEILING"
+        );
+        assert!(
+            applied < MAX_GAIN * 2.0,
+            "peak headroom did not cap the lift: applied {applied}×"
         );
     }
 
