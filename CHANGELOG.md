@@ -2,6 +2,18 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.11 (2027-01-01)
+
+> 修复低音量下背景音听不到：只给低电平段补 +16 dB，整体人声增益保持 4.10 不变
+
+### 修复
+
+- **根因：安静背景比人声低 25–30 dB，统一放大救不了**。现场 20 秒回环录音（电脑静音、系统滑块 26.7%）实测：主播说话段 100 ms RMS 约 −35…−42 dBFS，不说话时的游戏/背景段低到 −64…−71 dBFS（中位 −68 dBFS）。4.10 的 `AutoMakeupGain` 最多把人声拉到约 −15 dBFS，此时背景只剩约 −40…−47 dBFS，眼镜常用音量下几乎听不到；把整体目标电平调高 6 dB 又会让人声明显变响，所以本版恢复 4.10 的整体增益，只在低电平段补差。
+- **新增低电平段增益（quiet-background lift）**（`gemacast-core/src/stream/streamer/makeup_gain.rs`）：在原有慢速 `AutoMakeupGain` 和峰值保护之后增加一条短时功率包络——处理后 RMS 低于 −38 dBFS 时最多补 +16 dB，到 −24 dBFS 线性衰减到 0 dB；起音立即、释放约 160 ms。实测约 −43 dBFS 的安静背景提升到约 −27 dBFS，而人声帧的额外增益为 0 dB，整体人声响度与 4.10 一致。
+- **峰值保护不破线**：低电平增益仍受同一 `PEAK_CEILING=0.98` 约束，逐帧按剩余峰值余量封顶；安静段里突然出现的瞬态也不会越过满幅，手机端不进入 `soft_limit` 非线性区。新增单测覆盖“安静背景 +16 dB 且人声不变”“说话一开口低电平增益立即退出”“峰值不越界”三项，并更新总增益上限测试。
+- **诊断日志**：`capture_instance.rs` 新增 `[Capture] Low-level lift X.X dB`（变化 ≥3 dB 且至少间隔 10 s 才打印），现场可直接确认低电平段是否补到位。
+- 内部版本 `4.11.0`，对外版本号 `4.11`；协议与 4.10 兼容。
+
 ## 4.10 (2027-01-01)
 
 > 修复自动麦克风在长时间待机/热重连后静默失效：无人唤醒、需重启 App 才恢复

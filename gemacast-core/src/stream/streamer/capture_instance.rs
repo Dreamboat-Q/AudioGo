@@ -182,10 +182,14 @@ impl AudioCaptureInstance {
         // PC slider is low. See `makeup_gain.rs`.
         let mut makeup = AutoMakeupGain::new();
         let mut reported_gain_db = 0.0f32;
+        let mut reported_lift_db = 0.0f32;
         // The makeup gain is steady by design (dead band + slew limit), so a
         // log line is only worth writing when the steady gain actually moved
-        // and at most every 10 s while it is slewing.
+        // and at most every 10 s while it is slewing. The quiet-background lift
+        // gets its own throttled line so field tests can tell whether the quiet
+        // passages received the extra boost.
         let mut last_gain_log: Option<tokio::time::Instant> = None;
+        let mut last_lift_log: Option<tokio::time::Instant> = None;
 
         // Watchdog interval to inject silence if WASAPI loopback goes idle (e.g. no apps playing audio).
         // 22ms is slightly longer than the standard 20ms Opus frame duration.
@@ -252,6 +256,17 @@ impl AudioCaptureInstance {
                                 "[Capture] Auto makeup gain {:.1} dB",
                                 applied_gain_db
                             );
+                        }
+                        let lift_db = 20.0 * makeup.low_level_lift().max(1e-6).log10();
+                        let lift_moved = (lift_db - reported_lift_db).abs() >= 3.0;
+                        let lift_log_due = last_lift_log.is_none_or(|at| {
+                            read_at.saturating_duration_since(at)
+                                >= std::time::Duration::from_secs(10)
+                        });
+                        if lift_moved && lift_log_due {
+                            reported_lift_db = lift_db;
+                            last_lift_log = Some(read_at);
+                            tracing::info!("[Capture] Low-level lift {:.1} dB", lift_db);
                         }
                         let frame = Arc::new(CapturedFrame {
                             samples,
