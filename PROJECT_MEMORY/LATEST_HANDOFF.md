@@ -1,5 +1,17 @@
 # AudioGo 交接记录（续）
 
+## 2027-01-01（第七十一轮）— 4.11：只给低电平背景补 +16 dB，保持 4.10 整体人声增益
+
+- **用户反馈**：4.10 下“还是有，还是没增益到”；主播把背景音调得比较小，电脑音响能听到但眼镜听不到；要求按实际最低 dB 调整“低频/低电平”的增益，明确不要调整体增益。此前第一版 4.11 曾把发送端 `TARGET_RMS 0.18→0.36`、`MAX_GAIN 16→32`（整体 +6 dB，等价于把 4.9 去掉的手机端 PC 匹配增益搬回发送端），本机安装后用户立即反馈“增益比之前大了，很明显大了，把它调回去”，随即恢复 4.10 安装并删除该方案分支；最终版本完全保留 4.10 的整体人声增益。
+- **现场测量（20 秒 WASAPI 回环，电脑静音、滑块 26.7%）**：100 ms RMS p5 −68.2、p10 −67.9、p25 −66.4、p50 −64.1、p90 −39.9、p95 −37.6、p100 −35.2 dBFS（最低单帧 −71.1 dBFS）；说话段约 −35…−42 dBFS，不说话的游戏/背景段 −64…−71 dBFS（中位 −68，比人声低 25–30 dB）。安静背景频段：160–300 Hz −82.1 dBFS、20–160 Hz −83…−84 dBFS、300–4800 Hz 约 −85…−90 dBFS，呈偏低频的宽带低电平床；人声同样集中在 80–300 Hz（−52…−54 dBFS），所以抬低频会把人声一起抬闷，应按电平只补安静段。
+- **修复**（`gemacast-core/src/stream/streamer/makeup_gain.rs`）：保持 `TARGET_RMS=0.18`、`MAX_GAIN=16`（+24 dB）不变；在既有慢速 AGC 与峰值保护后增加短时功率包络（10 ms 帧，起音 `LOW_LIFT_ATTACK_ALPHA=0.50`、释放 `LOW_LIFT_RELEASE_ALPHA=0.06` τ≈160 ms），对经 makeup 后的帧电平判定：RMS ≤ −38 dBFS 补满 `LOW_LIFT_MAX_DB=16.0` dB，−38…−24 dBFS 线性衰减到 0（≥−24 dBFS 不补）。现场约 −43 dBFS 的安静背景补到约 −27 dBFS；说话帧约 −14…−17 dBFS 额外增益 0 dB。Lift 仍按 `PEAK_CEILING=0.98` 的剩余峰值余量逐帧封顶。`capture_instance.rs` 新增 `[Capture] Low-level lift X.X dB` 日志（变化 ≥3 dB 且 ≥10 s 限频）。
+- **单测/回归**：新增 `low_level_lift_restores_quiet_background_without_touching_speech`、`low_level_lift_never_crosses_peak_ceiling`，更新 `boost_never_exceeds_the_ceiling` 覆盖 makeup × lift；makeup 模块 14/14 通过。`run-full-regression.ps1 -StrictClean` **PASS**（HEAD `78f37c0`，clean；Prettier、ESLint 0 error/1 既有 warning、tsc、bun 364/808 expects、Vite build、rustfmt、clippy `-D warnings`、cargo test **710 passed/0 failed/3 ignored**（507+111+92）、Android aarch64 cargo check、Gradle JVM **78/0**）。
+- **发布**：PR #76（CI 聚合 `CI` success，Android arm64/Windows desktop 非必需检查当时仍 in_progress）squash 合并 main `85ed3a7ab9c782187362fd366efb17ba41714ce5`；annotated tag `v4.11`（tag object `31bae00fd50ce2f260eb304360bdcd0d37b23de8`）；Release id `506512486` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.11`（draft=false，prerelease=false，三资产 API digest 与本地一致）；docs PR 另提。
+- **Windows 4.11 验证**：`AudioGo-4.11-Setup.exe /S` 退出码 0；安装 `C:\Program Files\Audio-Go\Audio-Go.exe` FileVersion/ProductVersion `4.11.0`、SHA256 `C4267964…4396B` 与 portable 一致；启动 PID 21268 `AboveNormal`。现场日志 `[Capture] Auto makeup gain 24.1 dB`（与 4.10 相同）；`[Capture] Low-level lift` 安静段 15.5–16.0 dB、说话段 0.0–0.4 dB，过渡时见 3.0–14.4 dB 渐入；`[AudioSend] Window` 200 packets/s、34,000 B/s、`expired_recv_frames=0`。
+- **Android 4.11 真机（Xiaomi 13 Ultra `b53cde2a`）**：`adb install -r` Success，`versionCode=4011000` / `versionName=4.11`，PID 22010 自动连接；`AudioReceive` 200–202 datagrams/s、约 34 KB/s、missing=0、loss 0.0%、queue_drops=0、最大交付间隔约 12–13.5 ms；`JitterMgr` 安静段 `avg_rms` 0.036–0.074（`max_rms` 0.076–0.245），说话段 `avg_rms` 0.146（`max_rms` 0.339），`conceal_run=0`、`floor_frames=0`。
+- **归档**：`Downloads\doubao\AudioGo\4.11\`——Setup 3,577,083 B `83C0E9068859C7E078A2BAF5D820D7AA529B12F4EDFC98EAF2390118A9D2B268`；portable 8,935,424 B `C42679641CD0116FEA15C680C3B43B73BD71374297D747A7C92F3B0ECA64396B`；APK 19,671,088 B `5CA46FBE803E103708E998AB154BE4A59BD0FD563B9E51D87A6A5FEF864E47AD`（`CN=AudioGo, OU=Release, O=AudioGo, L=Changsha, ST=Hunan, C=CN`）。
+- **教训**：用户说“没增益/降噪”不等于要整体变响；先按现场录音确认响度差在“电平段”而非整体，任何整体增益改动必须先避免动到人声基线（本次整体 +6 dB 被用户当场否定并撤回）。
+
 ## 2027-01-01（第七十轮）— 4.10：修复自动麦克风静默失效（长时间待机/热重连后）
 
 - **用户反馈**：“麦克风有问题了，音频没问题！！！！”——4.9 升级后电脑应用使用虚拟麦克风时手机不自动开麦，播放正常。
