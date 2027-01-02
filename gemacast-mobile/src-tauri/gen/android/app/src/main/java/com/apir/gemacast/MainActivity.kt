@@ -778,47 +778,14 @@ class MainActivity : TauriActivity() {
      * retry briefly because the JS listener registers after the port file exists.
      */
     private fun replayTileStartViaIpc() {
-        Thread({
-            var sent = 0
-            for (attempt in 0 until 20) {
-                if (isFinishing || isDestroyed || !activeInstances.contains(this) ||
-                    GemaCastService.isRunning
-                ) {
-                    break
-                }
-                val portFile = File(cacheDir, ".ipc_port")
-                val port = if (portFile.exists()) portFile.readText().trim().toIntOrNull() else null
-                if (port != null && port in 1..65535) {
-                    try {
-                        java.net.DatagramSocket().use { socket ->
-                            val data = "TILE_START".toByteArray()
-                            socket.send(
-                                java.net.DatagramPacket(
-                                    data,
-                                    data.size,
-                                    java.net.InetAddress.getByName("127.0.0.1"),
-                                    port
-                                )
-                            )
-                            sent++
-                            android.util.Log.i(
-                                "AudioGoTile",
-                                "cold tile start: replayed TILE_START over IPC port=$port attempt=$attempt"
-                            )
-                        }
-                    } catch (_: Exception) {
-                    }
-                }
-                try {
-                    Thread.sleep(500)
-                } catch (_: InterruptedException) {
-                    break
-                }
-            }
-            android.util.Log.i("AudioGoTile", "cold tile IPC replay finished sent=$sent")
-        }, "AudioGoTileReplay").apply {
-            isDaemon = true
-            start()
+        LocalIpc.replayTileStart(
+            applicationContext,
+            "AudioGoTile",
+            "AudioGoTileReplay",
+            10_000L,
+        ) {
+            isFinishing || isDestroyed || !activeInstances.contains(this) ||
+                GemaCastService.isRunning
         }
     }
 
@@ -832,43 +799,14 @@ class MainActivity : TauriActivity() {
      * confirmed PLAYING.
      */
     private fun replayNotificationOpenResumeViaIpc() {
-        Thread({
-            var sent = 0
-            for (attempt in 0 until 20) {
-                if (isFinishing || isDestroyed || !activeInstances.contains(this)) break
-                if (gemaCastService?.isPlayingNow() == true) break
-                val portFile = File(cacheDir, ".ipc_port")
-                val port = if (portFile.exists()) portFile.readText().trim().toIntOrNull() else null
-                if (port != null && port in 1..65535) {
-                    try {
-                        java.net.DatagramSocket().use { socket ->
-                            val data = "TILE_START".toByteArray()
-                            socket.send(
-                                java.net.DatagramPacket(
-                                    data,
-                                    data.size,
-                                    java.net.InetAddress.getByName("127.0.0.1"),
-                                    port
-                                )
-                            )
-                            sent++
-                        }
-                    } catch (_: Exception) {
-                    }
-                }
-                try {
-                    Thread.sleep(400)
-                } catch (_: InterruptedException) {
-                    break
-                }
-            }
-            android.util.Log.i(
-                "AudioGoMediaKey",
-                "notification open resume replay finished sent=$sent"
-            )
-        }, "AudioGoNotificationOpen").apply {
-            isDaemon = true
-            start()
+        LocalIpc.replayTileStart(
+            applicationContext,
+            "AudioGoMediaKey",
+            "AudioGoNotificationOpen",
+            8_000L,
+        ) {
+            isFinishing || isDestroyed || !activeInstances.contains(this) ||
+                gemaCastService?.isPlayingNow() == true
         }
     }
 
