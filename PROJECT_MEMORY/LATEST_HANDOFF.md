@@ -1,5 +1,26 @@
 # AudioGo 交接记录（续）
 
+## 2027-01-02（第七十四轮）— 4.14：根治停麦后偶发无声（系统音量静音 + A2DP 恢复 hold 泄漏）
+
+- **用户反馈**：4.13 使用中“刚刚突然有一会儿没声了，我直接点了麦克风，说了几句话，再退出，麦克风就有声了”；要求按底层根因修，不补丁叠补丁、不引入历史新问题；已授权自行定方案。
+- **取证**：PC `audiogo.log` 显示 20:10:37 最后一次麦克风会话握手仅 94 ms（走内置麦 fallback），20:10:43–20:57:01 推流持续约 200 包/秒、34 KB/s，正常；但该区间 PC 端没有任何 `/ws upgrade`、disconnect、WARN/ERROR（`VOLUME_CHANGED` 持续 + 心跳正常），说明是 Android 侧关闭 Rust 进程级输出门控后没有打开，同时路由重建被 hold 拦截。20:57:01 WebView WS 后两次手动麦结束恢复。
+- **根因链**：
+  - 旧 `MicrophoneMediaVolume`（与 `MediaVolumeRestorePolicy`）是独立于 `GemaCastService` 静态全局的 A2DP 恢复 hold；内置麦 fallback 仍调用 `muteForCapture()` 改系统 `STREAM_MUSIC=0`（HyperOS 分设备音量桶风险），停止依赖多阶段恢复线程。
+  - `cancelPendingA2dpBounceForNewCapture()` 取消 20 s 安全释放 runnable 却没释放 `a2dpMediaRestoreHeld`；内置麦 fallback 不安排新释放，hold 永久 true；后续任何 A2DP 路由回调执行 `if (mediaRestoreHeld) muteMediaForA2dpRebuild(...)` → 关闭原生门控且无剩余定时器打开，直到下一次蓝牙麦开始/结束。
+  - 同源漏洞：profile verify 连续失败无兜底（等 20 s 超时）；中途断麦/路由释放获取 hold 未统一计时；hold 期间 defer 的路由重建释放后不补发；门控提交与 `onDestroy` 竞态；OPEN 失败仍清标志。
+- **修复**（提交 `48e70e0`，squash 合并 `fe94bf6b`）：
+  - 删除 `MicrophoneMediaVolume.kt`、`MediaVolumeRestorePolicy.kt` 及旧 `MediaVolumeRestorePolicyTest.kt`；`MicrophoneCapture.kt` 每个采集 attempt 统一 `onMicOutputGateClose()`，内置麦/无蓝牙路线结束 `onMicOutputGateAbortOpen()`；蓝牙路线继续 A2DP 恢复后开门；`MicrophoneCuePlayer.kt` 删旧回调参数。
+  - 新增 `A2dpRecoveryHold.kt`（generation 隔离 hold/release/isHeld，generation=null 显式无条件释放）与 `A2dpRecoveryHoldTest.kt`（3 个单测）；`GemaCastService.kt` 旧静态 hold 全部替换并按 generation 查询/释放。
+  - 统一 `acquireA2dpRecoveryHold()`：关门控 + 首次设置 `a2dpHoldStartedAt` + 安排 20 s 安全释放；cleanup starting、route released、profile reconnect、route bounce 全部复用。
+  - `scheduleA2dpProfileVerify` 最终失败、legacy verify 最终失败、等待超时均重建路由并 1.2 s 释放；新增 `outputRouteDeferredByHold`/`flushDeferredOutputRouteCheckAfterHold()` 在 hold 释放后补发 defer 的路由重建。
+  - 门控加锁/`@Volatile` 串行 submit 与 `onDestroy`；OPEN 失败保留标志；`onCreate` 补发一次 `OUTPUT_UNMUTE_AFTER_MIC` 清旧进程残留；新增主线程看门狗（关闭只允许属于进行中的 capture 或 ≤25 s 当前 hold，超时强制释放并开门）；`onMicOutputGateAbortOpen` 显式释放当前代 hold。
+  - 版本升至内部 4.14.0 / 对外 4.14 / Android versionName 4.14 / versionCode 4014000（`Cargo.lock` 同步）。
+- **全量回归**：`run-full-regression.ps1 -StrictClean` **PASS**（HEAD `48e70e0`，clean）：Prettier、ESLint 0 error/1 既有 warning、tsc、bun 364/808 expects、Vite build、rustfmt、clippy `-D warnings`、cargo **710 passed/0 failed/3 ignored**、Android aarch64 cargo check、Gradle JVM **81/0**。
+- **Windows 4.14.0**：`AudioGo-4.14-Setup.exe /S` exit=0；安装 exe 8,935,424 B SHA256 `A937E89CE2DC8851305A214662BD4A990DA4173DD2FDC6088E96EF2FEE24B880`，FileVersion/ProductVersion `4.14.0`；静默启动后 5 秒内手机 4.13 自动重连，`[AudioSend] Window` 198–202 packets/s、33.7–34.2 KB/s、`expired_recv_frames=0`、`max_queue_depth=1`。
+- **Android 4.14**：APK 已构建并归档（`AudioGo-4.14-android-arm64.apk` 19,670,996 B `664FCDE8D39B310AB6BA3F1EF4D7EEC2E6C633DA9A142E5F1DAD2828C0002BEF`，`versionName=4.14`/`versionCode=4014000`，签名证书 `CN=AudioGo, OU=Release, O=AudioGo, L=Changsha, ST=Hunan, C=CN`），但本轮 `adb devices` 为空，尚未覆盖安装/真机复测；**待办：USB 可用后安装 4.14 并验证停麦、内置麦 fallback、A2DP 恢复链路不再无声**。
+- **发布**：PR #83（聚合 `CI` success；Android arm64 test APK / Windows desktop test build 非必需检查当时仍 in_progress）squash 合并 main `fe94bf6bcf976bf5762ca9e5563101c9658333df`；annotated tag `v4.14`（tag object `4168bc90305042e85f6b38dcb37d448c5b6f65f7`）；Release id `507671434` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.14`（draft=false，prerelease=false，latest；三资产 API digest 与本地一致）；docs PR 另提。
+- **归档**：`Downloads\doubao\AudioGo\4.14\`——Setup 3,577,309 B `31FED6F4C679CE8974639B32BE781CBAB92AEB8BDF6A729974F3A37881BBEE7C`；portable 8,935,424 B `A937E89CE2DC8851305A214662BD4A990DA4173DD2FDC6088E96EF2FEE24B880`；APK 19,670,996 B `664FCDE8D39B310AB6BA3F1EF4D7EEC2E6C633DA9A142E5F1DAD2828C0002BEF`。
+
 ## 2027-01-02（第七十三轮）— 4.13：收口 4.12 兜底、熄屏不再自动暂停、IPC 重放统一并提速
 
 - **用户授权**：4.12 审计后用户表示“不用问我这些，你自己看，觉得怎么样好就怎么弄”；验收标准是① 不复发历史问题、不引入新问题；② 延迟越来越低、加载速度越来越快。
