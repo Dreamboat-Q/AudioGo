@@ -2,6 +2,19 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.13 (2027-01-02)
+
+> 收口 4.12 仍然像补丁的几处逻辑：熄屏媒体会话停止不再自动暂停，让出恢复加二次确认，overlay 门控回到 Android 15+，磁贴/通知本地 IPC 重放统一并缩短等待
+
+### 修复
+
+- **夜间熄屏不自动暂停**：4.12 已让 `MediaSession.Callback.onStop()` 只暂停、不再断开杀进程，但夜里系统清理若发的是 `onStop` 而不是熄屏 `USER_DISMISS`，仍会静默停播。现在仅在亮屏且正在播放时执行暂停；熄屏 `onStop` 直接忽略并补回通知，播放状态与进程保持不变。亮屏主动停止仍只暂停，不断开、不退出。
+- **让出后的卡片恢复不再单点误判**：4.12 每 5 秒单次检查其他媒体是否结束，切歌/缓冲/广告瞬间的播放列表空窗可能让 AudioGo 暂停卡片提前闪回。现在需跨 700 ms 确认窗口且重查仍无其他媒体才恢复；检测到其他媒体重新活跃会重置候选。
+- **Android 14 不再误要悬浮窗权限**：overlay 权限只从 Android 15（API 35）起用于磁贴后台启动的 `PendingIntent.send()`；Android 14 走 creator-side BAL opt-in，不需要「显示在其他应用上层」。
+- **磁贴/通知恢复更快且不空转**：`AudioGoTileService` 与 `MainActivity` 里三份重复的本地 UDP 重放循环合并为 `LocalIpc`，轮询间隔从 350/400/500 ms 缩短到 120 ms，保留原超时；通知点击恢复改用进程级 `playingNow`，修复服务绑定未就绪时 worker 读不到状态、恢复后仍连发 67 次 IPC 满 8 秒的问题。
+- **测试**：`AudioGoLifecyclePolicyTest` 更新为 5 个 JVM 单测（83/0）；全量回归 `run-full-regression.ps1 -StrictClean` PASS（cargo 710/0/3 ignored，bun 364 tests）。
+- 内部版本 `4.13.0`，对外版本号 `4.13`；Android `versionCode=4013000` / `versionName=4.13`；协议与 4.12 兼容。
+
 ## 4.12 (2027-01-02)
 
 > 修复 Android 通知栏播放器卡片、夜间自动退出、点通知白屏与两个 AudioGo 任务；快捷开关在后台连接时不再收起通知栏
