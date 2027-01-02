@@ -806,7 +806,7 @@ class MainActivity : TauriActivity() {
             8_000L,
         ) {
             isFinishing || isDestroyed || !activeInstances.contains(this) ||
-                gemaCastService?.isPlayingNow() == true
+                GemaCastService.isPlayingNowGlobal()
         }
     }
 

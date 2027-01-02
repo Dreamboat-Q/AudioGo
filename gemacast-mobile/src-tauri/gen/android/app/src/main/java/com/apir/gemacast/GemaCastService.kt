@@ -61,6 +61,15 @@ class GemaCastService : Service() {
         var isRunning = false
             private set
 
+        /**
+         * Process-wide playback flag for worker threads that must not depend
+         * on MainActivity's service binding being established yet.
+         */
+        @Volatile
+        private var playingNow = false
+
+        fun isPlayingNowGlobal(): Boolean = playingNow
+
         // Automatic phone -> PC microphone mode. The service stays in the
         // foreground with the microphone type while armed, listens for the PC's
         // `micDemand` UDP beacon on port 17879, and starts/stops capture without
@@ -231,7 +240,12 @@ class GemaCastService : Service() {
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
     private val scope = CoroutineScope(Dispatchers.IO)
 
-    @Volatile private var isPlayingState = true
+    @Volatile
+    private var isPlayingState = true
+        set(value) {
+            field = value
+            playingNow = value
+        }
 
     /** Read by MainActivity's notification-open resume loop on a worker thread. */
     fun isPlayingNow(): Boolean = isPlayingState
