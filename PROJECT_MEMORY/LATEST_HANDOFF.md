@@ -1,5 +1,27 @@
 # AudioGo 交接记录（续）
 
+## 2027-01-02（第七十三轮）— 4.13：收口 4.12 兜底、熄屏不再自动暂停、IPC 重放统一并提速
+
+- **用户授权**：4.12 审计后用户表示“不用问我这些，你自己看，觉得怎么样好就怎么弄”；验收标准是① 不复发历史问题、不引入新问题；② 延迟越来越低、加载速度越来越快。
+- **修复**：
+  - `AudioGoLifecyclePolicy.shouldPauseOnMediaSessionStop(isRunning,isPlaying,screenInteractive)`：仅在亮屏且正在播放时暂停；熄屏 `onStop` 视为夜间/系统清理，忽略并补回通知，保持播放与 PID；亮屏 `onStop` 仍只暂停、不断开不退出。
+  - `evaluatePausedYield` 的 5 秒兜底重查新增 `pausedYieldRestoreCandidateAt` 二次确认（`PAUSED_YIELD_CONFIRM_MS=700ms` + `scheduleMediaButtonReclaim` 内再次检查），其他媒体短暂暂停/切歌不提前恢复卡片；各状态重置点同步清候选时间。
+  - `AudioGoTileService` overlay 门控改为 `requiresOverlayForTileBehindLaunch(sdkInt) = sdkInt >= 35`；Android 14 不再误要求 `SYSTEM_ALERT_WINDOW`。
+  - 新增 `LocalIpc.kt` 统一磁贴热启动（2.5s）、通知点击（8s）、磁贴冷启动（10s）三份 UDP `TILE_START` 重放，轮询间隔 350/400/500ms → 120ms，daemon 线程；删除重复循环。
+  - 新增进程级 `@Volatile playingNow`，`isPlayingState` setter 同步更新，`GemaCastService.isPlayingNowGlobal()` 供 `MainActivity.replayNotificationOpenResumeViaIpc` 使用；修复通知点击时服务绑定未就绪导致重放空转满 8 秒（之前实测 sent=67/8001ms，修复后 sent=2/244ms done=true）。
+  - 更新 `AudioGoProcessExit.kt` 过时注释（只有亮屏主动划掉播放器卡片才安排退出）。
+  - `AudioGoLifecyclePolicyTest` 更新为 5 个单测（含 API 34/35 overlay 门控、熄屏 onStop 不暂停）；版本升至 4.13.0 / 4.13 / 4013000，`Cargo.lock` 同步。
+- **全量回归**：`run-full-regression.ps1 -StrictClean` **PASS**（HEAD `c487650`，clean）：Prettier、ESLint 0 error/1 既有 warning、tsc、bun 364/808 expects、Vite build、rustfmt、clippy `-D warnings`、cargo **710 passed/0 failed/3 ignored**（507+111+92）、Android aarch64 cargo check、Gradle JVM **83/0**。
+- **真机（Xiaomi 13 Ultra `b53cde2a`，HyperOS 4/Android 17 SDK 37，`versionName=4.13`/`versionCode=4013000`）**：
+  - 冷启动磁贴：`cold start: send behind without collapsing shade sdk=37 overlayRequired=true` → `MainActivity onCreate tileStart=true background=true`，清理旧任务 `ids=[29245] kept=29247`，`AudioGoTileReplay local IPC finished sent=14 elapsedMs=1771 done=true`，单任务 PLAYING。
+  - 磁贴停止：`onClick running=true`，重复回调 `duplicate ignored deltaMs=3/25`，`disconnect_from_streamer` 无自动重连；热启动 `AudioGoTileWarm local IPC finished sent=3 elapsedMs=366 done=true`，不开界面恢复 PLAYING。
+  - 熄屏 `cmd media_session dispatch stop`：`callback onStop ignored running=true playing=true screenInteractive=false`，PID `29210` 不变，PLAYING 持续；亮屏 stop：`callback onStop -> pause (never disconnect/exit)` → `STOP_STREAM` → PAUSED。
+  - 通知点击恢复：暂停态 `ACTION_OPEN_PLAYER` 重放 `sent=2 elapsedMs=244 done=true` 恢复 PLAYING；真实点击 QS 播放器卡片后任务 `#29247` 置前，截图确认首页正常非白屏（显示已连接 5 GHz、`~43 ms 路径估算`、`30ms/3帧`）；暂停态截图为 AudioGo 系统媒体播放器卡片（无其他媒体时不消失）。
+  - 未覆盖：Android 8–11 `singleInstancePerTask` 未真机验证；Android 14 overlay 门控未单独真机复测；真实抖音暂停/切歌瞬间的卡片恢复未做自动化连续截图。
+- **Windows 4.13.0**：`AudioGo-4.13-Setup.exe /S` exit=0；安装 exe 8,935,424 B SHA256 `FAB13B627DE0CBA8530B58F325FB20FE73683301904AD0557485DA97661F6D43`，FileVersion/ProductVersion `4.13.0`；静默启动 PID 10528 `AboveNormal`；日志 `Auto makeup gain 24.1 dB`、`Low-level lift 16.0 dB`，`[AudioSend] Window` 198–202/s、33.5–34.6 KB/s、`expired_recv_frames=0`、`max_queue_depth=1`；手机端 200–202 datagrams/s、`missing=0`、`loss 0.0%`、`effective_target=3`、`skips=0`、`conceal_run=0`。
+- **发布**：PR #80（聚合 `CI` success；Android arm64/Windows desktop 非必需检查当时仍 in_progress）squash 合并 main `ce420f3a7ac8f932e9f236d842bd43bb90062b33`；annotated tag `v4.13`（tag object `51a63e41d132d391baf17a4afc0e556a2de40449`）；Release id `507414166` `https://github.com/Dreamboat-Q/AudioGo/releases/tag/v4.13`（latest，draft=false，prerelease=false，三资产 API digest 与本地一致）；docs PR 另提。
+- **归档**：`Downloads\doubao\AudioGo\4.13\`——Setup 3,577,687 B `37ECFC435A10757280354EB866E39A038C5E4938752EF9D0BE7A29760E192BC8`；portable 8,935,424 B `FAB13B627DE0CBA8530B58F325FB20FE73683301904AD0557485DA97661F6D43`；APK 19,671,084 B `4EEF71C05E83F6BA76E9BF5BB30EA7D16142D31EAD538D5C39360E4F76FF718E`（`CN=AudioGo, OU=Release, O=AudioGo, L=Changsha, ST=Hunan, C=CN`）。
+
 ## 2027-01-02（第七十二轮）— 4.12：修复通知栏播放器卡片、夜间自动退出、点通知白屏、快捷开关收栏与两个 GO
 
 - **用户反馈（4.11 安装后）**：① 通知栏仍不是播放器卡片；② 晚上 App 好像自动关了；③ 刚开 App 再点通知白屏；④ 点通知按钮先收通知栏再启动；⑤ 眼镜两层声音（用户补充可能是自己开了抖音），同时最近任务里确实有 2 个 GO。
