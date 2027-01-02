@@ -131,6 +131,8 @@ class GemaCastService : Service() {
         private const val PAUSED_YIELD_SETTLE_MS = 1_000L
         /** Require another app's playback config to persist across two checks. */
         private const val PAUSED_YIELD_CONFIRM_MS = 700L
+        /** While yielded, re-check periodically so a missed callback can't hide our card forever. */
+        private const val PAUSED_YIELD_RECHECK_MS = 5_000L
         /** Ignore config churn around our short silent media-button reclaim track. */
         private const val SELF_PLAYBACK_SUPPRESS_MS = 2_000L
     }
@@ -347,7 +349,15 @@ class GemaCastService : Service() {
     }
 
     private fun evaluatePausedYield(reason: String) {
-        if (serviceDestroyed || isPlayingState || yieldedToOtherMedia) return
+        if (serviceDestroyed || isPlayingState) return
+        if (yieldedToOtherMedia) {
+            // Safety net for ROMs/audio-server states that skip the playback
+            // callback: keep polling until the other media really stops, then
+            // reclaim the paused player card within a few seconds.
+            scheduleMediaButtonReclaim("yielded_recheck", 0L)
+            schedulePausedYieldCheck("yielded_recheck", PAUSED_YIELD_RECHECK_MS)
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         val settleUntil = maxOf(pausedAtElapsed + PAUSED_YIELD_SETTLE_MS, suppressYieldUntilElapsed)
         if (now < settleUntil) {
@@ -402,6 +412,7 @@ class GemaCastService : Service() {
         if (mediaSession != null) {
             buildAndShowNotification()
         }
+        schedulePausedYieldCheck("yielded_recheck", PAUSED_YIELD_RECHECK_MS)
     }
 
     // Android routes media keys to the last app that played audio. While AudioGo
@@ -1887,10 +1898,22 @@ class GemaCastService : Service() {
                 }
 
                 override fun onStop() {
-                    logMediaKey("callback onStop -> DISMISS")
-                    sendUdpCommand("DISCONNECT")
-                    stopStreaming()
-                    AudioGoProcessExit.schedule("media_session_stop")
+                    // System media-session teardown (overnight notification
+                    // cleanup, OEM reclaim) used to disconnect and kill the
+                    // whole process. Treat it as a pause; only an explicit
+                    // Disconnect / in-app stop may end the session.
+                    if (AudioGoLifecyclePolicy.shouldPauseOnMediaSessionStop(
+                            isRunning,
+                            isPlayingState
+                        )
+                    ) {
+                        logMediaKey("callback onStop -> pause (never disconnect/exit)")
+                        pauseFromNativeControl("callback onStop")
+                    } else {
+                        logMediaKey(
+                            "callback onStop ignored running=$isRunning playing=$isPlayingState"
+                        )
+                    }
                 }
 
                 override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
@@ -3010,6 +3033,23 @@ class GemaCastService : Service() {
             reclaimMediaPanel("command")
             return START_NOT_STICKY
         }
+        if (intent?.action == "USER_DISMISS" &&
+            AudioGoLifecyclePolicy.shouldIgnoreDismiss(isScreenInteractive())
+        ) {
+            // The foreground notification cannot be swiped away while the
+            // screen is on; a dismiss arriving with the screen off is the
+            // system cleaning the panel overnight. Never treat that as the
+            // user closing AudioGo — keep the service, session and process.
+            android.util.Log.i(
+                MEDIA_KEY_TAG,
+                "USER_DISMISS ignored while screen off (system cleanup) " +
+                    "running=$isRunning session=${mediaSession != null}"
+            )
+            if (!serviceDestroyed && (isRunning || mediaSession != null)) {
+                buildAndShowNotification()
+            }
+            return START_NOT_STICKY
+        }
 
         if (intent?.action == "SYNC_SOURCE_IDLE") {
             if (isRunning) {
@@ -3152,6 +3192,12 @@ class GemaCastService : Service() {
         cancelFocusRecovery()
         audioFocusGuard.onManualPause()
         pauseForNativeControl(source, abandonFocus = true)
+    }
+
+    private fun isScreenInteractive(): Boolean = try {
+        (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+    } catch (_: Exception) {
+        true
     }
 
     private fun pauseForNativeControl(

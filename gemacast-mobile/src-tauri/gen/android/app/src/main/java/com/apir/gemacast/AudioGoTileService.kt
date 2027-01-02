@@ -7,6 +7,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
@@ -24,7 +25,9 @@ class AudioGoTileService : TileService() {
     companion object {
         private val mainHandler = Handler(Looper.getMainLooper())
         private var lastColdStartAt = 0L
+        private var lastClickHandledAt = 0L
         private const val COLD_START_COALESCE_MS = 800L
+        private const val TILE_CLICK_COALESCE_MS = 800L
 
         /** Elapsed-realtime of the latest user tile tap; lets the service try to claim the mic FGS type. */
         @Volatile
@@ -44,7 +47,20 @@ class AudioGoTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        lastUserInteractionAt = android.os.SystemClock.elapsedRealtime()
+        val now = android.os.SystemClock.elapsedRealtime()
+        // HyperOS fires one tap into every bound tile instance (~3 callbacks
+        // within 20 ms). Without a single gate at the top, the first callback
+        // stops the stream and the next sees running=false and immediately
+        // starts it again (or cancels a launch PendingIntent).
+        if (now - lastClickHandledAt < TILE_CLICK_COALESCE_MS) {
+            android.util.Log.i(
+                "AudioGoTile",
+                "onClick duplicate ignored deltaMs=${now - lastClickHandledAt}"
+            )
+            return
+        }
+        lastClickHandledAt = now
+        lastUserInteractionAt = now
         val running = GemaCastService.isRunning
         val portFile = java.io.File(cacheDir, ".ipc_port")
         android.util.Log.i(
@@ -56,7 +72,10 @@ class AudioGoTileService : TileService() {
             startService(Intent(this, GemaCastService::class.java).apply {
                 action = "USER_DISCONNECT"
             })
-            AudioGoProcessExit.schedule("tile_stop")
+            // Do not kill the process: keeping the WebView/runtime cached makes
+            // the next tile tap a warm IPC start instead of a cold BAL-blocked
+            // activity launch. Rust/JS still honour DISCONNECT as user-initiated
+            // so no idle reconnect can dial the PC again.
             updateTile()
             return
         }
@@ -118,13 +137,27 @@ class AudioGoTileService : TileService() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 activityOptions.toBundle()
             )
-            // Send without startActivityAndCollapse: that API always collapses
-            // the shade before the behind-task activity can start, which made
-            // the panel flash shut and reopen just to connect. The creator-side
-            // BAL opt-in above plus the user's tile tap allow the background
-            // activity start while leaving Quick Settings open (audio-share
-            // keeps its panel open because its tile starts the service directly).
-            android.util.Log.i("AudioGoTile", "cold start: send behind without collapsing shade")
+            // Android 15+ blocks tile-triggered background activity starts with
+            // BAL_BLOCK unless the app holds the user-granted overlay app-op.
+            // With it, send() boots MainActivity behind the shade without
+            // collapsing Quick Settings (measured ~60 ms on HyperOS 4 / Android 16).
+            val overlayAllowed = Settings.canDrawOverlays(this)
+            if (!AudioGoLifecyclePolicy.shouldSendTileBehindWithoutCollapsing(overlayAllowed)) {
+                android.util.Log.i(
+                    "AudioGoTile",
+                    "cold start: overlay permission missing; using startActivityAndCollapse"
+                )
+                try {
+                    startActivityAndCollapse(pending)
+                } catch (e: Exception) {
+                    android.util.Log.w("AudioGoTile", "cold start collapse launch failed: ${e.message}")
+                }
+                return
+            }
+            android.util.Log.i(
+                "AudioGoTile",
+                "cold start: overlay allowed; send behind without collapsing shade"
+            )
             try {
                 pending.send()
             } catch (e: PendingIntent.CanceledException) {
@@ -146,7 +179,7 @@ class AudioGoTileService : TileService() {
                         android.util.Log.w("AudioGoTile", "cold start fallback failed: ${e.message}")
                     }
                 }
-            }, 1200)
+            }, 2000)
         } else {
             @Suppress("DEPRECATION")
             startActivityAndCollapse(launch)
