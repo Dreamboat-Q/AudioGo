@@ -92,8 +92,13 @@ class AudioGoTileService : TileService() {
         // backgrounded app does not pop to the foreground.
         val portFile = java.io.File(cacheDir, ".ipc_port")
         if (MainActivity.hasInstance && portFile.exists()) {
-            android.util.Log.i("AudioGoTile", "warm start: sending TILE_START over IPC")
-            sendIpcCommand(portFile.readText().trim())
+            android.util.Log.i("AudioGoTile", "warm start: replaying TILE_START over IPC")
+            LocalIpc.replayTileStart(
+                applicationContext,
+                "AudioGoTile",
+                "AudioGoTileWarm",
+                2_500L,
+            ) { GemaCastService.isRunning }
             return
         }
 
@@ -139,9 +144,15 @@ class AudioGoTileService : TileService() {
             )
             // Android 15+ blocks tile-triggered background activity starts with
             // BAL_BLOCK unless the app holds the user-granted overlay app-op.
-            // With it, send() boots MainActivity behind the shade without
-            // collapsing Quick Settings (measured ~60 ms on HyperOS 4 / Android 16).
-            val overlayAllowed = Settings.canDrawOverlays(this)
+            // Android 14 uses the creator-side BAL opt-in above and must not be
+            // forced through the permission prompt just because it shares the
+            // PendingIntent overload. With overlay granted on 15+, send() boots
+            // MainActivity behind the shade without collapsing Quick Settings
+            // (measured ~60 ms on HyperOS 4 / Android 16).
+            val overlayRequired =
+                AudioGoLifecyclePolicy.requiresOverlayForTileBehindLaunch(Build.VERSION.SDK_INT)
+            val overlayAllowed =
+                !overlayRequired || Settings.canDrawOverlays(this)
             if (!AudioGoLifecyclePolicy.shouldSendTileBehindWithoutCollapsing(overlayAllowed)) {
                 android.util.Log.i(
                     "AudioGoTile",
@@ -156,7 +167,7 @@ class AudioGoTileService : TileService() {
             }
             android.util.Log.i(
                 "AudioGoTile",
-                "cold start: overlay allowed; send behind without collapsing shade"
+                "cold start: send behind without collapsing shade sdk=${Build.VERSION.SDK_INT} overlayRequired=$overlayRequired"
             )
             try {
                 pending.send()
@@ -184,38 +195,6 @@ class AudioGoTileService : TileService() {
             @Suppress("DEPRECATION")
             startActivityAndCollapse(launch)
         }
-    }
-
-    private fun sendIpcCommand(portText: String) {
-        val port = portText.toIntOrNull() ?: return
-        Thread {
-            for (attempt in 0 until 6) {
-                if (GemaCastService.isRunning) break
-                try {
-                    java.net.DatagramSocket().use { socket ->
-                        val data = "TILE_START".toByteArray()
-                        socket.send(
-                            java.net.DatagramPacket(
-                                data,
-                                data.size,
-                                java.net.InetAddress.getByName("127.0.0.1"),
-                                port
-                            )
-                        )
-                        android.util.Log.i(
-                            "AudioGoTile",
-                            "warm start: TILE_START sent to IPC port=$port attempt=$attempt"
-                        )
-                    }
-                } catch (_: Exception) {
-                }
-                try {
-                    Thread.sleep(350)
-                } catch (_: InterruptedException) {
-                    break
-                }
-            }
-        }.start()
     }
 
     private fun updateTile() {

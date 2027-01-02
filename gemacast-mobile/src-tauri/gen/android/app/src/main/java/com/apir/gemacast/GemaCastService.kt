@@ -61,6 +61,15 @@ class GemaCastService : Service() {
         var isRunning = false
             private set
 
+        /**
+         * Process-wide playback flag for worker threads that must not depend
+         * on MainActivity's service binding being established yet.
+         */
+        @Volatile
+        private var playingNow = false
+
+        fun isPlayingNowGlobal(): Boolean = playingNow
+
         // Automatic phone -> PC microphone mode. The service stays in the
         // foreground with the microphone type while armed, listens for the PC's
         // `micDemand` UDP beacon on port 17879, and starts/stops capture without
@@ -217,6 +226,8 @@ class GemaCastService : Service() {
     private var pausedAtElapsed = 0L
     /** First time a candidate other-app playback config was seen while paused. */
     private var pausedYieldCandidateAt = 0L
+    /** First time other-media playback looked stopped while our card was yielded. */
+    private var pausedYieldRestoreCandidateAt = 0L
     /** Ignore playback-config callbacks caused by our own pause/reclaim track. */
     private var suppressYieldUntilElapsed = 0L
     /** True around our own silent AudioTrack used to reclaim the media-button route. */
@@ -229,7 +240,12 @@ class GemaCastService : Service() {
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
     private val scope = CoroutineScope(Dispatchers.IO)
 
-    @Volatile private var isPlayingState = true
+    @Volatile
+    private var isPlayingState = true
+        set(value) {
+            field = value
+            playingNow = value
+        }
 
     /** Read by MainActivity's notification-open resume loop on a worker thread. */
     fun isPlayingNow(): Boolean = isPlayingState
@@ -348,17 +364,42 @@ class GemaCastService : Service() {
         outputRouteHandler.postDelayed(runnable, delayMs)
     }
 
+    private fun hasActiveOtherMediaPlayback(): Boolean = try {
+        audioManager.activePlaybackConfigurations.any {
+            it.audioAttributes?.usage == AudioAttributes.USAGE_MEDIA
+        }
+    } catch (_: Exception) {
+        false
+    }
+
     private fun evaluatePausedYield(reason: String) {
         if (serviceDestroyed || isPlayingState) return
+        val now = SystemClock.elapsedRealtime()
         if (yieldedToOtherMedia) {
             // Safety net for ROMs/audio-server states that skip the playback
-            // callback: keep polling until the other media really stops, then
-            // reclaim the paused player card within a few seconds.
+            // callback. Requiring the absence of other media across a full
+            // confirmation window (plus the recheck inside reclaim) prevents a
+            // brief gap between tracks/ads from flashing our card back.
+            if (hasActiveOtherMediaPlayback()) {
+                pausedYieldRestoreCandidateAt = 0L
+                schedulePausedYieldCheck("yielded_recheck", PAUSED_YIELD_RECHECK_MS)
+                return
+            }
+            if (pausedYieldRestoreCandidateAt == 0L) {
+                pausedYieldRestoreCandidateAt = now
+                schedulePausedYieldCheck("yielded_restore_confirm", PAUSED_YIELD_CONFIRM_MS)
+                return
+            }
+            val remainingConfirmMs = PAUSED_YIELD_CONFIRM_MS - (now - pausedYieldRestoreCandidateAt)
+            if (remainingConfirmMs > 0L) {
+                schedulePausedYieldCheck("yielded_restore_confirm", remainingConfirmMs)
+                return
+            }
+            pausedYieldRestoreCandidateAt = 0L
             scheduleMediaButtonReclaim("yielded_recheck", 0L)
             schedulePausedYieldCheck("yielded_recheck", PAUSED_YIELD_RECHECK_MS)
             return
         }
-        val now = SystemClock.elapsedRealtime()
         val settleUntil = maxOf(pausedAtElapsed + PAUSED_YIELD_SETTLE_MS, suppressYieldUntilElapsed)
         if (now < settleUntil) {
             schedulePausedYieldCheck(reason, settleUntil - now)
@@ -377,10 +418,12 @@ class GemaCastService : Service() {
         val hasActiveMediaPlayback = usages.any { it == AudioAttributes.USAGE_MEDIA }
         if (!hasActiveMediaPlayback) {
             pausedYieldCandidateAt = 0L
+            pausedYieldRestoreCandidateAt = 0L
             return
         }
         if (pausedYieldCandidateAt == 0L) {
             pausedYieldCandidateAt = now
+            pausedYieldRestoreCandidateAt = 0L
             schedulePausedYieldCheck(reason, PAUSED_YIELD_CONFIRM_MS)
             return
         }
@@ -405,6 +448,7 @@ class GemaCastService : Service() {
         }
         yieldedToOtherMedia = true
         pausedYieldCandidateAt = 0L
+        pausedYieldRestoreCandidateAt = 0L
         logMediaKey(
             "yield panel to other media reason=$reason paused=true " +
                 "usages=${activePlaybackUsages()}"
@@ -489,13 +533,7 @@ class GemaCastService : Service() {
         val runnable = Runnable {
             mediaButtonReclaimRunnable = null
             if (isPlayingState || mediaSession == null) return@Runnable
-            val otherMediaPlaying = try {
-                audioManager.activePlaybackConfigurations.any {
-                    it.audioAttributes?.usage == AudioAttributes.USAGE_MEDIA
-                }
-            } catch (_: Exception) {
-                false
-            }
+            val otherMediaPlaying = hasActiveOtherMediaPlayback()
             if (NotificationUpdatePolicy.shouldRestorePausedMediaStyle(
                     isPlayingState,
                     yieldedToOtherMedia,
@@ -504,6 +542,7 @@ class GemaCastService : Service() {
             ) {
                 yieldedToOtherMedia = false
                 pausedYieldCandidateAt = 0L
+                pausedYieldRestoreCandidateAt = 0L
                 buildAndShowNotification()
                 Log.i(MEDIA_KEY_TAG, "paused card restored reason=$reason")
             }
@@ -1900,19 +1939,27 @@ class GemaCastService : Service() {
                 override fun onStop() {
                     // System media-session teardown (overnight notification
                     // cleanup, OEM reclaim) used to disconnect and kill the
-                    // whole process. Treat it as a pause; only an explicit
-                    // Disconnect / in-app stop may end the session.
+                    // whole process. A screen-off stop is indistinguishable
+                    // from that cleanup, so ignore it and keep both playing
+                    // state and notification intact; a screen-on stop only
+                    // pauses. Only an explicit Disconnect / in-app stop ends
+                    // the session.
+                    val screenInteractive = isScreenInteractive()
                     if (AudioGoLifecyclePolicy.shouldPauseOnMediaSessionStop(
                             isRunning,
-                            isPlayingState
+                            isPlayingState,
+                            screenInteractive,
                         )
                     ) {
                         logMediaKey("callback onStop -> pause (never disconnect/exit)")
                         pauseFromNativeControl("callback onStop")
                     } else {
                         logMediaKey(
-                            "callback onStop ignored running=$isRunning playing=$isPlayingState"
+                            "callback onStop ignored running=$isRunning playing=$isPlayingState screenInteractive=$screenInteractive"
                         )
+                        if (!screenInteractive && isRunning && isPlayingState && !serviceDestroyed) {
+                            buildAndShowNotification()
+                        }
                     }
                 }
 
@@ -2020,6 +2067,7 @@ class GemaCastService : Service() {
             if (wasPlaying || pausedAtElapsed == 0L) {
                 pausedAtElapsed = SystemClock.elapsedRealtime()
                 pausedYieldCandidateAt = 0L
+                pausedYieldRestoreCandidateAt = 0L
             }
             // Keep the paused MediaStyle player card until another app's active
             // playback config persists past the settle + confirmation windows.
@@ -2028,6 +2076,7 @@ class GemaCastService : Service() {
             cancelMediaYieldCheck()
             pausedAtElapsed = 0L
             pausedYieldCandidateAt = 0L
+            pausedYieldRestoreCandidateAt = 0L
         }
     }
 
@@ -3232,6 +3281,7 @@ class GemaCastService : Service() {
         yieldedToOtherMedia = false
         pausedAtElapsed = 0L
         pausedYieldCandidateAt = 0L
+        pausedYieldRestoreCandidateAt = 0L
         mediaControlEpoch += 1
         audioFocusGuard.onPlayingConfirmed()
         sourceIdle = false
@@ -3273,6 +3323,7 @@ class GemaCastService : Service() {
         yieldedToOtherMedia = false
         pausedAtElapsed = 0L
         pausedYieldCandidateAt = 0L
+        pausedYieldRestoreCandidateAt = 0L
         mediaControlEpoch += 1
         audioFocusGuard.onStopped()
         abandonAudioFocus()
@@ -3316,6 +3367,7 @@ class GemaCastService : Service() {
         yieldedToOtherMedia = false
         pausedAtElapsed = SystemClock.elapsedRealtime()
         pausedYieldCandidateAt = 0L
+        pausedYieldRestoreCandidateAt = 0L
         session.isActive = true
         publishPlaybackState(session, playing = false)
         buildAndShowNotification()
@@ -3358,6 +3410,7 @@ class GemaCastService : Service() {
         yieldedToOtherMedia = false
         pausedAtElapsed = 0L
         pausedYieldCandidateAt = 0L
+        pausedYieldRestoreCandidateAt = 0L
         audioFocusGuard.onStopped()
         cancelIdleStop()
         releaseMediaRestoreHoldNow("stopStreaming")
