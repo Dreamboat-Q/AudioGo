@@ -187,6 +187,8 @@ class GemaCastService : Service() {
     /** True while native AudioGo output samples are hard-gated to zero during post-mic A2DP recovery. */
     @Volatile
     private var outputGateClosedForMic = false
+    /** Serializes gate state changes with onDestroy so no CLOSE can trail the final OPEN. */
+    private val outputGateLock = Any()
     /** Set at the start of onDestroy so late microphone/A2DP callbacks cannot resubmit work. */
     @Volatile
     private var serviceDestroyed = false
@@ -210,6 +212,10 @@ class GemaCastService : Service() {
     }
     /** Elapsed-realtime when the current post-mic A2DP protection started. */
     private var a2dpHoldStartedAt = 0L
+    /** A route callback arrived while the recovery hold was active and must be retried after release. */
+    private var outputRouteDeferredByHold = false
+    /** Main-thread invariant guard: no closed output gate may outlive capture + recovery hold. */
+    private var outputGateWatchdogRunnable: Runnable? = null
     private var mediaButtonReclaimRunnable: Runnable? = null
     private var screenOffReceiver: BroadcastReceiver? = null
     private var audioPlaybackCallback: AudioManager.AudioPlaybackCallback? = null
@@ -310,6 +316,20 @@ class GemaCastService : Service() {
         registerOutputDeviceCallback()
         registerScreenOffReceiver()
         registerAudioPlaybackCallback()
+        resetOutputGateOnServiceCreate()
+    }
+
+    /**
+     * A fresh service instance owns no microphone capture, so any Rust gate
+     * state left over from a previous service instance in the same process
+     * must be reset to open before this instance can play audio.
+     */
+    private fun resetOutputGateOnServiceCreate() {
+        outputGateClosedForMic = false
+        submitOutputGate(allowAfterDestroy = true) {
+            val sent = sendUdpCommandNow("OUTPUT_UNMUTE_AFTER_MIC")
+            Log.i("GemaCastMic", "AudioGo output gate reset OPEN on service create (sent=$sent)")
+        }
     }
 
     private fun registerAudioPlaybackCallback() {
@@ -652,7 +672,7 @@ class GemaCastService : Service() {
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
                 if (removedDevices.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP } &&
-                    MicrophoneMediaVolume.isMediaRestoreHeldForA2dp()
+                    A2dpRecoveryHold.isHeld(microphoneCaptureGeneration)
                 ) {
                     // If A2DP disappears after we opened the gate early, close it
                     // before AudioPolicy reroutes the live track to the speaker.
@@ -780,19 +800,18 @@ class GemaCastService : Service() {
             val mediaMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
             } else false
-            val mediaRestoreHeld = MicrophoneMediaVolume.isMediaRestoreHeldForA2dp()
+            val mediaRestoreHeld = A2dpRecoveryHold.isHeld(microphoneCaptureGeneration)
             // Hard-gate our own samples first; never touch system media volume here.
             if (mediaRestoreHeld) {
                 muteMediaForA2dpRebuild(microphoneCaptureGeneration, "output route check hold")
             }
             if (audioManager.mode == AudioManager.MODE_NORMAL && a2dpActive) {
                 if (mediaRestoreHeld) {
-                    // STREAM_MUSIC stays muted until the rebuilt stream is bound
-                    // to A2DP and the route has passed verify; never restore it
-                    // here or the old/new speaker-routed track leaks.
+                    // The native output gate stays closed until the rebuilt
+                    // stream is bound to A2DP and the recovery hold is released.
                     Log.i(
                         "GemaCastMic",
-                        "Media volume $mediaVolume muted=$mediaMuted under A2DP restore hold; deferring",
+                        "Media volume $mediaVolume muted=$mediaMuted under A2DP recovery hold; deferring",
                     )
                 } else if (mediaVolume > 0) {
                     lastPositiveMediaVolume = mediaVolume
@@ -830,8 +849,10 @@ class GemaCastService : Service() {
                     scoOn,
                 )
             ) {
+                outputRouteDeferredByHold = false
                 sendUdpCommand("OUTPUT_ROUTE_CHANGED")
             } else {
+                outputRouteDeferredByHold = true
                 if (scoOn &&
                     A2dpRoutePolicy.isStaleSco(
                         audioManager.mode == AudioManager.MODE_NORMAL,
@@ -880,25 +901,46 @@ class GemaCastService : Service() {
             val waitedMs = SystemClock.elapsedRealtime() - a2dpHoldStartedAt
             if (!force && !routeReady && waitedMs < 15_000L) {
                 // Route flapped again after the verify (observed on HyperOS 4):
-                // keep STREAM_MUSIC at 0 instead of restoring it onto a dead
-                // A2DP route / the phone speaker, and re-check shortly.
+                // keep the native output gate closed instead of reopening it
+                // onto a dead A2DP route / the phone speaker, and re-check shortly.
                 Log.i(
                     "GemaCastMic",
-                    "A2DP media restore hold deferred: route not stable after ${waitedMs} ms",
+                    "A2DP recovery hold deferred: route not stable after ${waitedMs} ms",
                 )
                 scheduleMediaRestoreHoldRelease("deferred: $reason", 500L, force = false)
                 return@Runnable
             }
             Log.i(
                 "GemaCastMic",
-                "A2DP media restore hold releasing (force=$force routeReady=$routeReady waited=${waitedMs}ms): $reason",
+                "A2DP recovery hold releasing (force=$force routeReady=$routeReady waited=${waitedMs}ms): $reason",
             )
-            MicrophoneMediaVolume.releaseMediaRestoreHold(reason)
+            A2dpRecoveryHold.release(reason, generation)
             restoreMediaAfterA2dpRebuild(reason)
+            a2dpHoldStartedAt = 0L
+            flushDeferredOutputRouteCheckAfterHold(reason)
         }
         mediaRestoreHoldReleaseRunnable = release
         outputRouteHandler.postDelayed(release, delayMs)
         Log.i("GemaCastMic", "A2DP media restore hold release scheduled in ${delayMs} ms: $reason")
+    }
+
+    /**
+     * A forced route check that ran while the recovery hold deferred the rebuild
+     * must not be lost when the hold ends; otherwise the playback track stays on
+     * the pre-recovery route even though the gate reopened.
+     */
+    private fun flushDeferredOutputRouteCheckAfterHold(reason: String) {
+        if (!outputRouteDeferredByHold) return
+        if (serviceDestroyed || !isRunning) {
+            outputRouteDeferredByHold = false
+            return
+        }
+        val bluetoothMicBusy = microphoneCapture?.isRunning == true &&
+            (microphoneInputBluetooth || audioMode() != AudioManager.MODE_NORMAL)
+        if (bluetoothMicBusy) return
+        outputRouteDeferredByHold = false
+        Log.i("GemaCastMic", "Retrying deferred output route rebuild after hold release: $reason")
+        scheduleOutputDeviceCheck(80L, force = true)
     }
 
     private fun cancelEarlyOutputGateOpen() {
@@ -920,7 +962,7 @@ class GemaCastService : Service() {
             val gen = a2dpReconnectReleasedGeneration
             if (gen != microphoneCaptureGeneration) return@Runnable
             if (!isRunning) return@Runnable
-            if (!MicrophoneMediaVolume.isMediaRestoreHeldForA2dp()) return@Runnable
+            if (!A2dpRecoveryHold.isHeld(gen)) return@Runnable
             if (isBluetoothMicBusy()) {
                 Log.i("GemaCastMic", "A2DP early gate open skipped: Bluetooth mic busy")
                 return@Runnable
@@ -966,26 +1008,46 @@ class GemaCastService : Service() {
 
     private fun releaseMediaRestoreHoldNow(reason: String, allowAfterDestroy: Boolean = false) {
         cancelScheduledMediaRestoreHoldRelease()
-        MicrophoneMediaVolume.releaseMediaRestoreHold(reason)
+        A2dpRecoveryHold.release(reason)
         restoreMediaAfterA2dpRebuild(reason, allowAfterDestroy)
         a2dpHoldStartedAt = 0L
+        flushDeferredOutputRouteCheckAfterHold(reason)
     }
 
-    private fun submitOutputGate(allowAfterDestroy: Boolean = false, task: () -> Unit): Boolean {
-        if (serviceDestroyed && !allowAfterDestroy) return false
-        return try {
-            outputGateExecutor.execute {
-                try {
-                    task()
-                } catch (error: Exception) {
-                    Log.w("GemaCastMic", "Output gate command failed", error)
-                }
-            }
-            true
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            false
+    /**
+     * Single entry point for entering post-mic A2DP recovery. Every acquisition
+     * closes the native gate, records the start time once and arms the 20 s
+     * safety release, so no path (route callback, mid-capture disconnect,
+     * profile retry) can leave the gate closed without a release timer.
+     */
+    private fun acquireA2dpRecoveryHold(generation: Long, reason: String) {
+        if (serviceDestroyed) return
+        if (generation != microphoneCaptureGeneration) return
+        val alreadyHeld = A2dpRecoveryHold.isHeld(generation)
+        A2dpRecoveryHold.hold(generation, reason)
+        if (!alreadyHeld || a2dpHoldStartedAt == 0L) {
+            a2dpHoldStartedAt = SystemClock.elapsedRealtime()
+            scheduleMediaRestoreHoldRelease("safety timeout", 20_000L, force = true)
         }
+        muteMediaForA2dpRebuild(generation, reason)
     }
+
+    private fun submitOutputGate(allowAfterDestroy: Boolean = false, task: () -> Unit): Boolean =
+        synchronized(outputGateLock) {
+            if (serviceDestroyed && !allowAfterDestroy) return false
+            try {
+                outputGateExecutor.execute {
+                    try {
+                        task()
+                    } catch (error: Exception) {
+                        Log.w("GemaCastMic", "Output gate command failed", error)
+                    }
+                }
+                true
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                false
+            }
+        }
 
     /**
      * Root fix for the post-mic phone-speaker leak: ask Rust to gate AudioGo's
@@ -1002,35 +1064,35 @@ class GemaCastService : Service() {
     private fun muteMediaForA2dpRebuild(generation: Long, reason: String = "A2DP rebuild") {
         if (serviceDestroyed) return
         if (generation != microphoneCaptureGeneration) return
-        if (!MicrophoneMediaVolume.isMediaRestoreHeldForA2dp()) return
+        if (!A2dpRecoveryHold.isHeld(generation)) return
         val changed = !outputGateClosedForMic
+        if (!changed) return
         outputGateClosedForMic = true
         // Queue on the single FIFO gate worker: off the main thread, strictly
         // before any later unmute command, normally delivered within a few ms.
         val submitted = submitOutputGate {
             val sent = sendUdpCommandNow("OUTPUT_SILENCE_FOR_MIC")
-            if (changed) {
-                Log.i(
-                    "GemaCastMic",
-                    "AudioGo output gate CLOSED for Bluetooth mic cleanup " +
-                        "(sent=$sent): $reason",
-                )
-            }
+            Log.i(
+                "GemaCastMic",
+                "AudioGo output gate CLOSED for mic cleanup " +
+                    "(sent=$sent): $reason",
+            )
         }
         if (!submitted) {
-            if (changed) outputGateClosedForMic = false
+            outputGateClosedForMic = false
             Log.w("GemaCastMic", "Output gate CLOSE skipped: service/executor stopped")
+        } else {
+            armOutputGateWatchdog()
         }
     }
 
     /**
-     * Close the native output gate as soon as Bluetooth capture is about to
-     * start, before AudioGo enters MODE_IN_COMMUNICATION. Android reroutes the
-     * already-playing AudioTrack A2DP -> EARPIECE -> SCO, so gating at cleanup
-     * time alone left the whole mic session audible through the narrowband
-     * call path (heard as garbled / over-denoised intermittent audio).
+     * Close the native output gate as soon as a microphone capture attempt is
+     * about to begin, before any route negotiation can reroute the live track.
+     * Works for both glasses and built-in capture without touching system
+     * STREAM_MUSIC (HyperOS per-device volume buckets must never be rewritten).
      */
-    private fun silenceOutputForBluetoothMic(generation: Long, reason: String = "bluetooth capture starting") {
+    private fun silenceOutputForMic(generation: Long, reason: String = "microphone capture starting") {
         if (serviceDestroyed) return
         if (generation != microphoneCaptureGeneration) return
         val changed = !outputGateClosedForMic
@@ -1045,7 +1107,7 @@ class GemaCastService : Service() {
                 if (changed) {
                     Log.i(
                         "GemaCastMic",
-                        "AudioGo output gate CLOSED before Bluetooth SCO handshake " +
+                        "AudioGo output gate CLOSED before microphone capture " +
                             "(sent=$sent): $reason",
                     )
                 }
@@ -1055,12 +1117,13 @@ class GemaCastService : Service() {
         }
         if (!submitted) {
             if (changed) outputGateClosedForMic = false
-            Log.w("GemaCastMic", "Output gate CLOSE skipped before SCO: service/executor stopped")
+            Log.w("GemaCastMic", "Output gate CLOSE skipped before capture: service/executor stopped")
             return
         }
+        armOutputGateWatchdog()
         try {
             if (!sentDone.await(80, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                Log.w("GemaCastMic", "Output gate command timed out before Bluetooth SCO handshake")
+                Log.w("GemaCastMic", "Output gate command timed out before microphone capture")
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -1072,16 +1135,68 @@ class GemaCastService : Service() {
         a2dpRebuildMuteRunnable?.let(outputRouteHandler::removeCallbacks)
         a2dpRebuildMuteRunnable = null
         if (!outputGateClosedForMic) return
-        outputGateClosedForMic = false
         val submitted = submitOutputGate(allowAfterDestroy) {
             val sent = sendUdpCommandNow("OUTPUT_UNMUTE_AFTER_MIC")
             Log.i(
                 "GemaCastMic",
-                "AudioGo output gate OPEN after Bluetooth mic cleanup (sent=$sent): $reason",
+                "AudioGo output gate OPEN after mic cleanup (sent=$sent): $reason",
             )
         }
-        if (!submitted) {
+        if (submitted) {
+            outputGateClosedForMic = false
+            cancelOutputGateWatchdog()
+        } else {
+            // Keep the flag set so a later path can retry the OPEN instead of
+            // leaving Rust silenced with Android believing the gate is open.
             Log.w("GemaCastMic", "Output gate OPEN skipped: service/executor stopped")
+        }
+    }
+
+    /**
+     * The native gate can only reopen through an explicit UDP command. This
+     * watchdog enforces one invariant on the main thread: a closed gate must
+     * belong to an active capture or to a current recovery hold younger than
+     * the 25 s hard cap. If neither holds, it releases the hold and opens the
+     * gate instead of leaving AudioGo permanently silent.
+     */
+    private fun armOutputGateWatchdog() {
+        if (serviceDestroyed) return
+        outputRouteHandler.post {
+            if (serviceDestroyed || !outputGateClosedForMic) return@post
+            if (outputGateWatchdogRunnable != null) return@post
+            val watchdog = object : Runnable {
+                override fun run() {
+                    if (outputGateWatchdogRunnable !== this) return
+                    if (serviceDestroyed || !outputGateClosedForMic) {
+                        outputGateWatchdogRunnable = null
+                        return
+                    }
+                    val captureActive = microphoneCapture?.isRunning == true
+                    val held = A2dpRecoveryHold.isHeld(microphoneCaptureGeneration)
+                    val now = SystemClock.elapsedRealtime()
+                    val heldMs = if (a2dpHoldStartedAt > 0L) now - a2dpHoldStartedAt else Long.MAX_VALUE
+                    if (captureActive || (held && heldMs < 25_000L)) {
+                        outputRouteHandler.postDelayed(this, 1_000L)
+                        return
+                    }
+                    outputGateWatchdogRunnable = null
+                    Log.w(
+                        "GemaCastMic",
+                        "Output gate watchdog releasing stuck gate " +
+                            "(capture=$captureActive held=$held heldMs=$heldMs)",
+                    )
+                    releaseMediaRestoreHoldNow("output gate watchdog")
+                }
+            }
+            outputGateWatchdogRunnable = watchdog
+            outputRouteHandler.postDelayed(watchdog, 1_000L)
+        }
+    }
+
+    private fun cancelOutputGateWatchdog() {
+        outputRouteHandler.post {
+            outputGateWatchdogRunnable?.let(outputRouteHandler::removeCallbacks)
+            outputGateWatchdogRunnable = null
         }
     }
 
@@ -1091,6 +1206,7 @@ class GemaCastService : Service() {
         val hadProfileReconnect = a2dpReconnectPending
         cancelScheduledMediaRestoreHoldRelease()
         cancelEarlyOutputGateOpen()
+        A2dpRecoveryHold.release("newer microphone capture started")
         restoreMediaAfterA2dpRebuild("newer microphone capture started")
         a2dpHoldStartedAt = 0L
         a2dpRouteRestoreRunnable?.let(outputRouteHandler::removeCallbacks)
@@ -1211,7 +1327,7 @@ class GemaCastService : Service() {
             Log.i("GemaCastMic", "A2DP route bounce skipped: newer microphone capture active")
             return
         }
-        muteMediaForA2dpRebuild(releasedGeneration)
+        acquireA2dpRecoveryHold(releasedGeneration, "bluetooth route released")
         if (a2dpRouteBouncePending) return
         if (resetAttempts) a2dpBounceAttempts = 0
         if (a2dpRouteSuspendedByBounce) {
@@ -1318,6 +1434,7 @@ class GemaCastService : Service() {
         a2dpRouteSuspendedByBounce = false
         Log.i("GemaCastMic", "A2DP media route ensured after wait timeout -> output rebuild scheduled in 300 ms")
         scheduleOutputDeviceCheck(300L, force = true)
+        scheduleMediaRestoreHoldRelease("A2DP route wait timeout fallback", 1_200L)
     }
 
     private fun startA2dpRouteBounce(releasedGeneration: Long) {
@@ -1325,7 +1442,7 @@ class GemaCastService : Service() {
             Log.i("GemaCastMic", "A2DP route bounce skipped: newer microphone capture active")
             return
         }
-        MicrophoneMediaVolume.holdMediaRestoreForA2dp("A2DP route bounce")
+        acquireA2dpRecoveryHold(releasedGeneration, "A2DP route bounce")
         if (a2dpRouteBouncePending) return
         a2dpRouteBouncePending = true
         a2dpRouteSuspendedByBounce = true
@@ -1427,6 +1544,14 @@ class GemaCastService : Service() {
             } else if (a2dpBounceAttempts < 2) {
                 Log.w("GemaCastMic", "A2DP post-mic route not settled; retrying bounce")
                 bounceBluetoothA2dpRouteAfterMic(releasedGeneration, resetAttempts = false)
+            } else {
+                Log.w(
+                    "GemaCastMic",
+                    "A2DP post-mic verify still not settled after attempt=$a2dpBounceAttempts; " +
+                        "rebuilding on current route",
+                )
+                scheduleOutputDeviceCheck(300L, force = true)
+                scheduleMediaRestoreHoldRelease("A2DP legacy verify failed fallback", 1_200L)
             }
         }
         a2dpBounceVerifyRunnable = verify
@@ -1491,9 +1616,8 @@ class GemaCastService : Service() {
             Log.i("GemaCastMic", "A2DP profile reconnect skipped: newer microphone capture active")
             return
         }
-        MicrophoneMediaVolume.holdMediaRestoreForA2dp("A2DP profile reconnect")
+        acquireA2dpRecoveryHold(releasedGeneration, "A2DP profile reconnect")
         cancelEarlyOutputGateOpen()
-        muteMediaForA2dpRebuild(releasedGeneration)
         if (a2dpReconnectPending) return
         if (resetAttempts) a2dpReconnectAttempts = 0
         a2dpReconnectAttempts += 1
@@ -1852,6 +1976,15 @@ class GemaCastService : Service() {
             } else if (attempt < 2) {
                 Log.w("GemaCastMic", "A2DP profile verify not settled; retrying reconnect")
                 startA2dpProfileReconnect(gen, resetAttempts = false)
+            } else {
+                // Never leave the hold/gate waiting on the 20 s safety timeout
+                // after the final verify attempt failed: release it through the
+                // normal fallback path and rebuild on the current route.
+                Log.w(
+                    "GemaCastMic",
+                    "A2DP profile verify still not settled after attempt=$attempt; rebuilding on current route",
+                )
+                fallbackAfterA2dpProfileReconnect("profile_verify_failed")
             }
         }
         a2dpReconnectVerifyRunnable = verify
@@ -2879,29 +3012,31 @@ class GemaCastService : Service() {
                     }
                 }
             },
-            onBluetoothCaptureStarting = {
-                silenceOutputForBluetoothMic(captureGeneration, "bluetooth capture starting")
+            onMicOutputGateClose = {
+                silenceOutputForMic(captureGeneration, "microphone capture starting")
             },
-            onBluetoothCaptureAborted = {
+            onMicOutputGateAbortOpen = {
                 if (captureGeneration == microphoneCaptureGeneration) {
-                    restoreMediaAfterA2dpRebuild("Bluetooth route not active at capture end")
+                    A2dpRecoveryHold.release(
+                        "microphone capture ended without Bluetooth route",
+                        captureGeneration,
+                    )
+                    restoreMediaAfterA2dpRebuild("microphone capture ended without Bluetooth route")
+                    flushDeferredOutputRouteCheckAfterHold("microphone capture ended")
                 }
             },
             onBluetoothCleanupStarting = {
                 if (serviceDestroyed) {
                     Log.i("GemaCastMic", "Bluetooth cleanup callback ignored: service destroyed")
+                } else if (captureGeneration != microphoneCaptureGeneration) {
+                    Log.i("GemaCastMic", "Bluetooth cleanup callback ignored: newer capture active")
                 } else {
-                android.util.Log.i(
-                    "GemaCastMic",
-                    "Bluetooth post-capture cleanup starting -> early A2DP profile reconnect",
-                )
-                MicrophoneMediaVolume.holdMediaRestoreForA2dp("bluetooth cleanup starting")
-                a2dpHoldStartedAt = SystemClock.elapsedRealtime()
-                // Close the native output gate immediately on the capture thread
-                // (before A2DP disconnect is even requested on the main handler).
-                muteMediaForA2dpRebuild(captureGeneration, "bluetooth cleanup starting")
-                scheduleMediaRestoreHoldRelease("safety timeout", 20_000L, force = true)
-                outputRouteHandler.post { startA2dpProfileReconnect(captureGeneration) }
+                    android.util.Log.i(
+                        "GemaCastMic",
+                        "Bluetooth post-capture cleanup starting -> early A2DP profile reconnect",
+                    )
+                    acquireA2dpRecoveryHold(captureGeneration, "bluetooth cleanup starting")
+                    outputRouteHandler.post { startA2dpProfileReconnect(captureGeneration) }
                 }
             },
             onBluetoothRouteReleased = {
@@ -2912,9 +3047,9 @@ class GemaCastService : Service() {
                 // left the phone silent until the next reconnection.
                 android.util.Log.i("GemaCastMic", "Bluetooth route released -> A2DP route cycle before output rebuild")
                 // SCO is already torn down here; run on the main handler so the
-                // media mute and route recovery run in order without racing.
+                // gate close and route recovery run in order without racing.
                 val gen = captureGeneration
-                if (!serviceDestroyed) {
+                if (!serviceDestroyed && gen == microphoneCaptureGeneration) {
                     outputRouteHandler.post { bounceBluetoothA2dpRouteAfterMic(gen) }
                 }
             },
@@ -3485,13 +3620,18 @@ class GemaCastService : Service() {
         // Capture.stop() can finish its Bluetooth cleanup on a worker thread
         // after shutdown(), and an unguarded execute() there would throw
         // RejectedExecutionException or re-close the output gate.
-        serviceDestroyed = true
+        synchronized(outputGateLock) {
+            serviceDestroyed = true
+        }
         cancelEarlyOutputGateOpen()
         outputDeviceCallback?.let(audioManager::unregisterAudioDeviceCallback)
         outputDeviceCallback = null
         outputDeviceCheck?.let(outputRouteHandler::removeCallbacks)
         outputDeviceCheck = null
         outputDeviceCheckForcePending = false
+        outputRouteDeferredByHold = false
+        outputGateWatchdogRunnable?.let(outputRouteHandler::removeCallbacks)
+        outputGateWatchdogRunnable = null
         mediaButtonReclaimRunnable?.let(outputRouteHandler::removeCallbacks)
         mediaButtonReclaimRunnable = null
         cancelMediaYieldCheck()

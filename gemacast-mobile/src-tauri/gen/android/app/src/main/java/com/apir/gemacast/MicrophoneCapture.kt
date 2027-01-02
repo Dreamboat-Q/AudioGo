@@ -79,8 +79,8 @@ internal class MicrophoneCapture(
     private val onConnectionState: (Boolean) -> Unit,
     private val onYield: (Boolean, String?) -> Unit,
     private val onInputDevice: (String, Boolean) -> Unit,
-    private val onBluetoothCaptureStarting: () -> Unit = {},
-    private val onBluetoothCaptureAborted: () -> Unit = {},
+    private val onMicOutputGateClose: () -> Unit = {},
+    private val onMicOutputGateAbortOpen: () -> Unit = {},
     private val onBluetoothCleanupStarting: () -> Unit = {},
     private val onBluetoothRouteReleased: () -> Unit = {},
 ) {
@@ -147,22 +147,12 @@ internal class MicrophoneCapture(
     private var lastBluetoothProbeFailedAt = 0L
     private val ownSessionIds: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    /** STREAM_MUSIC mute/restore ownership and A2DP hold live in their own class. */
-    private val mediaVolume = MicrophoneMediaVolume(
-        appContext = appContext,
-        audioManager = audioManager,
-        tag = TAG,
-        isCaptureRunning = { running.get() },
-        hasBluetoothOutput = { hasBluetoothOutput() },
-    )
-
     /** Ready/stop cue synthesis and playback live in their own class. */
     private val cuePlayer = MicrophoneCuePlayer(
         tag = TAG,
         builtInSpeakerOutput = { builtInSpeakerOutput() },
         captureReady = { running.get() && !yieldRequested.get() && !suppressed && !waitingForResume },
         superseded = { supersededByNewerCapture() },
-        onBluetoothReadyPlayed = { mediaVolume.forceMuteWhileScoAsync() },
     )
 
     private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
@@ -242,7 +232,7 @@ internal class MicrophoneCapture(
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         registerCallbacks()
         postCaptureCleanupNotified = false
-        var bluetoothGateRequested = false
+        var outputGateRequested = false
         var activeCueStarted = false
         var stopCuePlayed = false
         var attemptStartedAt = 0L
@@ -304,6 +294,14 @@ internal class MicrophoneCapture(
                     suppressedFreeSince = 0L
                     onYield(false, null)
                 }
+                if (!outputGateRequested) {
+                    // Gate AudioGo's own samples for every microphone route,
+                    // before any route handshake can reroute the live track.
+                    // The gate is released after capture stops (immediately for
+                    // the built-in mic, or after A2DP verify for glasses).
+                    outputGateRequested = true
+                    onMicOutputGateClose()
+                }
                 attemptStartedAt = SystemClock.elapsedRealtime()
 
                 var localRecorder: AudioRecord? = null
@@ -355,11 +353,9 @@ internal class MicrophoneCapture(
                         // Gate AudioGo playback BEFORE entering communication mode:
                         // setPhoneState reroutes the already-playing AudioTrack from
                         // A2DP to EARPIECE and then BLUETOOTH_SCO_HEADSET instead of
-                        // suspending it. Without this the user hears narrowband,
-                        // noise-suppressed fragments through the call path for the
-                        // entire mic session (2026-12-28 field logs).
-                        bluetoothGateRequested = true
-                        onBluetoothCaptureStarting()
+                        // suspending it. The gate was closed before route selection,
+                        // so the whole mic session is silent on every route without
+                        // touching system STREAM_MUSIC.
                         val prebuildAbandoned = AtomicBoolean(false)
                         // Build (but do NOT start) the VOICE_COMMUNICATION
                         // AudioRecord while SCO is still negotiating. Building it
@@ -424,9 +420,6 @@ internal class MicrophoneCapture(
                                 bluetoothRouteActive = false
                                 restoreAudioRoute()
                             }
-                            // Ack was already played; restore media so the built-in
-                            // fallback's full start cue is audible.
-                            mediaVolume.unmuteForCue()
                         }
                     }
 
@@ -440,11 +433,7 @@ internal class MicrophoneCapture(
                             bluetoothRouteReady = false
                             restoreAudioRoute()
                         }
-                        mediaVolume.unmuteForCue()
                         throw InterruptedException()
-                    }
-                    if (preemptedRoute == null && !skipBluetoothRoute && bluetoothDevice != null && !mediaVolume.isMutedByCapture) {
-                        mediaVolume.muteForCapture()
                     }
                     val route = preemptedRoute ?: if (skipBluetoothRoute) {
                         val builtInRoute = InputRoute(null, builtInMicName(), false)
@@ -465,18 +454,11 @@ internal class MicrophoneCapture(
                             bluetoothRouteReady = true
                         }
                     }
-                    if (route.bluetooth) {
-                        // Never rewrite STREAM_MUSIC for the glasses route: while
-                        // SCO is active MIUI's getStreamVolume reads the SCO bucket
-                        // (often 0) and a later setStreamVolume can leave the real
-                        // A2DP bucket stuck at 0. Leaving the volume untouched
-                        // keeps the user's level intact; the native output gate
-                        // was closed before the SCO handshake so the system's
-                        // A2DP -> EARPIECE/SCO reroute of the existing AudioTrack
-                        // only ever carries zeros until A2DP is rebuilt.
-                    } else {
-                        mediaVolume.muteForCapture()
-                    }
+                    // Both routes are silenced by the native output gate closed
+                    // before route selection. Never rewrite STREAM_MUSIC here:
+                    // HyperOS keeps per-device volume buckets, and writing 0 on
+                    // the SCO/speaker bucket can leave the glasses' A2DP bucket
+                    // stuck at silence long after the mic stops.
                     dspState = MicrophoneDspState()
                     adaptiveSession = AdaptiveMicSession(
                         route.bluetooth,
@@ -691,16 +673,19 @@ internal class MicrophoneCapture(
                 }
             }
             if (supersededByNewerCapture()) {
-                // A newer tap already owns the SCO route and media mute. Do not
+                // A newer tap already owns the route and output gate. Do not
                 // tear them down from this old worker after its end-cue returned.
-                Log.i(TAG, "Newer capture started; old cleanup skipped route release/volume restore")
+                Log.i(TAG, "Newer capture started; old cleanup skipped route/gate release")
             } else {
                 deactivateBluetoothRoute()
-                // Kick off A2DP recovery before restoring media volume: the
-                // volume restore can wait up to 900 ms for an in-flight SCO
-                // mute thread, and the Bluetooth reconnect should overlap it.
-                if (hadBluetoothRoute) onBluetoothRouteReleased()
-                mediaVolume.restoreAfterCapture()
+                if (hadBluetoothRoute) {
+                    onBluetoothRouteReleased()
+                } else if (outputGateRequested) {
+                    // Built-in capture never touched the Bluetooth route, so
+                    // there is no A2DP rebuild to wait for: reopen AudioGo's
+                    // samples as soon as the recorder/route are released.
+                    onMicOutputGateAbortOpen()
+                }
             }
             activeRoute = null
             try { socket?.close() } catch (_: Exception) {}
@@ -712,19 +697,12 @@ internal class MicrophoneCapture(
             }
             if (stopCueAfterRelease && !supersededByNewerCapture()) {
                 if (hadBluetoothRoute) {
-                    // Let MIUI switch back to A2DP and apply the restored media volume.
+                    // Let MIUI switch back to A2DP before playing the local cue.
                     uninterruptibleSleep(750)
                 }
                 if (!supersededByNewerCapture()) {
                     cuePlayer.play(start = false, viaBluetoothCall = false, abortIfSuperseded = true)
                 }
-            }
-            // A failed Bluetooth handshake / stop during handshake restores the
-            // route and clears hadBluetoothRoute without running Bluetooth
-            // cleanup. Release the gate closed above so playback cannot stay
-            // silent forever. Cleanup paths open the gate after A2DP verify.
-            if (bluetoothGateRequested && !hadBluetoothRoute && !supersededByNewerCapture()) {
-                onBluetoothCaptureAborted()
             }
             if (currentActiveCapture === this) currentActiveCapture = null
         }
@@ -1114,9 +1092,9 @@ internal class MicrophoneCapture(
                         Log.i(TAG, "Bluetooth communication device selected: ${bluetoothLabel(device)}")
                         // Do not touch STREAM_MUSIC here: on MIUI the SCO volume
                         // bucket rewrite makes get/setStreamVolume block 300-600 ms
-                        // and stalls AudioRecord/cue creation. The ready cue starts
-                        // capture first, then its onPlayed callback triggers the SCO
-                        // mute on a background thread.
+                        // and stalls AudioRecord/cue creation. AudioGo's own
+                        // samples are already gated, so the cue and capture stay
+                        // independent of system media volume.
                         return true
                     }
                     Log.w(TAG, "Timed out waiting for Bluetooth communication device: ${bluetoothLabel(device)}")
@@ -1153,7 +1131,6 @@ internal class MicrophoneCapture(
         }
         lastBluetoothProbeFailedAt = 0L
         Log.i(TAG, "Bluetooth SCO requested: ${bluetoothLabel(device)}")
-        mediaVolume.forceMuteWhileScoAsync()
         return true
     }
 

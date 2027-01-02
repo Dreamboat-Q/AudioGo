@@ -26,7 +26,6 @@ internal class MicrophoneCuePlayer(
     private val builtInSpeakerOutput: () -> AudioDeviceInfo?,
     private val captureReady: () -> Boolean,
     private val superseded: () -> Boolean,
-    private val onBluetoothReadyPlayed: () -> Unit,
 ) {
     private val readyCueConsumed = AtomicBoolean(false)
 
@@ -53,7 +52,6 @@ internal class MicrophoneCuePlayer(
                     viaBluetoothCall = true,
                     masterScale = 0.5f,
                     abortIfSuperseded = true,
-                    onPlayed = onBluetoothReadyPlayed,
                 )
             } else {
                 play(
@@ -74,7 +72,6 @@ internal class MicrophoneCuePlayer(
         masterScale: Float = 1f,
         ackOnly: Boolean = false,
         abortIfSuperseded: Boolean = false,
-        onPlayed: (() -> Unit)? = null,
     ): Boolean {
         val usage = if (viaBluetoothCall) {
             AudioAttributes.USAGE_VOICE_COMMUNICATION
@@ -138,9 +135,6 @@ internal class MicrophoneCuePlayer(
                 }
             }
             if (ok) track.play()
-            if (ok) {
-                try { onPlayed?.invoke() } catch (_: Exception) {}
-            }
             Log.i(
                 tag,
                 "Mic cue ${if (start) "ready" else "stopped"}${if (ackOnly) "-ack" else ""} " +
