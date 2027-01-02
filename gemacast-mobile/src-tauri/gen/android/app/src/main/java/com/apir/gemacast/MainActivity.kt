@@ -1,5 +1,6 @@
 package com.apir.gemacast
 
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.Manifest
 import android.content.ComponentName
@@ -18,6 +19,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.Keep
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
@@ -25,6 +28,7 @@ class MainActivity : TauriActivity() {
         private const val TRUSTED_PC_PREFERENCES = "gemacast_trusted_pcs_v1"
         private const val APP_STATE_PREFERENCES = "gemacast_app_state_v1"
         private const val BATTERY_PROMPT_SUPPRESSED_KEY = "battery_prompt_suppressed"
+        private const val OVERLAY_PROMPT_SHOWN_KEY = "tile_overlay_prompt_shown_v1"
         private const val DEBUG_PLAYBACK_SERVICE_ACTION = "com.apir.gemacast.DEBUG_PLAYBACK_SERVICE"
         private const val DEBUG_PLAYBACK_ACTION_EXTRA = "audioGoPlaybackAction"
         const val ACTION_TILE_START = "com.apir.gemacast.action.TILE_START"
@@ -32,20 +36,28 @@ class MainActivity : TauriActivity() {
         const val EXTRA_START_IN_BACKGROUND = "com.apir.gemacast.extra.START_IN_BACKGROUND"
         const val EXTRA_BOOT_RESTORE = "com.apir.gemacast.extra.BOOT_RESTORE"
 
+        /**
+         * Live MainActivity instances in this process. The manifest's
+         * singleInstancePerTask normally keeps this at one; tracking the set
+         * instead of a boolean makes onDestroy of a stale instance harmless.
+         */
+        private val activeInstances: MutableSet<MainActivity> =
+            Collections.newSetFromMap(ConcurrentHashMap<MainActivity, Boolean>())
+
         /** True while this process still owns a MainActivity instance. */
-        @Volatile
-        var hasInstance: Boolean = false
-            private set
+        val hasInstance: Boolean
+            get() = activeInstances.isNotEmpty()
 
         /**
          * True only while AudioGo's window actually has focus. Background tile/boot
          * launches create the Activity behind the current task and never reach this
          * state, so they cannot accidentally claim a while-in-use FGS type.
          */
-        @Volatile
-        var isUiVisible: Boolean = false
-            private set
+        val isUiVisible: Boolean
+            get() = activeInstances.any { it.uiFocused }
     }
+
+    @Volatile private var uiFocused: Boolean = false
     @Volatile private var gemaCastService: GemaCastService? = null
     private var webViewSystemBars: WebViewSystemBars? = null
     private var serviceBound = false
@@ -564,16 +576,16 @@ class MainActivity : TauriActivity() {
         }
     }
 
-    private fun promptBatteryOptimization() {
-        if (batteryOptimizationPrompted) return
+    private fun promptBatteryOptimization(): Boolean {
+        if (batteryOptimizationPrompted) return false
         batteryOptimizationPrompted = true
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
         try {
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
-            if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
+            if (powerManager.isIgnoringBatteryOptimizations(packageName)) return false
 
             val appState = getSharedPreferences(APP_STATE_PREFERENCES, Context.MODE_PRIVATE)
-            if (appState.getBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, false)) return
+            if (appState.getBoolean(BATTERY_PROMPT_SUPPRESSED_KEY, false)) return false
 
             // This is an optional first-run prompt. Mark it as shown before displaying it
             // so choosing "Not Now" never becomes a recurring interruption.
@@ -595,6 +607,47 @@ class MainActivity : TauriActivity() {
                         }
                     }
                     .setNegativeButton("暂不设置", null)
+                    .show()
+            return true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return false
+        }
+    }
+
+    /**
+     * Android 15+ treats a Quick Settings tile as a background caller, so a cold
+     * tile start is blocked with BAL_BLOCK unless AudioGo holds the user-granted
+     * "display over other apps" app-op. With it, the tile can boot MainActivity
+     * behind the shade and connect without collapsing Quick Settings. Ask once;
+     * declining is remembered and never re-prompted.
+     */
+    private fun promptOverlayForTileBackgroundStart() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            if (Settings.canDrawOverlays(this)) return
+            val appState = getSharedPreferences(APP_STATE_PREFERENCES, Context.MODE_PRIVATE)
+            if (appState.getBoolean(OVERLAY_PROMPT_SHOWN_KEY, false)) return
+            appState.edit().putBoolean(OVERLAY_PROMPT_SHOWN_KEY, true).apply()
+
+            AlertDialog.Builder(this)
+                    .setTitle("让快捷开关在后台连接")
+                    .setMessage(
+                            "开启“显示在其他应用上层”后，在通知栏点 AudioGo 开关就能在后台启动并连接电脑，不会收起通知栏，也不会弹出界面。\n\nAudioGo 只把它用于后台启动，不会在屏幕上显示悬浮窗。选择“暂不”不会再次提示。"
+                    )
+                    .setPositiveButton("去开启") { _, _ ->
+                        try {
+                            startActivity(
+                                    Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:$packageName")
+                                    )
+                            )
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                    .setNegativeButton("暂不", null)
                     .show()
         } catch (e: Exception) {
             e.printStackTrace()
@@ -636,8 +689,9 @@ class MainActivity : TauriActivity() {
         }
         enableEdgeToEdge()
         AudioGoTileService.cancelPendingProcessKill()
-        hasInstance = true
+        activeInstances.add(this)
         super.onCreate(savedInstanceState)
+        removeOtherAppTasks()
         NativeBridge.register(applicationContext)
         webViewSystemBars = WebViewSystemBars(findViewById(android.R.id.content)).also { it.install() }
 
@@ -663,8 +717,57 @@ class MainActivity : TauriActivity() {
         if (!startInBackground &&
             (!BuildConfig.DEBUG || intent?.action != DEBUG_PLAYBACK_SERVICE_ACTION)
         ) {
-            promptBatteryOptimization()
+            val batteryPromptShown = promptBatteryOptimization()
             requestNotificationPermission()
+            if (!batteryPromptShown) {
+                window.decorView.postDelayed({
+                    if (!isFinishing && !isDestroyed) promptOverlayForTileBackgroundStart()
+                }, 900L)
+            }
+        }
+    }
+
+    /**
+     * Older builds could leave a launcher task and a tile/boot document task
+     * alive at the same time, producing two AudioGo entries in Recents and two
+     * Tauri WebViews fighting over one process. Keep only the task that owns
+     * this Activity and finish any stale AudioGo task left behind.
+     */
+    private fun removeOtherAppTasks() {
+        try {
+            val activityManager =
+                getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+            val currentTaskId = taskId
+            val duplicates = activityManager.appTasks.filter { task ->
+                val info = task.taskInfo ?: return@filter false
+                val belongsToAudioGo =
+                    info.baseActivity?.packageName == packageName ||
+                        info.origActivity?.packageName == packageName ||
+                        info.baseIntent?.component?.packageName == packageName
+                AudioGoLifecyclePolicy.isDuplicateAudioGoTask(
+                    currentTaskId,
+                    info.taskId,
+                    belongsToAudioGo,
+                )
+            }
+            if (duplicates.isEmpty()) return
+            val removedIds = duplicates.map { it.taskInfo.taskId }
+            duplicates.forEach { task ->
+                try {
+                    task.finishAndRemoveTask()
+                } catch (e: Exception) {
+                    android.util.Log.w(
+                        "AudioGoTile",
+                        "remove duplicate task failed: ${e.message}"
+                    )
+                }
+            }
+            android.util.Log.i(
+                "AudioGoTile",
+                "removed duplicate AudioGo tasks ids=$removedIds kept=$currentTaskId"
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("AudioGoTile", "removeOtherAppTasks failed: ${e.message}")
         }
     }
 
@@ -678,7 +781,11 @@ class MainActivity : TauriActivity() {
         Thread({
             var sent = 0
             for (attempt in 0 until 20) {
-                if (!hasInstance || GemaCastService.isRunning) break
+                if (isFinishing || isDestroyed || !activeInstances.contains(this) ||
+                    GemaCastService.isRunning
+                ) {
+                    break
+                }
                 val portFile = File(cacheDir, ".ipc_port")
                 val port = if (portFile.exists()) portFile.readText().trim().toIntOrNull() else null
                 if (port != null && port in 1..65535) {
@@ -728,7 +835,7 @@ class MainActivity : TauriActivity() {
         Thread({
             var sent = 0
             for (attempt in 0 until 20) {
-                if (!hasInstance) break
+                if (isFinishing || isDestroyed || !activeInstances.contains(this)) break
                 if (gemaCastService?.isPlayingNow() == true) break
                 val portFile = File(cacheDir, ".ipc_port")
                 val port = if (portFile.exists()) portFile.readText().trim().toIntOrNull() else null
@@ -767,13 +874,11 @@ class MainActivity : TauriActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        uiFocused = hasFocus
         if (hasFocus) {
             webViewSystemBars?.refresh()
-            isUiVisible = true
             gemaCastService?.promoteMicrophoneFgsType("window_focus")
             gemaCastService?.reclaimMediaPanel("window_focus")
-        } else {
-            isUiVisible = false
         }
     }
 
@@ -785,7 +890,7 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onPause() {
-        isUiVisible = false
+        uiFocused = false
         releaseMulticastLock()
         if (BuildConfig.DEBUG) {
             android.util.Log.i(
@@ -816,6 +921,12 @@ class MainActivity : TauriActivity() {
                 "ACTIVITY phase=onResume held=${multicastLock?.isHeld == true}"
             )
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            android.util.Log.i(
+                "AudioGoTile",
+                "MainActivity onResume overlayPermission=${Settings.canDrawOverlays(this)}"
+            )
+        }
     }
 
     private fun scheduleMoveToBackForBootRestore() {
@@ -839,6 +950,7 @@ class MainActivity : TauriActivity() {
         super.onNewIntent(intent)
         AudioGoTileService.cancelPendingProcessKill()
         setIntent(intent)
+        removeOtherAppTasks()
         val userForegroundLaunch = intent.action == Intent.ACTION_MAIN ||
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (userForegroundLaunch) {
@@ -866,8 +978,8 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onDestroy() {
-        hasInstance = false
-        isUiVisible = false
+        activeInstances.remove(this)
+        uiFocused = false
         android.util.Log.i("AudioGoTile", "MainActivity onDestroy")
         releaseMulticastLock()
         pcIdentityConfirmationState.cancelAll()

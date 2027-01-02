@@ -2,6 +2,19 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.12 (2027-01-02)
+
+> 修复 Android 通知栏播放器卡片、夜间自动退出、点通知白屏与两个 AudioGo 任务；快捷开关在后台连接时不再收起通知栏
+
+### 修复
+
+- **夜间自动退出/断开**：`GemaCastService` 的 `MediaSession.Callback.onStop()` 以前会发送 `DISCONNECT` 并调用 `AudioGoProcessExit` 在 1.5 秒后杀进程，系统夜间清理媒体会话就会把整个 App 关掉。现在 `onStop` 仅在正在播放时转为暂停，暂停/待命时直接忽略，不断开也不杀进程；屏幕熄灭时收到的 `USER_DISMISS`（系统清理通知）忽略并补回通知，只有亮屏时用户主动划掉播放器卡片才保留原有的断开并退出行为。
+- **点通知白屏 / 两个 GO**：`MainActivity` 改为 `singleInstancePerTask`，从桌面、通知、快捷开关进入都复用同一任务；启动时清理同包其他残留 `AppTask`，并用活动实例集合代替单个布尔值，旧实例销毁不会误清当前实例。真机验证原先的 `TILE_START` + `LAUNCHER` 两个任务合并为一个，点通知卡片复用现有 `MainActivity`（`onNewIntent`），不再创建第二个 WebView 导致白屏。
+- **快捷开关收起通知栏**：HyperOS 一次点击会向多个磁贴实例回调约 3 次，新增 800 ms 顶层点击去重，避免“第一次停止、下一次立刻重新启动”。停止不再杀进程，下一次点击走本地 IPC 热启动；冷启动在已授予「显示在其他应用上层」时调用 `PendingIntent.send()` 后台启动（实测约 55 ms，通知栏保持展开、前台仍是桌面），未授权时直接回退到 `startActivityAndCollapse`。App 内增加一次性引导说明该权限只用于后台启动，选择“暂不”不再提示。
+- **通知栏播放器卡片兜底恢复**：保持既有规则（播放中或暂停且没有其他媒体在播时都是 AudioGo 播放器卡片；暂停且其他 App 的 `USAGE_MEDIA` 真在播时临时让出）。在被让出期间每 5 秒补查一次其他媒体状态，避免系统漏发回调时卡片一直回不来；其他媒体停止后自动恢复 MediaStyle 暂停卡片。
+- 新增 `AudioGoLifecyclePolicy` 纯策略与 4 个 JVM 单测，覆盖媒体会话停止只暂停、熄屏 dismiss 忽略、磁贴后台启动权限门控与重复任务判定。Android JVM 单测 82/0。
+- 内部版本 `4.12.0`，对外版本号 `4.12`；Android `versionCode=4012000` / `versionName=4.12`；协议与 4.11 兼容。
+
 ## 4.11 (2027-01-01)
 
 > 修复低音量下背景音听不到：只给低电平段补 +16 dB，整体人声增益保持 4.10 不变
