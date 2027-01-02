@@ -2,6 +2,19 @@
 
 > Historical upstream release notes are retained for provenance. They describe past versions and may mention retired connection paths; the current supported scope is Windows + Android over Wi-Fi/LAN only, as documented in [README.md](README.md).
 
+## 4.14 (2027-01-02)
+
+> 根治停麦后偶发无声：移除系统媒体音量静音/恢复，A2DP 恢复 hold 按采集代隔离并统一管理，修复门控死锁与路由重建丢失
+
+### 修复
+
+- **停麦后偶发永久无声**：4.13 蓝牙麦切内置麦 fallback 时，旧 `MicrophoneMediaVolume` 的 A2DP 恢复 hold 会在新一次 capture 启动时被取消安全释放定时器却没有释放标志，导致 hold 永久卡住；后续 A2DP 路由回调再次关闭 Rust 进程级输出门控且没有定时器重开，只能等下一次蓝牙麦开始/结束才恢复。现在 hold 收敛为 `A2dpRecoveryHold` 单例并按 capture generation 隔离，新采集启动、无蓝牙路线结束、service 销毁/重建都会显式释放或复位。
+- **不再改系统媒体音量**：删除 `MicrophoneMediaVolume` 及多阶段 `STREAM_MUSIC` 静音/恢复线程；所有麦克风路线统一只用原生输出门控静音 AudioGo 自己的输出样本，避免 HyperOS 按输出设备分桶的音量被留在 0。
+- **统一 hold 获取与兜底**：所有恢复入口复用 `acquireA2dpRecoveryHold()`（关门控、记开始时间、安排 20 s 安全释放）；A2DP profile verify 连续失败、legacy verify 连续失败、等待超时都会重建当前路由并释放 hold，不再死等到 20 s 或永久卡住；hold 期间被延迟的路由重建会在释放后自动补发。
+- **门控生命周期与看门狗**：门控 CLOSE/OPEN 提交与 `onDestroy` 串行，OPEN 提交失败保留状态等待重试；service 重建时向 Rust 补发一次 `OUTPUT_UNMUTE_AFTER_MIC`；主线程看门狗强制门控关闭只能属于正在进行的采集或 25 s 上限内的当前 hold，超时自动释放并开门。
+- **测试**：新增 `A2dpRecoveryHoldTest` 3 个 JVM 单测；全量回归 `run-full-regression.ps1 -StrictClean` PASS（cargo 710/0/3 ignored，bun 364 tests，Gradle JVM 81/0）。
+- 内部版本 `4.14.0`，对外版本号 `4.14`；Android `versionCode=4014000` / `versionName=4.14`；协议与 4.13 兼容。Android 4.14 APK 已构建归档，真机覆盖安装复测待 USB 连接后补做。
+
 ## 4.13 (2027-01-02)
 
 > 收口 4.12 仍然像补丁的几处逻辑：熄屏媒体会话停止不再自动暂停，让出恢复加二次确认，overlay 门控回到 Android 15+，磁贴/通知本地 IPC 重放统一并缩短等待
